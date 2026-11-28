@@ -6,23 +6,44 @@ import { getSkillsRootDirPath } from '../config-discovery';
 import type { AgentSkill } from './model';
 import { readSkillFile } from './parser';
 
+const SKILL_FILE_NAME = 'SKILL.md';
+
 export async function discoverSkillFiles(): Promise<AgentSkill[]> {
   const directoryPath = getSkillsRootDirPath();
   if (isNil(directoryPath) || !existsSync(directoryPath)) {
     return [];
   }
 
-  return discoverTopLevelSkills(directoryPath);
-}
+  const entries = await readdir(directoryPath, { withFileTypes: true });
 
-async function discoverTopLevelSkills(basePath: string): Promise<AgentSkill[]> {
-  const skillFiles = await readdir(basePath).then(res =>
-    res.filter(file => file.endsWith('.md'))
-  );
+  const skillFilePaths = entries
+    .filter(entry => entry.isFile() && entry.name.endsWith('.md'))
+    .map(entry => path.join(directoryPath, entry.name));
+  const skillDirPaths = entries
+    .filter(entry => entry.isDirectory())
+    .map(entry => path.join(directoryPath, entry.name));
 
-  const skills = await Promise.all(
-    skillFiles.map(async file => await readSkillFile(path.join(basePath, file)))
-  );
+  const skills = await Promise.all([
+    ...skillFilePaths.map(async filePath => await readSkillFile(filePath)),
+    ...skillDirPaths.map(async dirPath => await readDirectorySkill(dirPath)),
+  ]);
 
   return compact(skills);
+}
+
+async function readDirectorySkill(
+  dirPath: string
+): Promise<AgentSkill | undefined> {
+  const skillFilePath = path.join(dirPath, SKILL_FILE_NAME);
+  if (!existsSync(skillFilePath)) return;
+
+  const skill = await readSkillFile(skillFilePath);
+  if (skill && skill.name !== path.basename(dirPath)) {
+    console.log(
+      `Skipping skill directory ${dirPath}: directory name does not match skill name '${skill.name}'`
+    );
+    return;
+  }
+
+  return skill;
 }
