@@ -1,5 +1,25 @@
 import type { MouseEvent } from '../../lib/mouse-input';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+/**
+ * The component module pulls in the hooks barrel, whose members reach
+ * `lib/state` and with it the whole agent graph — where a circular import
+ * (`agent-base` → `tool-registry/skill` → `state` → `agent.ts` → `tools` →
+ * `delegate-task` → `sub-agent` → `agent-base`) crashes class evaluation when
+ * the graph is entered from a unit test. These tests only exercise the pure
+ * helpers, so stub the rendering hooks and re-export the real pure
+ * `isWithinBounds` from its agent-free submodule.
+ */
+vi.mock('../hooks', async () => {
+  const { isWithinBounds } = await import('../hooks/use-pointer-focus');
+
+  return {
+    isWithinBounds,
+    useScrollOffset: () => ({ current: 0 }),
+    useMouse: () => undefined,
+  };
+});
+
 import { resolveButtonEvent, updateHoverState } from './button';
 
 const FOOTER_BOUNDS = { x: 0, y: 10, width: 20, height: 1 };
