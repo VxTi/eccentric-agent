@@ -1,19 +1,15 @@
+import { numberedFile } from '@__testutils__/numbered-text';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { NotifierChannel } from '../../../../events/notifier';
-import { mockAgent } from '../../../../../__testutils__/mock-agent';
-import {
-  nextFixturePath,
-  prepareFixture,
-  prepareLines,
-  prepareNamedFixture,
-  readLines,
-  snapshotable,
-} from '../../../../../__testutils__/replace-in-file-fixtures';
-import type { Result, SuccessResult } from '../../../../result';
+import { createAgent } from '@__testutils__/agent-fixtures';
+import { type Agent } from '../../../agent';
+import { type AgentBase } from '../../../../agent/agent-base';
 import type { ToolChannelParams } from '../../tool-definition';
+import { readFile } from './read-file';
+import type { Result, SuccessResult } from '../../../../../lib/result';
 import { renderMessageLines } from '../../../../../rendering/terminal-markdown-renderer/markdown-renderer';
 import {
   MessagePartType,
@@ -24,29 +20,95 @@ import { replaceInFile } from './replace-in-file';
 const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
 const signal = new AbortController().signal;
 
-let tmpDir: string;
+/**
+ * Ten numbered lines, terminated by a newline — the shape every fixture in
+ * this family starts from.
+ */
+const FIXTURE_CONTENT = numberedFile(10);
 
-const agent = mockAgent({ cwd: () => tmpDir });
+let counter = 0;
+
+/** A file name unique within the run, so parallel tests cannot collide. */
+function nextFixturePath(directoryPath: string): string {
+  return path.join(directoryPath, `fixture-${++counter}.txt`);
+}
+
+/** Fresh fixture per test; a read is required first so the file cache is warm. */
+async function prepareFixture(
+  agent: AgentBase,
+  directoryPath: string
+): Promise<string> {
+  const filePath = nextFixturePath(directoryPath);
+  await fs.writeFile(filePath, FIXTURE_CONTENT, 'utf-8');
+  expectOk(
+    await readFile.handle({ input: { filePath }, channel, signal, agent })
+  );
+  return filePath;
+}
+
+/**
+ * Same as {@link prepareFixture}, but with a stable file name: tests that feed
+ * `basename(filePath)` into a snapshot must not churn when other tests are
+ * added and the shared counter shifts.
+ */
+async function prepareNamedFixture(
+  agent: AgentBase,
+  directoryPath: string,
+  fileName: string
+): Promise<string> {
+  const filePath = path.join(directoryPath, fileName);
+  await fs.writeFile(filePath, FIXTURE_CONTENT, 'utf-8');
+  expectOk(
+    await readFile.handle({ input: { filePath }, channel, signal, agent })
+  );
+  return filePath;
+}
+
+/**
+ * Fixture with an explicit line list, so a test can repeat line content.
+ * Written exactly as joined: a trailing `''` element produces the file's
+ * trailing newline, so tests control that state explicitly.
+ */
+async function prepareLines(
+  directoryPath: string,
+  ...lines: string[]
+): Promise<string> {
+  const filePath = nextFixturePath(directoryPath);
+  await fs.writeFile(filePath, lines.join('\n'), 'utf-8');
+  return filePath;
+}
+
+async function readLines(filePath: string): Promise<string[]> {
+  const content = await fs.readFile(filePath, 'utf-8');
+  return content.split('\n');
+}
+
+/** The temp directory differs per run, so it never belongs in a snapshot. */
+function snapshotable<T extends { filePath: string }>(data: T): T {
+  return { ...data, filePath: path.basename(data.filePath) };
+}
+
+function expectOk<T, E = string>(result: Result<T, E>): SuccessResult<T> {
+  expect.assert(result.ok);
+  return result;
+}
+
+function expectError<T, E = string>(result: Result<T, E>): E {
+  expect.assert(!result.ok);
+  return result.error;
+}
+
+let tmpDir: string;
+let agent: Agent;
 
 beforeAll(async () => {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'replace-in-file-test-'));
+  agent = createAgent(tmpDir);
 });
 
 afterAll(async () => {
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
-
-export function expectOk<T, E = string>(
-  result: Result<T, E>
-): SuccessResult<T> {
-  expect.assert(result.ok);
-  return result;
-}
-
-export function expectError<T, E = string>(result: Result<T, E>): E {
-  expect.assert(!result.ok);
-  return result.error;
-}
 
 describe('replace_in_file', () => {
   it('applies an exact single-occurrence replacement', async () => {

@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StatusFlag } from './agent-base';
-import { createAgent } from '../../__testutils__/agent-fixtures';
 import {
-  fakeSuccessfulStream,
-  streamTextMock,
-} from '../../__testutils__/mock-ai';
-import { discoverSkillFilesMock } from '../../__testutils__/mock-skill-discovery';
+  createAgent,
+  mockSuccessfulStream,
+} from '@__testutils__/agent-fixtures';
+import * as ai from 'ai';
 
-vi.mock('./skills/discovery', async () => {
-  const { mockSkillDiscoveryModule } =
-    await import('../../__testutils__/mock-skill-discovery');
-  return mockSkillDiscoveryModule();
-});
+const streamTextMock = vi.spyOn(ai, 'streamText');
+const discoverSkillFilesMock = vi.hoisted(() => vi.fn());
+
+vi.mock('./skills/discovery', () => ({
+  discoverSkillFiles: discoverSkillFilesMock,
+}));
 
 vi.mock('./system-prompt', () => ({
   constructSystemPrompt: vi.fn(() => Promise.resolve('test system prompt')),
@@ -41,7 +41,7 @@ describe('AgentBase.loadSkills', () => {
 describe('Agent streaming status', () => {
   it('clears a previous streaming error when a new turn starts', async () => {
     streamTextMock.mockRejectedValueOnce(new Error('provider down'));
-    streamTextMock.mockImplementationOnce(() => fakeSuccessfulStream());
+    streamTextMock.mockImplementationOnce(() => mockSuccessfulStream());
     const agent = createAgent();
 
     await agent.submitMessage('first');

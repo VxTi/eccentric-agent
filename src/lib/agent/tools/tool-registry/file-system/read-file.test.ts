@@ -6,8 +6,8 @@ import * as path from 'node:path';
 import { NotifierChannel } from '../../../../events/notifier';
 import { type ToolChannelParams } from '../../tool-definition';
 import { type AgentBase } from '../../../agent-base';
-import { parseNumberedLines } from '../../../../../__testutils__/numbered-text';
-import { createAgent } from '../../../../../__testutils__/agent-fixtures';
+import { parseNumberedLines } from '@__testutils__/numbered-text';
+import { createAgent } from '@__testutils__/agent-fixtures';
 import { readFile } from './read-file';
 import { replaceInFile } from './replace-in-file';
 

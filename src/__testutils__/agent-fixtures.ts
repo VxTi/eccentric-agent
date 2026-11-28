@@ -1,11 +1,21 @@
-import type { ModelMessage } from 'ai';
+import type { LanguageModelResponseMetadata, ModelMessage } from 'ai';
 import { Agent } from '../lib/agent/agent';
 import {
   SkillInclusion,
   type AgentSkill,
   type StatefulSkillMap,
 } from '../lib/agent/skills/model';
-import { streamTextMock } from './mock-ai';
+
+/** A streamText result whose promises resolve immediately and carry nothing. */
+export function mockSuccessfulStream(
+  responseMessages: LanguageModelResponseMetadata['messages'] = []
+): never {
+  return {
+    stream: (async function* emptyStream() {})(),
+    steps: Promise.resolve([{ response: { messages: responseMessages } }]),
+    finalStep: Promise.resolve({ usage: {} }),
+  } as never;
+}
 
 export function createAgent(cwd: string = '/tmp/eccentric-test'): Agent {
   return new Agent(new AbortController().signal, cwd);
@@ -35,31 +45,6 @@ export function makeSkillMap(
   ...skills: (AgentSkill & { active?: boolean })[]
 ): StatefulSkillMap {
   return new Map(skills.map(skill => [skill.name, skill]));
-}
-
-export function systemPromptOfCall(callIndex: number): string {
-  const [request] = streamTextMock.mock.calls[callIndex] as [
-    { messages: { role: string; content: string }[] },
-  ];
-  return request.messages[0]?.content ?? '';
-}
-
-export function userTextsOfCall(callIndex: number): string[] {
-  const [request] = streamTextMock.mock.calls[callIndex] as [
-    { messages: ModelMessage[] },
-  ];
-  return request.messages
-    .filter(message => message.role === 'user')
-    .map(message => message.content)
-    .filter((content): content is string => typeof content === 'string');
-}
-
-export function countUserTextsContaining(
-  callIndex: number,
-  text: string
-): number {
-  return userTextsOfCall(callIndex).filter(content => content.includes(text))
-    .length;
 }
 
 type ResponseModelMessage = Extract<

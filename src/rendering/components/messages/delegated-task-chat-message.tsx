@@ -21,7 +21,7 @@ export function DelegatedTaskChatMessage({
   return (
     <Box flexShrink={0} flexDirection="column">
       <Box flexDirection="row">
-        <Spinner loading={message.loading ?? false} />
+        {message.loading && <Spinner />}
         <Text bold>Delegated tasks</Text>
       </Box>
       <Box paddingLeft={2}>

@@ -1,32 +1,125 @@
+import type { AgentBase } from '../../../../lib/agent/agent-base';
+import type { NotifierChannel } from '../../../../lib/events/notifier';
+import type { ToolChannelParams } from '../tool-definition';
 // Enter through the store first: delegate-task -> tools/registry -> Agent ->
 // state/index forms a cycle, and the store must be the module that kicks off
 // that evaluation (as the app does), otherwise the registry sees a half-built
 // delegate_task. Mirrors the note in state/agent-slice.test.ts.
 import '../../../state/store';
+import { createAgent } from '@__testutils__/agent-fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Result } from '../../../../lib/result';
 import { TaskComplexity } from '../../inference';
-import { mockAgent } from '../../../../__testutils__/mock-agent';
-import { subAgentMock } from '../../../../__testutils__/mock-sub-agent';
-import {
-  complete,
-  resultsOf,
-  run,
-  started,
-  tick,
-} from '../../../../__testutils__/delegate-task-fixtures';
+import { delegateTask } from './delegate-task';
+
+/** One recorded `SubAgent` construction, in arrival order. */
+interface SubAgentCall {
+  name: string;
+  complexity: TaskComplexity | undefined;
+  cwd: string;
+}
+
+/** The subset of the real options the mock records and schedules against. */
+interface MockSubAgentOptions {
+  summary: string;
+  goal: string;
+  complexity: TaskComplexity | undefined;
+  cwd: string;
+  callback: (result: unknown) => void;
+}
+
+/**
+ * Recording state for the mocked `SubAgent`: every construction is appended
+ * to `calls`, and each pending agent registers its resolver in `resolvers` so
+ * a test decides when (and whether) it completes. Created with `vi.hoisted`
+ * because `vi.mock` factories are hoisted above top-level declarations and
+ * run during the import phase, before this file's own statements execute.
+ */
+const subAgentMock: {
+  calls: SubAgentCall[];
+  resolvers: Map<string, (result: unknown) => void>;
+} = vi.hoisted(() => ({
+  calls: [],
+  resolvers: new Map(),
+}));
 
 // Control SubAgent from the test: record each construction and hand back a
 // resolver so a test decides when (and whether) an agent succeeds. Mocking it
-// also keeps the real inference/model chain out of these tests. The `vi.mock`
-// call must stay here (mock paths resolve relative to the calling file); only
-// its factory lives in the testutils module.
-vi.mock('../../sub-agent', async () => {
-  const { mockSubAgentModule } =
-    await import('../../../../__testutils__/mock-sub-agent');
-  return mockSubAgentModule();
-});
+// also keeps the real inference/model chain out of these tests.
+vi.mock('../../sub-agent', () => ({
+  SubAgent: class {
+    constructor(options: MockSubAgentOptions) {
+      subAgentMock.calls.push({
+        name: options.summary,
+        complexity: options.complexity,
+        cwd: options.cwd,
+      });
+      void new Promise<unknown>(resolve => {
+        subAgentMock.resolvers.set(options.summary, resolve);
+      }).then(options.callback);
+    }
+  },
+}));
 
-const agent = mockAgent({ cwd: '/virtual/cwd' });
+type Task = {
+  name: string;
+  goal: string;
+  dependsOn?: string[];
+  complexity?: TaskComplexity;
+};
+
+type HandleResult = Awaited<ReturnType<typeof delegateTask.handle>>;
+
+const channel = {
+  notify: () => {},
+  addInterceptor: () => {},
+} as unknown as NotifierChannel<ToolChannelParams>;
+
+/** Yields to the macrotask queue so pending agent promises can settle. */
+function tick(): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, 0));
+}
+
+/**
+ * Starts the batch on a fresh signal; the test keeps the agent so it can
+ * assert against `agent.cwd` and friends.
+ */
+function run(agent: AgentBase, tasks: Task[]): Promise<HandleResult> {
+  return Promise.resolve(
+    delegateTask.handle({
+      input: { tasks },
+      channel,
+      signal: new AbortController().signal,
+      agent,
+    })
+  );
+}
+
+/** Resolves the agent started for `name`, Ok or Error. */
+function complete(name: string, ok = true): void {
+  const resolve = subAgentMock.resolvers.get(name);
+  if (!resolve) throw new Error(`no agent was started for "${name}"`);
+  resolve(
+    ok ? Result.Ok(`done:${name}`) : Result.Error(new Error(`fail:${name}`))
+  );
+}
+
+/** Names of the agents constructed so far, in arrival order. */
+function started(): string[] {
+  return subAgentMock.calls.map(call => call.name);
+}
+
+/** The per-task results of a successful handle result. */
+function resultsOf(result: HandleResult): {
+  taskName: string;
+  taskResult: string;
+  success: boolean;
+}[] {
+  if (!result.ok) throw new Error('expected a successful handle result');
+  return result.data.data.results;
+}
+
+const agent = createAgent('/virtual/cwd');
 
 beforeEach(() => {
   subAgentMock.calls.length = 0;

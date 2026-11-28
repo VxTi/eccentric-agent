@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { highlight as highlightCli } from 'cli-highlight';
-import { withFormatting } from '../../__testutils__/rendering';
+import { withFormatting } from '@__testutils__/rendering-fixtures';
 import { stripAnsi } from '../../lib/utils/string-utils';
 
 // The real module provides the behaviour; the spy only counts invocations so

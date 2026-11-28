@@ -8,7 +8,7 @@ import {
   readMsg,
   sameMessageMsg,
   store,
-} from '../../__testutils__/message-fixtures';
+} from '@__testutils__/message-fixtures';
 import { ContextStore } from './context-store';
 
 const CWD = '/repo';

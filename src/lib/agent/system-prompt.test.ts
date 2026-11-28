@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { makeSkill, makeSkillMap } from '../../__testutils__/agent-fixtures';
+import { makeSkill, makeSkillMap } from '@__testutils__/agent-fixtures';
 import { SkillInclusion } from './skills/model';
 import {
   constructSkillStateReminder,

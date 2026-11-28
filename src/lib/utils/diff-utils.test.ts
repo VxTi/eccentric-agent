@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { numberedFile } from '../../__testutils__/numbered-text';
+import { numberedFile } from '@__testutils__/numbered-text';
 import { diffLanguageForFile, generateSideBySideDiff } from './diff-utils';
 
 describe('diffLanguageForFile', () => {

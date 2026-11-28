@@ -2,10 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  makeSkill,
-  skillMarkdown,
-} from '../../../__testutils__/agent-fixtures';
+import { makeSkill, skillMarkdown } from '@__testutils__/agent-fixtures';
 
 const skillsRootRef: { current?: string } = {};
 

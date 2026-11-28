@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mockAgent } from '../../__testutils__/mock-agent';
+import { createAgent } from '@__testutils__/agent-fixtures';
 import { store } from './store';
 import {
   setMessages,
@@ -45,7 +45,7 @@ describe('Redux Store and Slices', () => {
     });
 
     it('manages tasks through the agent instance', () => {
-      const { taskList } = mockAgent({ cwd: '/test' });
+      const { taskList } = createAgent('/test');
       taskList.set([
         {
           id: 'task-1',

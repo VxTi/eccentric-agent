@@ -1,5 +1,5 @@
 import type { MouseEvent } from '../../lib/mouse-input';
-import { leftDown, move } from '../../__testutils__/mouse';
+import { leftDown, move } from '@__testutils__/mouse';
 import { describe, expect, it, vi } from 'vitest';
 
 /**

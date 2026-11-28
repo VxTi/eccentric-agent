@@ -20,7 +20,11 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@__testutils__/*": ["./src/__testutils__/*"],
+      "@__testutils__": ["./src/__testutils__"]
+    }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

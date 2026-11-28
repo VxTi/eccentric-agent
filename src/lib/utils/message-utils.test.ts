@@ -9,7 +9,7 @@ import {
   collapseCompletedToolCalls,
   makeDiffMessagePart,
 } from './message-utils';
-import { toolMessage } from '../../__testutils__/message-fixtures';
+import { toolMessage } from '@__testutils__/message-fixtures';
 
 describe('collapseCompletedToolCalls', () => {
   it('collapses two consecutive completed tool calls into one aggregate message', () => {

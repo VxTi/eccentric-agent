@@ -1,19 +1,13 @@
+import type { GenericMessage } from '../../../lib/types/messages';
+import type { BaseProps } from './common';
 import { Box, Text } from 'ink';
-import { type GenericMessage } from '../../../lib/types/messages';
 import { Spinner } from '../spinner';
 import { ChatMessageContent } from './chat-message-content';
-import { type BaseProps } from './common';
 
 export function GenericChatMessage({ message }: BaseProps<GenericMessage>) {
   return (
-    <Box flexShrink={0} flexDirection="row">
-      {message.failure ? (
-        <Text color="red" bold>
-          ✖{' '}
-        </Text>
-      ) : (
-        <Spinner loading={message.loading ?? false} />
-      )}
+    <Box flexShrink={0} flexDirection="row" gap={1}>
+      <MessagePrefix message={message} />
       <ChatMessageContent
         content={message.content}
         parts={message.parts}
@@ -21,4 +15,18 @@ export function GenericChatMessage({ message }: BaseProps<GenericMessage>) {
       />
     </Box>
   );
+}
+
+function MessagePrefix({ message }: BaseProps<GenericMessage>) {
+  if (message.failure) {
+    return (
+      <Text color="red" bold>
+        ✖
+      </Text>
+    );
+  }
+  if (message.loading) {
+    return <Spinner />;
+  }
+  return;
 }

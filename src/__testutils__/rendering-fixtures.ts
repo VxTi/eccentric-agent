@@ -1,5 +1,5 @@
 import chalk from 'chalk';
-import type { MessageBlock } from '../rendering/terminal-markdown-renderer/markdown-renderer';
+import type { RenderableMessageBlock } from '../rendering/terminal-markdown-renderer/markdown-renderer';
 
 /**
  * `highlightCode` short-circuits while formatting is disabled, so every test
@@ -16,7 +16,7 @@ export function withFormatting(run: () => void): void {
 }
 
 /** Unwraps a rendered lines block, asserting its kind. */
-export function linesOf(block: MessageBlock | undefined): string[] {
+export function linesOf(block: RenderableMessageBlock | undefined): string[] {
   if (block?.kind !== 'lines') throw new Error('expected a lines block');
   return block.lines;
 }

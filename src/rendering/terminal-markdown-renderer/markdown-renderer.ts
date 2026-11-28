@@ -70,7 +70,7 @@ export interface DiffBlock {
   part: DiffMessagePart;
 }
 
-export type MessageBlock = LinesBlock | DiffBlock;
+export type RenderableMessageBlock = LinesBlock | DiffBlock;
 
 /**
  * Splits a message into renderable blocks: parsed markdown (content and text
@@ -78,15 +78,15 @@ export type MessageBlock = LinesBlock | DiffBlock;
  * interactively. Blocks are trimmed of blank edges and empty ones dropped;
  * callers are responsible for the spacing *between* blocks.
  */
-export function renderMessageBlocks(
+export function makeRenderableMessageParts(
   content: string,
   parts: MessagePart[] | undefined,
   width: number
-): MessageBlock[] {
-  const blocks: MessageBlock[] = [
+): RenderableMessageBlock[] {
+  const blocks: RenderableMessageBlock[] = [
     { kind: 'lines', lines: markdownLines(content, width) },
     ...(parts ?? []).map(
-      (part): MessageBlock =>
+      (part): RenderableMessageBlock =>
         part.type === MessagePartType.DIFF
           ? { kind: 'diff', part }
           : { kind: 'lines', lines: markdownLines(part.content, width) }
@@ -95,7 +95,9 @@ export function renderMessageBlocks(
   return blocks.map(withoutBlankEdges).filter(isNonEmptyBlock);
 }
 
-function withoutBlankEdges(block: MessageBlock): MessageBlock {
+function withoutBlankEdges(
+  block: RenderableMessageBlock
+): RenderableMessageBlock {
   if (block.kind === 'diff') return block;
 
   const lines = trimBlankEdges(block.lines);
@@ -109,7 +111,7 @@ function trimBlankEdges(lines: string[]): string[] {
   return lines.slice(first, last + 1);
 }
 
-function isNonEmptyBlock(block: MessageBlock): boolean {
+function isNonEmptyBlock(block: RenderableMessageBlock): boolean {
   return block.kind === 'diff'
     ? isNonEmptyArray(block.part.rows)
     : block.lines.length > 0;
@@ -131,7 +133,7 @@ export function renderMessageLines(
   parts: MessagePart[] | undefined,
   width: number
 ): string[] {
-  return renderMessageBlocks(content, parts, width)
+  return makeRenderableMessageParts(content, parts, width)
     .map(block =>
       block.kind === 'diff' ? diffLines(block.part, width) : block.lines
     )

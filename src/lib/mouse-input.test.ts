@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createFakeStdin, onMouse, onWheel } from '../__testutils__/mouse';
+import { createFakeStdin, onMouse, onWheel } from '@__testutils__/mouse';
 import type { MouseEvent } from './mouse-input';
 
 describe('createInkStdin mouse reports', () => {

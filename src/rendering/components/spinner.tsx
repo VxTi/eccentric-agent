@@ -1,11 +1,21 @@
-import { Text, useAnimation } from 'ink';
+import { Text } from 'ink';
+import { useEffect, useState } from 'react';
 
 const frames: string[] = ['⁘', '∷', '⁘', '∵'];
 
-export function Spinner({ loading }: { loading?: boolean }) {
-  const { frame } = useAnimation({ interval: 250, isActive: loading });
+export function Spinner() {
+  const [frame, setFrame] = useState(frames[0]);
 
-  if (!loading) return;
+  useEffect(() => {
+    let frameIdx = 0;
 
-  return <Text>{frames[frame % frames.length]} </Text>;
+    const interval = setInterval(() => {
+      frameIdx = (frameIdx + 1) % frames.length;
+      setFrame(frames[frameIdx]);
+    }, 250);
+
+    return () => clearInterval(interval);
+  }, []);
+
+  return <Text>{frame}</Text>;
 }

@@ -1,18 +1,41 @@
+import type { ModelMessage } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentEvents } from './agent-base';
 import { SkillInclusion } from './skills/model';
 import {
-  fakeSuccessfulStream,
-  streamTextMock,
-} from '../../__testutils__/mock-ai';
-import {
-  countUserTextsContaining,
+  mockSuccessfulStream,
   createAgent,
   makeSkill,
-  systemPromptOfCall,
-  userTextsOfCall,
   useSkillResponse,
-} from '../../__testutils__/agent-fixtures';
+} from '@__testutils__/agent-fixtures';
+import * as ai from 'ai';
+
+const streamTextMock = vi.spyOn(ai, 'streamText');
+
+function systemPromptOfCall(callIndex: number): string {
+  const [request] = streamTextMock.mock.calls[callIndex] as [
+    { messages: { role: string; content: string }[] },
+  ];
+  return request.messages[0]?.content ?? '';
+}
+
+function userTextsOfCall(callIndex: number): string[] {
+  const [request] = streamTextMock.mock.calls[callIndex] as [
+    { messages: ModelMessage[] },
+  ];
+  return request.messages
+    .filter(message => message.role === 'user')
+    .map(message => message.content)
+    .filter((content): content is string => typeof content === 'string');
+}
+
+export function countUserTextsContaining(
+  callIndex: number,
+  text: string
+): number {
+  return userTextsOfCall(callIndex).filter(content => content.includes(text))
+    .length;
+}
 
 let promptCounter = 0;
 vi.mock('./system-prompt', async importOriginal => ({
@@ -96,7 +119,7 @@ describe('AgentBase.deactivateSkill', () => {
 
 describe('Agent system prompt invalidation', () => {
   it('rebuilds the system prompt when a skill is loaded after the first turn', async () => {
-    streamTextMock.mockImplementation(() => fakeSuccessfulStream());
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
     agent.loadSkill(
       makeSkill({ name: 'first', inclusion: SkillInclusion.AUTO })
@@ -113,7 +136,7 @@ describe('Agent system prompt invalidation', () => {
   });
 
   it('keeps the cached system prompt when no skill state changes between turns', async () => {
-    streamTextMock.mockImplementation(() => fakeSuccessfulStream());
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
 
     await agent.submitMessage('first turn');
@@ -126,7 +149,7 @@ describe('Agent system prompt invalidation', () => {
 
 describe('Agent skill state in the conversation history', () => {
   it('records a user-activated skill body once, before the next user message', async () => {
-    streamTextMock.mockImplementation(() => fakeSuccessfulStream());
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
     agent.loadSkill(makeSkill({ name: 'tdd', inclusion: SkillInclusion.AUTO }));
 
@@ -141,7 +164,7 @@ describe('Agent skill state in the conversation history', () => {
   });
 
   it('records a deactivation note once without repeating the skill body', async () => {
-    streamTextMock.mockImplementation(() => fakeSuccessfulStream());
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
     agent.loadSkill(makeSkill({ name: 'tdd', inclusion: SkillInclusion.AUTO }));
 
@@ -161,9 +184,9 @@ describe('Agent skill state in the conversation history', () => {
     agent.loadSkill(skill);
     streamTextMock.mockImplementationOnce(() => {
       agent.activateSkill('tdd');
-      return fakeSuccessfulStream(useSkillResponse(skill));
+      return mockSuccessfulStream(useSkillResponse(skill));
     });
-    streamTextMock.mockImplementation(() => fakeSuccessfulStream());
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
 
     await agent.submitMessage('first turn');
     await agent.submitMessage('second turn');
@@ -172,7 +195,7 @@ describe('Agent skill state in the conversation history', () => {
   });
 
   it('records always-included skills nowhere but the system prompt', async () => {
-    streamTextMock.mockImplementation(() => fakeSuccessfulStream());
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
     agent.loadSkill(
       makeSkill({ name: 'builtin', inclusion: SkillInclusion.ALWAYS })
@@ -184,7 +207,7 @@ describe('Agent skill state in the conversation history', () => {
   });
 
   it('re-records active skills after the context is cleared', async () => {
-    streamTextMock.mockImplementation(() => fakeSuccessfulStream());
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
     agent.loadSkill(makeSkill({ name: 'tdd', inclusion: SkillInclusion.AUTO }));
 

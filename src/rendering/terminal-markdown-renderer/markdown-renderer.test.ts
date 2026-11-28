@@ -8,7 +8,7 @@ import {
   diffLines,
   markdownFormattingOptions,
   parseMarkdown,
-  renderMessageBlocks,
+  makeRenderableMessageParts,
   renderMessageLines,
   terminalRenderer,
 } from './markdown-renderer';
@@ -18,7 +18,7 @@ import {
   MessagePartType,
   type DiffMessagePart,
 } from '../../lib/types/messages';
-import { linesOf } from '../../__testutils__/rendering';
+import { linesOf } from '@__testutils__/rendering-fixtures';
 
 const previous = 'line 1\nline 2\nline 3\n';
 const current = 'line 1\nchanged\nline 3\n';
@@ -31,7 +31,11 @@ const diffPart: DiffMessagePart = {
 
 describe('renderMessageBlocks', () => {
   it('splits content and diff parts into separate blocks', () => {
-    const blocks = renderMessageBlocks('Edited `file.ts`', [diffPart], 120);
+    const blocks = makeRenderableMessageParts(
+      'Edited `file.ts`',
+      [diffPart],
+      120
+    );
 
     expect(blocks).toHaveLength(2);
     expect(linesOf(blocks[0]).join('\n')).toContain('Edited file.ts');
@@ -39,7 +43,7 @@ describe('renderMessageBlocks', () => {
   });
 
   it('renders text parts as line blocks', () => {
-    const blocks = renderMessageBlocks(
+    const blocks = makeRenderableMessageParts(
       'headline',
       [{ type: MessagePartType.TEXT, content: 'tail' }],
       120
@@ -50,7 +54,7 @@ describe('renderMessageBlocks', () => {
   });
 
   it('drops diff parts without rows', () => {
-    const blocks = renderMessageBlocks(
+    const blocks = makeRenderableMessageParts(
       'plain text',
       [{ ...diffPart, rows: [] }],
       120
@@ -61,7 +65,7 @@ describe('renderMessageBlocks', () => {
   });
 
   it('keeps only the content block without parts', () => {
-    const blocks = renderMessageBlocks('plain text', undefined, 120);
+    const blocks = makeRenderableMessageParts('plain text', undefined, 120);
 
     expect(blocks).toHaveLength(1);
     expect(linesOf(blocks[0]).join('\n')).toContain('plain text');
@@ -185,7 +189,7 @@ describe('markdown rendering', () => {
   });
 
   it('keeps the code block indentation in rendered blocks', () => {
-    const [block] = renderMessageBlocks(
+    const [block] = makeRenderableMessageParts(
       '```ts\nconst a = 1;\nconst b = 2;\n```',
       undefined,
       80
@@ -205,7 +209,7 @@ describe('markdown rendering', () => {
     const originalLevel = chalk.level;
     chalk.level = 2;
     try {
-      const [block] = renderMessageBlocks(
+      const [block] = makeRenderableMessageParts(
         '```js\nconst a = 1;\nconst b = 2;\n```',
         undefined,
         80
