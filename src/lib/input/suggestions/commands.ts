@@ -1,13 +1,9 @@
 import type { Suggestion } from './types';
 import type { Agent } from '../../agent/agent';
 import { isNil } from '@vxti/typed';
-import {
-  ReasoningEffort,
-  isActiveSkill,
-  ConfigKey,
-} from '../../agent/agent-base';
+import { ReasoningEffort, ConfigKey } from '../../agent/agent-base';
+import { isActiveSkill, SkillInclusion } from '../../agent/skills/model';
 import { MODEL_CATALOG } from '../../agent/inference';
-import { SkillInclusion } from '../../agent/skills/model';
 import { emitMessage } from '../../events/messaging';
 import {
   emitResponseTokensEvent,

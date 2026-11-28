@@ -1,3 +1,5 @@
+import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
+import type { NotifierChannel } from '../events/notifier';
 import {
   hasToolCall,
   isStepCount,
@@ -10,8 +12,7 @@ import {
 import * as z from 'zod';
 import { sleepFor } from '../utils/async-util';
 import { getAppropriateModel, TaskComplexity } from './inference';
-import { approveToolUse, type ToolChannelParams, type SomeTool } from './tools';
-import { type NotifierChannel } from '../events/notifier';
+import { approveToolUse } from './tools/core';
 import { Result } from '../result';
 import {
   AgentBase,
@@ -19,7 +20,7 @@ import {
   ReasoningEffort,
   throwIfAborted,
 } from './agent-base';
-import { subAgentTools } from './tools/registry';
+import { subAgentTools } from './tools/sub-agent-tools';
 
 const AGENT_MAX_LOOP_ITERATIONS = 200;
 

@@ -1,10 +1,10 @@
 import {
   isAlwaysIncluded,
+  type SkillName,
   type StatefulAgentSkill,
   type StatefulSkillMap,
-} from './agent-base';
+} from './skills/model';
 import type { MCP } from './mcp/mcp';
-import type { SkillName } from './skills/model';
 import {
   type Nullable,
   isNil,

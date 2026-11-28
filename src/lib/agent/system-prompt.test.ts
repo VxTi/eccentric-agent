@@ -2,7 +2,11 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { SkillInclusion, type AgentSkill } from './skills/model';
+import {
+  SkillInclusion,
+  type AgentSkill,
+  type StatefulSkillMap,
+} from './skills/model';
 
 vi.mock('../state', () => ({
   store: {
@@ -16,7 +20,6 @@ import {
   constructSkillStateReminder,
   constructSystemPrompt,
 } from './system-prompt';
-import type { StatefulSkillMap } from './agent-base';
 
 function makeSkill(input: {
   name: string;

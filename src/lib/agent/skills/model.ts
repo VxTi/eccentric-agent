@@ -48,3 +48,17 @@ export type AgentSkill = z.infer<typeof FrontMatterSchema> & {
   /** Files bundled with a directory-format skill, relative to `rootPath`. */
   bundledFiles?: string[];
 };
+
+export interface StatefulAgentSkill extends AgentSkill {
+  active?: boolean;
+}
+
+export function isAlwaysIncluded(skill: AgentSkill): boolean {
+  return skill.inclusion === SkillInclusion.ALWAYS;
+}
+
+export function isActiveSkill(skill: StatefulAgentSkill): boolean {
+  return skill.active ?? isAlwaysIncluded(skill);
+}
+
+export type StatefulSkillMap = Map<SkillName, StatefulAgentSkill>;

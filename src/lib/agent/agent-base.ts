@@ -14,8 +14,12 @@ import { constructSkillStateReminder } from './system-prompt';
 import { discoverSkillFiles } from './skills/discovery';
 import {
   SkillInclusion,
+  isAlwaysIncluded,
+  isActiveSkill,
   type AgentSkill,
   type SkillName,
+  type StatefulAgentSkill,
+  type StatefulSkillMap,
 } from './skills/model';
 import { getActivatedSkillsFromMessages } from './skills/activated-skills';
 
@@ -68,20 +72,6 @@ export interface AgentBaseProps {
   systemPrompt?: string;
   toolset?: ToolSet;
 }
-
-export interface StatefulAgentSkill extends AgentSkill {
-  active?: boolean;
-}
-
-export function isAlwaysIncluded(skill: AgentSkill): boolean {
-  return skill.inclusion === SkillInclusion.ALWAYS;
-}
-
-export function isActiveSkill(skill: StatefulAgentSkill): boolean {
-  return skill.active ?? isAlwaysIncluded(skill);
-}
-
-export type StatefulSkillMap = Map<SkillName, StatefulAgentSkill>;
 
 export enum ConfigKey {
   REASONING_EFFORT = 'reasoningEffort',

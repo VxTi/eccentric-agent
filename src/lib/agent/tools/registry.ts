@@ -1,41 +1,13 @@
 import {
   createFile,
-  createTaskList,
   delegateTask,
-  findFile,
-  findInFile,
-  grep,
-  getUserLocation,
-  getUserTime,
   promptUserOptions,
-  readFile,
   replaceInFile,
   shell,
-  updateTaskList,
-  webFetch,
-  webSearch,
-  listMcpTools,
-  callMcpTool,
-  discoverMcpTool,
 } from './tool-registry';
-import { useSkill } from './tool-registry/skill';
+import { subAgentTools } from './sub-agent-tools';
 
-export const subAgentTools = [
-  findFile,
-  findInFile,
-  grep,
-  readFile,
-  webSearch,
-  webFetch,
-  getUserTime,
-  getUserLocation,
-  createTaskList,
-  updateTaskList,
-  discoverMcpTool,
-  listMcpTools,
-  callMcpTool,
-  useSkill,
-];
+export { subAgentTools };
 
 export const toolRegistry = [
   delegateTask,

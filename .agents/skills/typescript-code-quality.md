@@ -291,6 +291,26 @@ function processOrder(order: Order): void {
 }
 ```
 
+## Imports
+
+Prefer type-annotated imports. Type-only imports must be organized at the top of the import list,
+and partial type imports must sit below.
+
+**Good**
+```ts
+import type { SomeType } from './path1';
+import type { AnotherType } from './path2';
+import { type SomeType2, someFunc } from './path3';
+// ... other regular imports 
+```
+
+**Bad**
+```ts
+import { type SomeType } from './path' // Must not sit within brackets
+import { someFunc } from './path2'
+import type { SomeOtherType } from './path3' // Is not on top of file
+```
+
 ## Async Functions
 
 **Return promises directly - don't use `return await`:**
