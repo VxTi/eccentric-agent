@@ -15,6 +15,7 @@ import { Queue } from '../utils/queue';
 import { constructSystemPrompt } from './system-prompt';
 import { makeToolSet } from './tools/core';
 import { AgentBase, AgentEvents, ConfigKey, StatusFlag } from './agent-base';
+import { compactionNotice } from './context-compaction';
 import { toolRegistry } from './tools/registry';
 
 export class Agent extends AgentBase {
@@ -77,7 +78,7 @@ export class Agent extends AgentBase {
       content: message,
     });
     this.recordSkillStateChanges();
-    this._context.pushUser(message);
+    this._context.appendUserMessage(message);
     store.dispatch(pushEntry(message));
     await this.processRequest();
 
@@ -213,7 +214,7 @@ export class Agent extends AgentBase {
         signal
       );
       this.clearContext();
-      this._context.pushUser(this.compactionNotice(summary));
+      this._context.appendUserMessage(compactionNotice(summary));
       this.emit(AgentEvents.MESSAGE_DELTA, {
         type: MessageType.GENERIC,
         id: uuid(),
@@ -238,16 +239,6 @@ export class Agent extends AgentBase {
     } finally {
       this.status.clear(StatusFlag.COMPACTING_CONTEXT);
     }
-  }
-
-  private compactionNotice(summary: string): string {
-    return [
-      '[The earlier conversation was summarized to free context window space.]',
-      '',
-      summary,
-      '',
-      'Continue from this summary; re-read files on disk when their current contents matter.',
-    ].join('\n');
   }
 
   private async handleResponseStream(

@@ -320,14 +320,14 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
     const reminder = constructSkillStateReminder({ activated, deactivated });
     if (isNil(reminder)) return;
 
-    this._context.pushUser(reminder);
+    this._context.appendUserMessage(reminder);
     activated.forEach(skill => this._skillsInContext.add(skill.name));
     deactivated.forEach(name => this._skillsInContext.delete(name));
   }
 
   /** Commits a turn's responses, noting skill bodies its `use_skill` calls delivered. */
   protected appendResponseToContext(messages: ModelMessage[]): void {
-    this._context.pushResponse(messages);
+    this._context.appendResponseMessage(messages);
     getActivatedSkillsFromMessages(messages).forEach(name =>
       this._skillsInContext.add(name)
     );

@@ -37,11 +37,11 @@ export class ContextStore {
   /** @param cwd Working directory used to resolve tool paths before matching. */
   public constructor(private readonly cwd: string) {}
 
-  public pushUser(content: string): void {
+  public appendUserMessage(content: string): void {
     this._messages.push({ role: 'user', content });
   }
 
-  public pushResponse(messages: readonly ModelMessage[]): void {
+  public appendResponseMessage(messages: readonly ModelMessage[]): void {
     this._messages.push(...messages);
   }
 

@@ -68,6 +68,17 @@ export class ContextCompactor {
   }
 }
 
+/** The user message that replaces the summarized history after compaction. */
+export function compactionNotice(summary: string): string {
+  return [
+    '[The earlier conversation was summarized to free context window space.]',
+    '',
+    summary,
+    '',
+    'Continue from this summary; re-read files on disk when their current contents matter.',
+  ].join('\n');
+}
+
 function messageToTranscriptBlock(message: ModelMessage): string {
   if (typeof message.content === 'string') {
     return `${message.role}: ${message.content}`;

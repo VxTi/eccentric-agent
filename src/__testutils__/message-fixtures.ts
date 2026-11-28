@@ -159,6 +159,6 @@ export function contentAt(messages: ModelMessage[], index: number): string {
 
 export function store(cwd: string, ...messages: ModelMessage[]): ContextStore {
   const context = new ContextStore(cwd);
-  context.pushResponse(messages);
+  context.appendResponseMessage(messages);
   return context;
 }
