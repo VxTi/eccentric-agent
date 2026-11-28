@@ -2,9 +2,12 @@ import type { MouseEvent } from '../../lib/mouse-input';
 import { isNotNil } from '@vxti/typed';
 import { Box, Text, type DOMElement, measureElement } from 'ink';
 import { useRef, useState } from 'react';
-import { useScrollOffset } from '../context/scroll-offset-context';
-import { useMouse } from '../hooks/use-mouse';
-import { isWithinBounds, type Bounds } from '../hooks/use-pointer-focus';
+import {
+  useScrollOffset,
+  useMouse,
+  isWithinBounds,
+  type Bounds,
+} from '../hooks';
 
 const LEFT_MOUSE_BUTTON = 0;
 

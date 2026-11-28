@@ -1,9 +1,4 @@
-import {
-  createContext,
-  type ReactNode,
-  type RefObject,
-  useContext,
-} from 'react';
+import { createContext, type ReactNode, type RefObject } from 'react';
 
 /**
  * The scroll container's current `contentOffsetY`, handed over as a ref so
@@ -11,7 +6,7 @@ import {
  * every scroll tick. Layout coordinates from `measureElement` exclude the
  * offset; viewport coordinates from mouse events include it.
  */
-const ScrollOffsetContext = createContext<RefObject<number> | undefined>(
+export const ScrollOffsetContext = createContext<RefObject<number> | undefined>(
   undefined
 );
 
@@ -27,12 +22,4 @@ export function ScrollOffsetProvider({
       {children}
     </ScrollOffsetContext.Provider>
   );
-}
-
-export function useScrollOffset(): RefObject<number> {
-  const offset = useContext(ScrollOffsetContext);
-  if (!offset) {
-    throw new Error('useScrollOffset requires a ScrollOffsetProvider');
-  }
-  return offset;
 }

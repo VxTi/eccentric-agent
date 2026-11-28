@@ -16,12 +16,16 @@ export async function discoverSkillFiles(): Promise<AgentSkill[]> {
 
   const entries = await readdir(directoryPath, { withFileTypes: true });
 
-  const skillFilePaths = entries
-    .filter(entry => entry.isFile() && entry.name.endsWith('.md'))
-    .map(entry => path.join(directoryPath, entry.name));
-  const skillDirPaths = entries
-    .filter(entry => entry.isDirectory())
-    .map(entry => path.join(directoryPath, entry.name));
+  const skillFilePaths: string[] = [];
+  const skillDirPaths: string[] = [];
+
+  entries.forEach(entry => {
+    if (entry.isFile() && entry.name.endsWith('.md')) {
+      skillFilePaths.push(path.join(directoryPath, entry.name));
+    } else if (entry.isDirectory()) {
+      skillDirPaths.push(path.join(directoryPath, entry.name));
+    }
+  });
 
   const skills = await Promise.all([
     ...skillFilePaths.map(async filePath => await readSkillFile(filePath)),
