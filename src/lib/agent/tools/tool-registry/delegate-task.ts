@@ -74,9 +74,9 @@ const taskSpecSchema = z.object({
     .optional()
     .describe(
       'How demanding this task is, used to pick the cheapest capable model:' +
-        ' `simple` for trivial lookups or single-file edits, `medium` (the default) for ordinary' +
-        ' multi-file work, `complex` only for genuinely hard, multi-step reasoning. Prefer the' +
-        ' lowest tier that will get the job done.'
+        ' `simple` for trivial lookups or single-file edits, `medium` for ordinary' +
+        ' multi-file work, `complex` (the default) for genuinely hard, multi-step reasoning.' +
+        ' Prefer the lowest tier that will get the job done.'
     ),
 });
 
@@ -146,7 +146,7 @@ async function runTaskAgent({
       complexity,
       cwd,
       primaryAgent,
-    });
+    }).start();
   });
 }
 

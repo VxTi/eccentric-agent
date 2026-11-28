@@ -48,12 +48,19 @@ const subAgentMock: {
 // also keeps the real inference/model chain out of these tests.
 vi.mock('../../sub-agent', () => ({
   SubAgent: class {
+    private options: MockSubAgentOptions;
+
     constructor(options: MockSubAgentOptions) {
+      this.options = options;
       subAgentMock.calls.push({
         name: options.summary,
         complexity: options.complexity,
         cwd: options.cwd,
       });
+    }
+
+    start(): void {
+      const { options } = this;
       void new Promise<unknown>(resolve => {
         subAgentMock.resolvers.set(options.summary, resolve);
       }).then(options.callback);

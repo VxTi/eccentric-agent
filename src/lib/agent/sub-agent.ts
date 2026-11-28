@@ -1,18 +1,24 @@
 import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
 import type { NotifierChannel } from '../events/notifier';
+import type { StepUsage } from '../events/token-usage';
 import {
   hasToolCall,
-  isStepCount,
-  type ModelMessage,
+  type StopCondition,
   streamText,
   tool as createTool,
   type Tool,
   type ToolSet,
 } from 'ai';
 import * as z from 'zod';
+import { isNil, isNotNil } from '@vxti/typed';
 import { sleepFor } from '../utils/async-util';
-import { getAppropriateModel, TaskComplexity } from './inference';
+import {
+  getModelDefinition,
+  type ModelDefinition,
+  TaskComplexity,
+} from './inference';
 import { approveToolUse } from './tools/core';
+import { compactionNotice } from './context-compaction';
 import { Result } from '../result';
 import {
   AgentBase,
@@ -22,21 +28,13 @@ import {
 } from './agent-base';
 import { subAgentTools } from './tools/sub-agent-tools';
 
-const AGENT_MAX_LOOP_ITERATIONS = 200;
-
-/**
- * Cap on model steps within a single `streamText` call. `isLoopFinished()` is
- * a no-op condition (`() => false`), so without this the inner tool loop only
- * ends when the model stops calling tools — a model that keeps calling tools
- * runs unbounded, and the outer iteration budget can never fire because
- * `result.steps` never resolves.
- */
 const SUB_AGENT_MAX_STEPS = 500;
-
-/** Default wait for a user to answer a sub-agent's approval prompt. */
+const RETRY_DELAY_BASE_MS = 1_000;
+const RETRY_DELAY_MAX_MS = 30_000;
+const AGENT_MAX_LOOP_ITERATIONS = 200;
 const APPROVAL_TIMEOUT_MS = 60_000;
-
 const PRIMARY_GOAL_TOOL_NAME = 'complete_goal';
+const GOAL_TOOL_STOP_CONDITION = hasToolCall(PRIMARY_GOAL_TOOL_NAME);
 
 export interface SubAgentOptions {
   summary: string;
@@ -49,7 +47,8 @@ export interface SubAgentOptions {
   /**
    * Complexity tier for model selection. Lets callers route cheap tasks to a
    * smaller model and reserve the larger model for genuinely hard work.
-   * Defaults to {@link TaskComplexity.MEDIUM}.
+   * Defaults to {@link TaskComplexity.COMPLEX}: a delegated task runs a
+   * long tool-driven loop, which is not a job for the cheapest tier.
    */
   complexity?: TaskComplexity;
   cwd: string;
@@ -62,21 +61,29 @@ export interface SubAgentOptions {
 }
 
 export class SubAgent extends AgentBase {
-  private readonly messages: ModelMessage[] = [];
-
   private goalAccomplished = false;
   private result: string | undefined;
+
+  /** Model steps completed across all `streamText` calls of this task. */
+  private stepCount = 0;
+  private consecutiveFailures = 0;
+  private lastStepUsage: StepUsage | undefined;
+  private stepFailure: unknown;
 
   private readonly goal: string;
   private readonly summary: string;
   private readonly callback: (data: Result<string, Error>) => void;
   private readonly signal: AbortSignal;
   private readonly channel: NotifierChannel<ToolChannelParams>;
-  private readonly summaryInterceptor: (
+  private readonly complexity: TaskComplexity | undefined;
+  private readonly tools: SomeTool[];
+  private readonly primaryAgent: AgentBase;
+  private summaryInterceptor!: (
     message: ToolChannelParams
   ) => ToolChannelParams;
-  private readonly complexity: TaskComplexity;
-  private readonly detachPrimaryConfigListener: () => void;
+  private modelDefinition!: ModelDefinition;
+  private stopConditions!: StopCondition<ToolSet>[];
+  private detachPrimaryConfigListener!: () => void;
 
   constructor({
     goal,
@@ -95,21 +102,44 @@ export class SubAgent extends AgentBase {
     this.callback = callback;
     this.signal = signal;
     this.channel = channel;
-    this.complexity = complexity ?? TaskComplexity.MEDIUM;
+    this.complexity = complexity;
+    this.tools = tools;
+    this.primaryAgent = primaryAgent;
+  }
 
-    this.setConfigValue(ConfigKey.AUTO_APPROVE, primaryAgent.autoApprove);
-    this.detachPrimaryConfigListener = primaryAgent.onConfigChange(
+  /**
+   * Wires the agent to its primary and starts the task loop. Kept out of the
+   * constructor so construction stays side-effect free.
+   */
+  public start(): void {
+    this.modelDefinition = getModelDefinition(
+      this.complexity ?? TaskComplexity.MEDIUM
+    );
+    this.stopConditions = [
+      GOAL_TOOL_STOP_CONDITION,
+      () => this.stepCount >= SUB_AGENT_MAX_STEPS,
+    ];
+
+    this.mirrorPrimaryApprovalConfig();
+    this._toolset = this.constructToolset(this.tools);
+    this._systemPrompt = this.constructSystemPrompt();
+    this._context.appendUserMessage(this.goal);
+
+    this.attachSummaryInterceptor();
+    this.processAgentTaskLoop()
+      .then(result => this.settleAgentTaskResult(Result.Ok(result)))
+      .catch((error: Error) => this.settleAgentTaskResult(Result.Error(error)));
+  }
+
+  private mirrorPrimaryApprovalConfig(): void {
+    this.setConfigValue(ConfigKey.AUTO_APPROVE, this.primaryAgent.autoApprove);
+    this.detachPrimaryConfigListener = this.primaryAgent.onConfigChange(
       ConfigKey.AUTO_APPROVE,
       value => this.setConfigValue(ConfigKey.AUTO_APPROVE, value)
     );
+  }
 
-    this._toolset = this.constructToolset(tools);
-    this._systemPrompt = this.constructSystemPrompt();
-    this.messages = [
-      { role: 'system', content: this.constructSystemPrompt() },
-      { role: 'user', content: this.goal },
-    ];
-
+  private attachSummaryInterceptor(): void {
     // Preserve the notified message's own `loading`/`failure` state; only the
     // content is decorated with the goal. Forcing `loading: true` here would
     // override the terminal `loading: false` notification core.ts emits when the
@@ -119,10 +149,6 @@ export class SubAgent extends AgentBase {
       content: `\`${this.summary}\` • ${message.content}`,
     });
     this.channel.addInterceptor(this.summaryInterceptor);
-
-    this.processAgentTaskLoop()
-      .then(result => this.settleAgentTaskResult(Result.Ok(result)))
-      .catch((error: Error) => this.settleAgentTaskResult(Result.Error(error)));
   }
 
   private settleAgentTaskResult(result: Result<string, Error>): void {
@@ -133,54 +159,119 @@ export class SubAgent extends AgentBase {
 
   private async processAgentTaskLoop(): Promise<string> {
     let iterations = 0;
-    while (iterations++ < AGENT_MAX_LOOP_ITERATIONS) {
-      if (this.goalAccomplished) {
-        return this.result ?? '';
-      }
+    while (!this.goalAccomplished) {
       this.throwIfAborted();
-      const result = streamText({
-        tools: this._toolset,
-        allowSystemInMessages: true,
-        model: getAppropriateModel(this.complexity),
-        messages: this.messages,
-        abortSignal: this.signal,
-        reasoning: ReasoningEffort.MEDIUM,
-        onStepEnd: step => {
-          this.messages.push(...step.response.messages);
-        },
-        onError: ({ error }) => {
-          this.channel.notify({
-            content: `An error occurred in agent task - ${String(error)}`,
-          });
-        },
-        stopWhen: [
-          // Stop immediately after `complete_goal` executes so the loop does
-          // not burn an extra turn asking the model what to do next.
-          hasToolCall(PRIMARY_GOAL_TOOL_NAME),
-          isStepCount(SUB_AGENT_MAX_STEPS),
-        ],
-      });
-
-      try {
-        await result.steps;
-      } catch (e) {
-        this.throwIfAborted();
-        this.channel.notify({
-          content: `An error occurred in agent task - ${String(e)}`,
-        });
-        // Feed the failure back to the model, otherwise the next iteration
-        // replays byte-identical messages and deterministically repeats the
-        // same failing call until the iteration budget is exhausted.
-        this.pushErrorNotice(
-          `The previous step failed with an error: ${String(e)}. Diagnose the failure and take a different approach instead of repeating the same call.`
+      if (this.stepCount >= SUB_AGENT_MAX_STEPS) {
+        throw new Error(
+          `Agent exceeded its step budget of ${SUB_AGENT_MAX_STEPS} model steps without accomplishing its goal.`
         );
-        await sleepFor(1_000);
       }
+      // Failure iterations consume no steps, so the loop also needs an
+      // iteration backstop to terminate on a persistently failing model.
+      if (++iterations > AGENT_MAX_LOOP_ITERATIONS) {
+        throw new Error(
+          `Agent exceeded maximum loop iterations (${AGENT_MAX_LOOP_ITERATIONS}) without accomplishing its goal.`
+        );
+      }
+      await this.runModelStep();
+    }
+    return this.result ?? '';
+  }
+
+  private async runModelStep(): Promise<void> {
+    const result = streamText({
+      tools: this._toolset,
+      allowSystemInMessages: true,
+      model: this.modelDefinition.id,
+      messages: [
+        { content: this._systemPrompt ?? '', role: 'system' },
+        ...this._context.messages,
+      ],
+      prepareStep: ({ messages }) => ({
+        messages: this._context.materialize(messages),
+      }),
+      abortSignal: this.signal,
+      reasoning: ReasoningEffort.MEDIUM,
+      onStepEnd: step => {
+        this.stepCount++;
+        this.lastStepUsage = step.usage;
+        this._context.appendResponseMessage(step.response.messages);
+      },
+      onError: ({ error }) => {
+        this.stepFailure = error;
+        this.channel.notify({
+          content: `An error occurred in agent task - ${String(error)}`,
+        });
+      },
+      onStepError: ({ error }) => {
+        this.stepFailure = error;
+      },
+      // Stop immediately after `complete_goal` executes so the loop does not
+      // burn an extra turn asking the model what to do next.
+      stopWhen: this.stopConditions,
+    });
+
+    // Drain the stream without materializing the steps array. Fatal errors
+    // surface as `onError`/`onStepError` callbacks (and as error parts inside
+    // the stream), not as a rejection of this promise.
+    await result.consumeStream();
+    this.throwIfAborted();
+
+    const failure = this.stepFailure;
+    this.stepFailure = undefined;
+    if (isNotNil(failure)) {
+      this.channel.notify({
+        content: `An error occurred in agent task - ${String(failure)}`,
+      });
+      // Feed the failure back to the model, otherwise the next iteration
+      // replays byte-identical messages and deterministically repeats the
+      // same failing call until the step budget is exhausted.
+      this.pushErrorNotice(
+        `The previous step failed with an error: ${String(failure)}. Diagnose the failure and take a different approach instead of repeating the same call.`
+      );
+      await this.compactContextIfOverloaded();
+      await sleepFor(this.retryDelayMs(), this.signal);
+      this.consecutiveFailures++;
+      return;
     }
 
-    throw new Error(
-      `Agent exceeded maximum loop iterations (${AGENT_MAX_LOOP_ITERATIONS}) without accomplishing its goal.`
+    this.consecutiveFailures = 0;
+    await this.compactContextIfOverloaded();
+  }
+
+  private retryDelayMs(): number {
+    return Math.min(
+      RETRY_DELAY_BASE_MS * 2 ** this.consecutiveFailures,
+      RETRY_DELAY_MAX_MS
     );
+  }
+
+  private async compactContextIfOverloaded(): Promise<void> {
+    const usage = this.lastStepUsage;
+    if (
+      isNil(usage) ||
+      !this._contextCompactor.isThresholdExceeded(
+        usage,
+        this.modelDefinition.contextWindow
+      )
+    )
+      return;
+    try {
+      const summary = await this._contextCompactor.summarize(
+        this._context.messages,
+        this.signal
+      );
+      this._context.clear();
+      this._context.appendUserMessage(compactionNotice(summary));
+      // The snapshot predates compaction; keep it from re-triggering on the
+      // shrunken history until a fresh step reports occupancy again.
+      this.lastStepUsage = undefined;
+    } catch (error: unknown) {
+      if (this.signal.aborted) this.throwIfAborted();
+      this.channel.notify({
+        content: `Context compaction failed - ${String(error)}`,
+      });
+    }
   }
 
   private throwIfAborted(): void {
@@ -191,12 +282,12 @@ export class SubAgent extends AgentBase {
   }
 
   private pushErrorNotice(content: string): void {
-    const last = this.messages[this.messages.length - 1];
+    const last = this._context.messages[this._context.messages.length - 1];
     // A persistently failing step produces no assistant messages between
     // retries, so without this guard the same notice would grow the context
     // by one message per retry iteration.
     if (last?.role === 'user' && last.content === content) return;
-    this.messages.push({ role: 'user', content });
+    this._context.appendUserMessage(content);
   }
 
   private constructSystemPrompt(): string {
@@ -212,7 +303,7 @@ export class SubAgent extends AgentBase {
       `- Keep going until the goal is fully accomplished. Returning a plain text response without a tool call does NOT end the loop; only calling \`${PRIMARY_GOAL_TOOL_NAME}\` does.`,
       `- When, and only when, the goal is completely satisfied, call the \`${PRIMARY_GOAL_TOOL_NAME}\` tool with the final result. This terminates the loop.`,
       `- Do not call \`${PRIMARY_GOAL_TOOL_NAME}\` prematurely. If any required step is still pending, continue working.`,
-      `- You have at most ${AGENT_MAX_LOOP_ITERATIONS} iterations; work efficiently and avoid redundant calls.`,
+      `- You have a budget of ${SUB_AGENT_MAX_STEPS} model steps in total; work efficiently and avoid redundant calls.`,
     ].join('\n');
   }
 
