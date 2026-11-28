@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type GenericMessage,
+  type Message,
+  MessagePartType,
+  MessageType,
+} from '../types/messages';
+import {
+  collapseCompletedToolCalls,
+  makeDiffMessagePart,
+} from './message-utils';
+
+/**
+ * A completed tool-call message in the shape `collapseCompletedToolCalls`
+ * operates on: `toolCallId` carries the tool's internal name.
+ */
+type ToolCallMessage = GenericMessage & { toolCallId: string };
+
+function toolMessage(
+  id: string,
+  toolCallId: string,
+  extra: Partial<GenericMessage> = {}
+): ToolCallMessage {
+  return {
+    id,
+    type: MessageType.GENERIC,
+    content: id,
+    toolCallId,
+    ...extra,
+  };
+}
+
+describe('collapseCompletedToolCalls', () => {
+  it('collapses two consecutive completed tool calls into one aggregate message', () => {
+    const messages: Message[] = [
+      { id: 'u1', type: MessageType.USER, content: 'hi' },
+      toolMessage('a', 'read_file'),
+    ];
+
+    messages.push(toolMessage('b', 'read_file'));
+    collapseCompletedToolCalls(messages, messages.length - 1);
+
+    expect(messages).toHaveLength(2);
+    const collapsed = messages[1] as GenericMessage;
+    expect(collapsed.id).toBe('a');
+    expect(collapsed.loading).toBe(false);
+    expect(collapsed.collapsed?.count).toBe(2);
+    expect(collapsed.collapsed?.tools).toEqual({ read_file: 2 });
+    expect(collapsed.content).toContain('Read 2 files');
+  });
+
+  it('keeps a loading tool call expanded until it completes, then collapses it', () => {
+    const messages: Message[] = [toolMessage('a', 'grep')];
+
+    messages.push(toolMessage('b', 'grep', { loading: true }));
+    collapseCompletedToolCalls(messages, messages.length - 1);
+    expect(messages).toHaveLength(2);
+    expect((messages[1] as GenericMessage).loading).toBe(true);
+
+    messages[1] = toolMessage('b', 'grep');
+    collapseCompletedToolCalls(messages, 1);
+    expect(messages).toHaveLength(1);
+    const collapsed = messages[0] as GenericMessage;
+    expect(collapsed.collapsed?.count).toBe(2);
+    expect(collapsed.content).toContain('Looked for 2 patterns');
+  });
+
+  it('does not collapse across a non-tool message', () => {
+    const messages: Message[] = [
+      toolMessage('a', 'read_file'),
+      { id: 'as1', type: MessageType.ASSISTANT, content: 'some text' },
+    ];
+
+    messages.push(toolMessage('b', 'read_file'));
+    collapseCompletedToolCalls(messages, messages.length - 1);
+
+    expect(messages).toHaveLength(3);
+    expect(messages[2]).toMatchObject({
+      id: 'b',
+      toolCallId: 'read_file',
+    });
+  });
+
+  it('uses the summary phrase for tools that have one', () => {
+    const messages: Message[] = [toolMessage('a', 'web_fetch')];
+
+    messages.push(toolMessage('b', 'web_fetch'));
+    collapseCompletedToolCalls(messages, messages.length - 1);
+
+    const collapsed = messages.at(-1) as GenericMessage;
+    expect(collapsed.collapsed?.tools).toEqual({ web_fetch: 2 });
+    expect(collapsed.content).toContain('Read 2 webpages');
+  });
+
+  it('falls back to a name ×count summary for tools without a phrase', () => {
+    const messages: Message[] = [toolMessage('a', 'mystery_tool')];
+
+    messages.push(toolMessage('b', 'mystery_tool'));
+    collapseCompletedToolCalls(messages, messages.length - 1);
+
+    const collapsed = messages.at(-1) as GenericMessage;
+    expect(collapsed.collapsed?.tools).toEqual({ mystery_tool: 2 });
+    expect(collapsed.content).toContain('Mystery_tool ×2');
+  });
+
+  it('grows an existing collapsed group', () => {
+    const messages: Message[] = [toolMessage('a', 'read_file')];
+
+    messages.push(toolMessage('b', 'grep'));
+    collapseCompletedToolCalls(messages, messages.length - 1);
+    messages.push(toolMessage('c', 'read_file'));
+    collapseCompletedToolCalls(messages, messages.length - 1);
+
+    const collapsed = messages.at(-1) as GenericMessage;
+    expect(collapsed.collapsed).toMatchObject({
+      count: 3,
+      tools: { read_file: 2, grep: 1 },
+    });
+  });
+
+  it('does not grow a group whose latest tool call is not collapsable', () => {
+    const messages: Message[] = [toolMessage('a', 'read_file')];
+
+    messages.push(toolMessage('b', 'prompt_user_options'));
+    collapseCompletedToolCalls(messages, 1);
+    messages.push(toolMessage('c', 'read_file'));
+    collapseCompletedToolCalls(messages, 2);
+
+    expect(messages).toHaveLength(3);
+    expect(messages[1]).toMatchObject({
+      id: 'b',
+      toolCallId: 'prompt_user_options',
+    });
+  });
+
+  it('does not collapse when either message reports a failure', () => {
+    const previousFailure: Message[] = [
+      toolMessage('a', 'read_file', { failure: true }),
+      toolMessage('b', 'read_file'),
+    ];
+    collapseCompletedToolCalls(previousFailure, 1);
+    expect(previousFailure).toHaveLength(2);
+
+    const ownFailure: Message[] = [
+      toolMessage('a', 'read_file'),
+      toolMessage('b', 'read_file', { failure: true }),
+    ];
+    collapseCompletedToolCalls(ownFailure, 1);
+    expect(ownFailure).toHaveLength(2);
+  });
+
+  it('leaves the first message of a list untouched', () => {
+    const messages: Message[] = [toolMessage('a', 'read_file')];
+
+    collapseCompletedToolCalls(messages, 0);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({ id: 'a', toolCallId: 'read_file' });
+  });
+});
+
+describe('makeDiffMessagePart', () => {
+  it('builds a diff part with rows, line counts and the file language', () => {
+    const part = makeDiffMessagePart(
+      'src/index.ts',
+      'const a = 1;\nconst b = 2;',
+      'const a = 1;\nconst b = 3;'
+    );
+
+    expect(part.type).toBe(MessagePartType.DIFF);
+    expect(part.language).toBe('ts');
+    expect(part.lineCounts).toEqual({ previous: 2, current: 2 });
+    expect(part.rows.length).toBeGreaterThan(0);
+  });
+
+  it('omits the language for files without a supported extension', () => {
+    const part = makeDiffMessagePart('notes.notalanguage', 'a', 'b');
+
+    expect(part.language).toBeUndefined();
+  });
+});
