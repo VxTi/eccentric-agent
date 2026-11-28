@@ -1,7 +1,7 @@
+import { isNil } from '@vxti/typed';
 import type { DiffMessagePart } from '../../../lib/types/messages';
-import { isNotNil } from '@vxti/typed';
 import { Box, Text } from 'ink';
-import { useMemo, useState } from 'react';
+import { type Dispatch, type SetStateAction, useMemo, useState } from 'react';
 import { Button } from '../button';
 import { diffLines } from '../../terminal-markdown-renderer/markdown-renderer';
 
@@ -28,14 +28,11 @@ export function collapseDiffLines(
 
 export function CollapsibleDiff({ part, width }: CollapsibleDiffProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const lines = useMemo(() => diffLines(part, width), [part, width]);
 
-  const { visible, hiddenCount } = useMemo(() => {
-    const visible = diffLines(part, width);
-    if (isExpanded) return { visible, hiddenCount: 0 };
-
-    return collapseDiffLines(visible, COLLAPSED_DIFF_MAX_LINES);
-  }, [isExpanded, part, width]);
-  const footer = diffFooter(isExpanded, hiddenCount);
+  const { visible, hiddenCount } = isExpanded
+    ? { visible: lines, hiddenCount: 0 }
+    : collapseDiffLines(lines, COLLAPSED_DIFF_MAX_LINES);
 
   return (
     <Box flexDirection="column" flexShrink={1}>
@@ -44,13 +41,38 @@ export function CollapsibleDiff({ part, width }: CollapsibleDiffProps) {
           {line}
         </Text>
       ))}
-      {isNotNil(footer) && (
-        <Button
-          label={footer}
-          onPress={() => setIsExpanded(expanded => !expanded)}
-        />
-      )}
+      <FooterButton
+        hiddenCount={hiddenCount}
+        expanded={isExpanded}
+        setExpanded={setIsExpanded}
+      />
     </Box>
+  );
+}
+
+function FooterButton({
+  hiddenCount,
+  expanded,
+  setExpanded,
+}: {
+  hiddenCount: number;
+  expanded: boolean;
+  setExpanded: Dispatch<SetStateAction<boolean>>;
+}) {
+  const [hovering, setHovering] = useState(false);
+  const footer = diffFooter(expanded, hiddenCount);
+  if (isNil(footer)) return;
+
+  return (
+    <Button
+      onPointerEnter={() => setHovering(true)}
+      onPointerLeave={() => setHovering(false)}
+      onMousePress={() => setExpanded(prev => !prev)}
+    >
+      <Text wrap="wrap" dimColor={hovering} color="gray">
+        {footer}
+      </Text>
+    </Button>
   );
 }
 
