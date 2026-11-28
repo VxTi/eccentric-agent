@@ -70,7 +70,9 @@ export function collapseCompletedToolCalls(
   if (index === 0 || !isCompletedToolCall(message)) return;
 
   const previous = messages[index - 1];
-  if (!isCompletedToolCall(previous)) return;
+  if (!isCompletedToolCall(previous) || !isCollapsableTool(previous.toolCall)) {
+    return;
+  }
 
   const failure = previous.failure === true || message.failure === true;
 
