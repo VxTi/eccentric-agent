@@ -104,7 +104,9 @@ export function processCommand(command: string, agent: Agent) {
         agent.model = result.value;
         emitMessage({
           type: MessageType.GENERIC,
-          content: `Model set to \`${result.value.id}\``,
+          // A catalog entry's `id` is a provider model-id string, though the
+          // `LanguageModel` union also admits model instances.
+          content: `Model set to \`${result.value.id as string}\``,
         });
       });
       break;

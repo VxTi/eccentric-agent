@@ -4,6 +4,7 @@ import {
   Output,
   experimental_decide,
 } from 'ai';
+import { isNil } from '@vxti/typed';
 import type * as z from 'zod';
 
 export enum TaskComplexity {
@@ -13,7 +14,7 @@ export enum TaskComplexity {
 }
 
 export interface ModelDefinition {
-  id: string;
+  id: LanguageModel;
   label: string;
   /** Maximum tokens the model's primary context window holds. */
   contextWindow: number;
@@ -22,13 +23,18 @@ export interface ModelDefinition {
 // Placeholder context-window sizes — correct against provider documentation
 // before relying on the reported occupancy percentage.
 export const DEFAULT_MODEL: ModelDefinition = {
-  id: 'zai/glm-5.3-flash',
-  label: 'GLM 5.3 Flash',
-  contextWindow: 200_000,
+  id: 'deepseek/deepseek-v4.1-flash-1017',
+  label: 'DeepSeek v4.1 Flash',
+  contextWindow: 1_048_576,
 };
 
 export const MODEL_CATALOG: ModelDefinition[] = [
   DEFAULT_MODEL,
+  {
+    id: 'zai/glm-5.3-flash',
+    label: 'GLM 5.3 Flash',
+    contextWindow: 200_000,
+  },
   {
     id: 'alibaba/qwen3.8-omni-flash',
     label: 'Qwen 3.8 Omni Flash',
@@ -98,13 +104,29 @@ export function decide(...args: Parameters<typeof experimental_decide>) {
   return experimental_decide(...args);
 }
 
+const SIMPLE_MODEL_ID = 'zai/glm-5.3-flash';
+const COMPLEX_MODEL_ID = 'alibaba/qwen3.8-omni-flash';
+
 export function getAppropriateModel(complexity: TaskComplexity): LanguageModel {
+  return getModelDefinition(complexity).id;
+}
+
+export function getModelDefinition(
+  complexity: TaskComplexity
+): ModelDefinition {
   switch (complexity) {
     case TaskComplexity.SIMPLE:
-      return 'zai/glm-5.3-flash';
     case TaskComplexity.MEDIUM:
-      return 'zai/glm-5.3-flash';
+      return modelInCatalog(SIMPLE_MODEL_ID);
     case TaskComplexity.COMPLEX:
-      return 'alibaba/qwen3.8-omni-flash';
+      return modelInCatalog(COMPLEX_MODEL_ID);
   }
+}
+
+function modelInCatalog(id: string): ModelDefinition {
+  const definition = MODEL_CATALOG.find(model => model.id === id);
+  if (isNil(definition)) {
+    throw new Error(`Model \`${id}\` is not in the catalog.`);
+  }
+  return definition;
 }
