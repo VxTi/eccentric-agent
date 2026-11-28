@@ -2,6 +2,7 @@ import { marked } from 'marked';
 import { stdin, stdout } from 'node:process';
 import { render } from 'ink';
 import { Provider } from 'react-redux';
+import { Agent } from './lib/agent/agent';
 import { defaultController, store } from './lib/state';
 import { AgentProvider } from './rendering/context/agent-context';
 import { MouseProvider } from './rendering/context/mouse-context';
@@ -21,6 +22,9 @@ loadEnv();
 const ENABLE_MOUSE_REPORTING = '\u001b[?1003h\u001b[?1006h';
 const DISABLE_MOUSE_REPORTING = '\u001b[?1006l\u001b[?1003l\u001b[?1000l';
 
+const workingDirectory =
+  process.env.ECA_CWD ?? process.env.CWD ?? process.cwd();
+
 marked.setOptions({
   renderer: terminalRenderer,
 });
@@ -31,10 +35,12 @@ async function main(): Promise<void> {
   }
   defaultController.signal.addEventListener('abort', () => handleExit());
 
+  const agent = new Agent(defaultController.signal, workingDirectory);
+
   const { waitUntilExit } = render(
     <Provider store={store}>
       <MouseProvider>
-        <AgentProvider>
+        <AgentProvider agent={agent}>
           <App />
         </AgentProvider>
       </MouseProvider>

@@ -43,8 +43,8 @@ export const listMcpTools = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ input: { mcpServer, toolName } }) {
-    const mcp = getMCPServer(mcpServer);
+  async handle({ input: { mcpServer, toolName }, agent }) {
+    const mcp = getMCPServer(mcpServer, agent);
     const allTools = new Map<string, McpTool>();
 
     let cursor: string | undefined;

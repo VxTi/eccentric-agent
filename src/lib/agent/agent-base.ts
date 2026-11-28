@@ -188,7 +188,7 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
     );
   }
 
-  public set reasoningEffort(effort: ReasoningEffort) {
+  public set setReasoningEffort(effort: ReasoningEffort) {
     if (this.reasoningEffort !== effort) {
       this.emit(AgentEvents.REASONING_EFFORT_CHANGE, effort);
     }
@@ -346,7 +346,7 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
   }
 
   /** Commits a turn's responses, noting skill bodies its `use_skill` calls delivered. */
-  protected appendResponseToContext(messages: readonly ModelMessage[]): void {
+  protected appendResponseToContext(messages: ModelMessage[]): void {
     this._context.pushResponse(messages);
     getActivatedSkillsFromMessages(messages).forEach(name =>
       this._skillsInContext.add(name)

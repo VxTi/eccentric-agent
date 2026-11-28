@@ -1,4 +1,5 @@
 import { isNil } from '@vxti/typed';
+import { type Agent } from './agent/agent';
 import { ReasoningEffort, isActiveSkill } from './agent/agent-base';
 import { MODEL_CATALOG } from './agent/inference';
 import { SkillInclusion } from './agent/skills/model';
@@ -20,12 +21,11 @@ const SUPPORTED_COMMANDS = [
   { value: 'model', description: 'Selects the model used for inference' },
   { value: 'system-prompt', description: 'Prints the current system prompt' },
 ] as const satisfies Suggestion[];
-export type Command = (typeof SUPPORTED_COMMANDS)[number]['value'];
 
-export function getCommandSuggestions(): Suggestion[] {
+export function getCommandSuggestions(agent: Agent): Suggestion[] {
   return [
     ...SUPPORTED_COMMANDS,
-    ...store.getState().agent.agent.skills.map(
+    ...agent.skills.map(
       (s): Suggestion => ({
         value: s.name,
         ...(s.inclusion === SkillInclusion.ALWAYS
@@ -40,14 +40,13 @@ export function getCommandSuggestions(): Suggestion[] {
   ];
 }
 
-export function processCommand(command: string) {
-  const commands = getCommandSuggestions();
+export function processCommand(command: string, agent: Agent) {
+  const commands = getCommandSuggestions(agent);
   if (!commands.some(c => c.value === command)) {
     return;
   }
 
   const dispatch = store.dispatch;
-  const agent = store.getState().agent.agent;
 
   switch (command) {
     case 'clear': {
@@ -65,7 +64,7 @@ export function processCommand(command: string) {
         description:
           'Select the reasoning effort level to use for subsequent requests.',
         options: EFFORT_LEVELS.map(level => ({
-          label: level === agent.reasoningEffort ? `${level} (current)` : level,
+          label: level === agent.setReasoningEffort ? `${level} (current)` : level,
           value: level,
         })),
         cancellable: true,
@@ -76,7 +75,7 @@ export function processCommand(command: string) {
           return;
         }
 
-        agent.reasoningEffort = result.value;
+        agent.setReasoningEffort = result.value;
         emitMessage({
           type: MessageType.GENERIC,
           content: `Reasoning effort set to \`${result.value}\``,

@@ -7,6 +7,7 @@ import {
 } from '@vxti/typed';
 import * as z from 'zod';
 import { Result } from '../../../../result';
+import { type AgentBase } from '../../../agent-base';
 import { generateText, TaskComplexity } from '../../../inference';
 import { getMCPServer, type McpTool } from '../../../mcp/mcp';
 import { createTool } from '../../tool-definition';
@@ -48,8 +49,11 @@ const selectionSchema = z.object({
     .describe('Concise justification, one or two sentences.'),
 });
 
-async function listAllTools(mcpServer: string): Promise<McpTool[]> {
-  const mcp = getMCPServer(mcpServer);
+async function listAllTools(
+  mcpServer: string,
+  agent: AgentBase
+): Promise<McpTool[]> {
+  const mcp = getMCPServer(mcpServer, agent);
   const all = new Map<string, McpTool>();
 
   let cursor: string | undefined;
@@ -84,8 +88,8 @@ export const discoverMcpTool = createTool({
   outputSchema,
   quiet: true,
 
-  async handle({ input: { mcpServer, task }, signal }) {
-    const tools = await listAllTools(mcpServer);
+  async handle({ input: { mcpServer, task }, signal, agent }) {
+    const tools = await listAllTools(mcpServer, agent);
 
     if (isEmptyArray(tools)) {
       return Result.Ok({

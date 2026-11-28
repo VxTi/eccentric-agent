@@ -14,14 +14,10 @@ import {
 } from '../../lib/agent/agent-base';
 import { EventName, eventOn } from '../../lib/events/events';
 import { Features } from '../../lib/feaures';
-import {
-  useAppDispatch,
-  useAppSelector,
-  fetchGitInfo,
-  setMessage,
-} from '../../lib/state';
+import { useAppDispatch, useAppSelector, setMessage } from '../../lib/state';
 import type { Message } from '../../lib/types/messages';
 import { isNonEmptyString } from '@vxti/typed';
+import { getGitInfo } from '../../lib/utils/git';
 
 export interface AgentContextInstance {
   agent: Agent;
@@ -39,31 +35,31 @@ export const AgentContext = createContext<AgentContextInstance | undefined>(
 
 export function AgentProvider({
   children,
+  agent,
 }: {
   children: ReactNode;
+  agent: Agent;
 }): ReactNode {
   const dispatch = useAppDispatch();
-  const { ignored: gitIgnored } = useAppSelector(state => state.fileSystem.git);
-  const agent = useAppSelector(state => state.agent.agent);
   const messages = useAppSelector(state => state.agent.messages);
 
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(
-    agent.reasoningEffort
+    agent.setReasoningEffort
   );
   const [autoApprove, setAutoApprove] = useState<boolean>(agent.autoApprove);
   const [queuedMessageCount, setQueuedMessageCount] = useState<number>(
     agent.messageQueue.remaining()
   );
 
-  // Load the repo's gitignore set so the system prompt excludes ignored paths
-  // such as node_modules, then feed it to the agent.
   useEffect(() => {
-    void dispatch(fetchGitInfo());
-  }, [dispatch]);
-
-  useEffect(() => {
-    agent.setGitIgnored(gitIgnored);
-  }, [agent, gitIgnored]);
+    getGitInfo(agent.cwd)
+      .then(info => {
+        agent.setGitIgnored(info.ignored);
+      })
+      .catch(() => {
+        // No-op
+      });
+  }, [agent]);
 
   // Integrate the store's agent with the UI: mirror its events into React /
   // Redux and kick off skill and MCP discovery. The agent itself is owned by

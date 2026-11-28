@@ -1,13 +1,13 @@
-import { isNotNil, type Nullable } from '@vxti/typed';
 import type { ModelMessage, ToolModelMessage, ToolResultPart } from 'ai';
-import * as z from 'zod';
 import type { SkillName } from './model';
+import { isNotNil, type Nullable } from '@vxti/typed';
+import * as z from 'zod';
 
 export const USE_SKILL_TOOL = 'use_skill';
 
 /** Skills whose body was delivered by a successful `use_skill` result. */
 export function getActivatedSkillsFromMessages(
-  messages: readonly ModelMessage[]
+  messages: ModelMessage[]
 ): SkillName[] {
   return messages
     .filter((message): message is ToolModelMessage => message.role === 'tool')

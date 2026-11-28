@@ -14,9 +14,9 @@ import * as fs from 'node:fs';
 import { type z } from 'zod';
 import { debug, emitMessage } from '../../events/messaging';
 import { Result } from '../../result';
-import { store } from '../../state';
 import { MessageType } from '../../types/messages';
 import type { PromiseResult } from '../../types/types';
+import { type AgentBase } from '../agent-base';
 import { getMcpFilePath } from '../config-discovery';
 import { mcpConfigSchema, mcpServerConfigSchema } from './models';
 import { LocalFileOAuthProvider } from './oauth-provider';
@@ -263,11 +263,7 @@ function resolveOAuthConfig(
   );
 }
 
-export function getMCPServer(name: string): MCP {
-  const {
-    agent: { mcpServers },
-  } = store.getState().agent;
-
+export function getMCPServer(name: string, { mcpServers }: AgentBase): MCP {
   const mcp = first(
     mcpServers.filter((server: MCP) => server.params.name === name)
   );

@@ -1,23 +1,13 @@
-import type { ReasoningState } from '../events/events';
 import type { Message } from '../types/messages';
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import { Agent } from '../agent/agent';
 import { collapseCompletedToolCalls } from '../utils/message-utils';
-import { defaultController } from './app';
 
 export interface AgentState {
   messages: Message[];
-  reasoning: ReasoningState;
-  agent: Agent;
 }
-
-export const workingDirectory =
-  process.env.ECA_CWD ?? process.env.CWD ?? process.cwd();
 
 const initialState: AgentState = {
   messages: [],
-  reasoning: { active: false },
-  agent: new Agent(defaultController.signal, workingDirectory),
 };
 
 export const agentSlice = createSlice({
@@ -40,22 +30,14 @@ export const agentSlice = createSlice({
         collapseCompletedToolCalls(state.messages, i);
       }
     },
-    setReasoning: (state, action: PayloadAction<ReasoningState>) => {
-      state.reasoning = action.payload;
-    },
     clearMessages: state => {
       state.messages = [];
     },
   },
 });
 
-export const {
-  setMessages,
-  addMessage,
-  setMessage,
-  setReasoning,
-  clearMessages,
-} = agentSlice.actions;
+export const { setMessages, addMessage, setMessage, clearMessages } =
+  agentSlice.actions;
 
 export const agent = {
   ...agentSlice.actions,
