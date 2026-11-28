@@ -1,0 +1,164 @@
+import type { ModelMessage } from 'ai';
+import { ContextStore } from '../lib/agent/context-store';
+import { MessageType, type GenericMessage } from '../lib/types/messages';
+
+/**
+ * A completed tool-call message in the shape `collapseCompletedToolCalls`
+ * operates on: `toolCallId` carries the tool's internal name.
+ */
+export type ToolCallMessage = GenericMessage & { toolCallId: string };
+
+export function toolMessage(
+  id: string,
+  toolCallId: string,
+  extra: Partial<GenericMessage> = {}
+): ToolCallMessage {
+  return {
+    id,
+    type: MessageType.GENERIC,
+    content: id,
+    toolCallId,
+    ...extra,
+  };
+}
+
+function numbered(from: number, to: number): string {
+  const lines: string[] = [];
+  for (let n = from; n <= to; n++) lines.push(`${n}\tline ${n}`);
+  return lines.join('\n');
+}
+
+export function readMsg(
+  id: string,
+  filePath: string,
+  from: number,
+  to: number
+): ModelMessage {
+  return {
+    role: 'tool',
+    content: [
+      {
+        type: 'tool-result',
+        toolCallId: id,
+        toolName: 'read_file',
+        output: {
+          type: 'json',
+          value: { ok: true, data: { content: numbered(from, to), filePath } },
+        },
+      },
+    ],
+  };
+}
+
+export function editMsg(id: string, filePath: string): ModelMessage {
+  return {
+    role: 'tool',
+    content: [
+      {
+        type: 'tool-result',
+        toolCallId: id,
+        toolName: 'replace_in_file',
+        output: {
+          type: 'json',
+          value: { ok: true, data: { filePath, bytesWritten: 1 } },
+        },
+      },
+    ],
+  };
+}
+
+export function failedEditMsg(id: string): ModelMessage {
+  return {
+    role: 'tool',
+    content: [
+      {
+        type: 'tool-result',
+        toolCallId: id,
+        toolName: 'replace_in_file',
+        output: {
+          type: 'json',
+          value: { ok: false, data: 'No line matches `leadingAnchor`.' },
+        },
+      },
+    ],
+  };
+}
+
+/** Read and edit results for the same file in one tool message. */
+export function sameMessageMsg(
+  readId: string,
+  editId: string,
+  filePath: string
+): ModelMessage {
+  return {
+    role: 'tool',
+    content: [
+      {
+        type: 'tool-result',
+        toolCallId: readId,
+        toolName: 'read_file',
+        output: {
+          type: 'json',
+          value: { ok: true, data: { content: numbered(1, 50), filePath } },
+        },
+      },
+      {
+        type: 'tool-result',
+        toolCallId: editId,
+        toolName: 'replace_in_file',
+        output: {
+          type: 'json',
+          value: { ok: true, data: { filePath, bytesWritten: 1 } },
+        },
+      },
+    ],
+  };
+}
+
+/** `create_file` reports only `success`; its path comes from the tool call. */
+export function createCall(id: string, filePath: string): ModelMessage[] {
+  return [
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool-call',
+          toolCallId: id,
+          toolName: 'create_file',
+          input: { path: filePath, content: '' },
+        },
+      ],
+    },
+    {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: id,
+          toolName: 'create_file',
+          output: {
+            type: 'json',
+            value: { ok: true, data: { success: true } },
+          },
+        },
+      ],
+    },
+  ];
+}
+
+export function contentAt(messages: ModelMessage[], index: number): string {
+  const message = messages[index];
+  if (message === undefined || !Array.isArray(message.content)) {
+    throw new Error(`no tool content at ${index}`);
+  }
+  const part = message.content[0] as unknown as {
+    output: { value: { data: { content: string } } };
+  };
+  return part.output.value.data.content;
+}
+
+export function store(cwd: string, ...messages: ModelMessage[]): ContextStore {
+  const context = new ContextStore(cwd);
+  context.pushResponse(messages);
+  return context;
+}

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import chalk from 'chalk';
 import { highlight as highlightCli } from 'cli-highlight';
+import { withFormatting } from '../../__testutils__/rendering';
+import { stripAnsi } from '../../lib/utils/string-utils';
 
 // The real module provides the behaviour; the spy only counts invocations so
 // the tests can observe whether a re-parse re-runs the highlighter.
@@ -12,20 +13,6 @@ vi.mock('cli-highlight', async importOriginal => {
 import { parseMarkdown } from './markdown-renderer';
 
 const mockedHighlight = vi.mocked(highlightCli);
-
-/**
- * `highlightCode` short-circuits while formatting is disabled, so every test
- * pins `chalk.level` (and restores it) to exercise the highlighting path.
- */
-function withFormatting(run: () => void): void {
-  const originalLevel = chalk.level;
-  chalk.level = 2;
-  try {
-    run();
-  } finally {
-    chalk.level = originalLevel;
-  }
-}
 
 describe('terminal markdown renderer highlight caching', () => {
   beforeEach(() => {
@@ -110,7 +97,3 @@ describe('terminal markdown renderer highlight caching', () => {
     });
   });
 });
-
-function stripAnsi(input: string): string {
-  return input.replace(/\u001b\[[0-9;]*m/g, '');
-}

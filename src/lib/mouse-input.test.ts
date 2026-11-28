@@ -1,41 +1,6 @@
-import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { type MouseListener, type WheelListener } from '../rendering/hooks';
-import {
-  createInkStdin,
-  type MouseEvent,
-  mouseEventEmitter,
-} from './mouse-input';
-
-function createFakeStdin(): {
-  stdin: NodeJS.ReadStream;
-  write: (chunk: string) => void;
-} {
-  const source = new PassThrough();
-  source.setEncoding('utf8');
-  const stdin = createInkStdin(source as unknown as NodeJS.ReadStream);
-
-  return {
-    stdin,
-    write: chunk => {
-      source.emit('data', chunk);
-    },
-  };
-}
-
-function onMouse(listener: MouseListener): () => void {
-  mouseEventEmitter.on('mouse', listener);
-  return () => {
-    mouseEventEmitter.off('mouse', listener);
-  };
-}
-
-function onWheel(listener: WheelListener): () => void {
-  mouseEventEmitter.on('wheel', listener);
-  return () => {
-    mouseEventEmitter.off('wheel', listener);
-  };
-}
+import { createFakeStdin, onMouse, onWheel } from '../__testutils__/mouse';
+import type { MouseEvent } from './mouse-input';
 
 describe('createInkStdin mouse reports', () => {
   it('parses a motion report into a 0-based viewport move event', () => {

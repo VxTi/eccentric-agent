@@ -2,6 +2,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  makeSkill,
+  skillMarkdown,
+} from '../../../__testutils__/agent-fixtures';
 
 const skillsRootRef: { current?: string } = {};
 
@@ -10,10 +14,6 @@ vi.mock('../config-discovery', () => ({
 }));
 
 import { discoverSkillFiles } from './discovery';
-
-function frontmatterOf(name: string, description: string): string {
-  return `---\nname: ${name}\ndescription: ${description}\n---\n`;
-}
 
 let skillsRoot: string;
 
@@ -31,7 +31,13 @@ describe('discoverSkillFiles', () => {
   it('discovers flat file-format skills', async () => {
     await fs.writeFile(
       path.join(skillsRoot, 'flat-skill.md'),
-      `${frontmatterOf('flat-skill', 'A flat skill')}Flat body.`
+      skillMarkdown(
+        makeSkill({
+          name: 'flat-skill',
+          description: 'A flat skill',
+          content: 'Flat body.',
+        })
+      )
     );
 
     const skills = await discoverSkillFiles();
@@ -45,7 +51,13 @@ describe('discoverSkillFiles', () => {
     await fs.mkdir(skillDir);
     await fs.writeFile(
       path.join(skillDir, 'SKILL.md'),
-      `${frontmatterOf('dir-skill', 'A directory skill')}Directory body.`
+      skillMarkdown(
+        makeSkill({
+          name: 'dir-skill',
+          description: 'A directory skill',
+          content: 'Directory body.',
+        })
+      )
     );
 
     const skills = await discoverSkillFiles();
@@ -62,7 +74,13 @@ describe('discoverSkillFiles', () => {
     await fs.mkdir(path.join(skillDir, 'references'), { recursive: true });
     await fs.writeFile(
       path.join(skillDir, 'SKILL.md'),
-      `${frontmatterOf('dir-skill', 'A directory skill')}Directory body.`
+      skillMarkdown(
+        makeSkill({
+          name: 'dir-skill',
+          description: 'A directory skill',
+          content: 'Directory body.',
+        })
+      )
     );
     await fs.writeFile(path.join(skillDir, 'scripts', 'run.sh'), 'run');
     await fs.writeFile(path.join(skillDir, 'references', 'guide.md'), 'Guide.');
@@ -79,7 +97,13 @@ describe('discoverSkillFiles', () => {
   it('exposes no root path or bundled files for flat file-format skills', async () => {
     await fs.writeFile(
       path.join(skillsRoot, 'flat-skill.md'),
-      `${frontmatterOf('flat-skill', 'A flat skill')}Flat body.`
+      skillMarkdown(
+        makeSkill({
+          name: 'flat-skill',
+          description: 'A flat skill',
+          content: 'Flat body.',
+        })
+      )
     );
 
     const [skill] = await discoverSkillFiles();
@@ -91,13 +115,25 @@ describe('discoverSkillFiles', () => {
   it('discovers flat and directory-format skills side by side', async () => {
     await fs.writeFile(
       path.join(skillsRoot, 'flat-skill.md'),
-      `${frontmatterOf('flat-skill', 'A flat skill')}Flat body.`
+      skillMarkdown(
+        makeSkill({
+          name: 'flat-skill',
+          description: 'A flat skill',
+          content: 'Flat body.',
+        })
+      )
     );
     const skillDir = path.join(skillsRoot, 'dir-skill');
     await fs.mkdir(skillDir);
     await fs.writeFile(
       path.join(skillDir, 'SKILL.md'),
-      `${frontmatterOf('dir-skill', 'A directory skill')}Directory body.`
+      skillMarkdown(
+        makeSkill({
+          name: 'dir-skill',
+          description: 'A directory skill',
+          content: 'Directory body.',
+        })
+      )
     );
 
     const skills = await discoverSkillFiles();
@@ -123,7 +159,13 @@ describe('discoverSkillFiles', () => {
     await fs.mkdir(skillDir);
     await fs.writeFile(
       path.join(skillDir, 'SKILL.md'),
-      `${frontmatterOf('other-name', 'A mismatched skill')}Body.`
+      skillMarkdown(
+        makeSkill({
+          name: 'other-name',
+          description: 'A mismatched skill',
+          content: 'Body.',
+        })
+      )
     );
 
     const skills = await discoverSkillFiles();

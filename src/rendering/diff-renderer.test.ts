@@ -1,6 +1,6 @@
+import { type DiffMessagePart, MessagePartType } from '../lib/types/messages';
 import { DiffRenderer } from './diff-renderer';
 import { buildGithubDarkTheme } from './terminal-markdown-renderer/code-highlight-theme';
-import { MessagePartType, type DiffMessagePart } from '../lib/types/messages';
 import {
   generateSideBySideDiff,
   lineCount,

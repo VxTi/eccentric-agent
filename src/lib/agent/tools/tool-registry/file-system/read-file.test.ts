@@ -5,7 +5,9 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { NotifierChannel } from '../../../../events/notifier';
 import { type ToolChannelParams } from '../../tool-definition';
-import { AgentBase, type AgentBaseProps } from '../../../agent-base';
+import { type AgentBase } from '../../../agent-base';
+import { parseNumberedLines } from '../../../../../__testutils__/numbered-text';
+import { createAgent } from '../../../../../__testutils__/agent-fixtures';
 import { readFile } from './read-file';
 import { replaceInFile } from './replace-in-file';
 
@@ -14,13 +16,7 @@ const FIXTURE_LINES = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`);
 const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
 const signal = new AbortController().signal;
 
-class TestAgent extends AgentBase {
-  constructor(props: AgentBaseProps) {
-    super(props);
-  }
-}
-
-let agent: TestAgent;
+let agent: AgentBase;
 let tmpDir: string;
 let filePath: string;
 
@@ -28,21 +24,12 @@ beforeAll(async () => {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'read-file-test-'));
   filePath = path.join(tmpDir, 'fixture.txt');
   await fs.writeFile(filePath, `${FIXTURE_LINES.join('\n')}\n`, 'utf-8');
-  agent = new TestAgent({ signal, cwd: tmpDir });
+  agent = createAgent(tmpDir);
 });
 
 afterAll(async () => {
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
-
-/** Parses `read_file` output (`<n>\t<line>` rows) back into 1-based pairs. */
-function parseNumberedLines(content: string): Array<[number, string]> {
-  return content.split('\n').map(row => {
-    const match = row.match(/^ *(\d+)\t(.*)$/);
-    if (!match) throw new Error(`Malformed row: ${row}`);
-    return [Number(match[1]), match[2]] as [number, string];
-  });
-}
 
 describe('read_file', () => {
   it('labels every line of a full read with its real 1-based position', async () => {

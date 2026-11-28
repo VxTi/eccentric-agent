@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import chalk from 'chalk';
 import { marked } from 'marked';
 import { isNotNil } from '@vxti/typed';
+import { stripAnsi } from '../../lib/utils/string-utils';
 import {
   diffLines,
   markdownFormattingOptions,
@@ -10,7 +11,6 @@ import {
   renderMessageBlocks,
   renderMessageLines,
   terminalRenderer,
-  type MessageBlock,
 } from './markdown-renderer';
 import { TerminalRenderer } from './terminal-markdown-renderer';
 import { generateSideBySideDiff, lineCount } from '../../lib/utils/diff-utils';
@@ -18,6 +18,7 @@ import {
   MessagePartType,
   type DiffMessagePart,
 } from '../../lib/types/messages';
+import { linesOf } from '../../__testutils__/rendering';
 
 const previous = 'line 1\nline 2\nline 3\n';
 const current = 'line 1\nchanged\nline 3\n';
@@ -66,11 +67,6 @@ describe('renderMessageBlocks', () => {
     expect(linesOf(blocks[0]).join('\n')).toContain('plain text');
   });
 });
-
-function linesOf(block: MessageBlock | undefined): string[] {
-  if (block?.kind !== 'lines') throw new Error('expected a lines block');
-  return block.lines;
-}
 
 describe('renderMessageLines', () => {
   it('renders the diff part below the parsed content', () => {
@@ -335,10 +331,6 @@ describe('nested lists', () => {
     expect(parse(twoLevels)).toBe(before);
   });
 });
-
-function stripAnsi(input: string): string {
-  return input.replace(/\u001b\[[0-9;]*m/g, '');
-}
 
 describe('resize', () => {
   // Layout constants from src/rendering/diff-renderer.ts (not exported there):

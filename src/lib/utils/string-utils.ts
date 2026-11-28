@@ -56,3 +56,7 @@ export function levenshteinDistance(a: string, b: string): number {
   }
   return previous[b.length] ?? 0;
 }
+
+export function stripAnsi(input: string): string {
+  return input.replace(/\u001b\[[0-9;]*m/g, '');
+}

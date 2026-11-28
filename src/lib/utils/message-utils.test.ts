@@ -9,26 +9,7 @@ import {
   collapseCompletedToolCalls,
   makeDiffMessagePart,
 } from './message-utils';
-
-/**
- * A completed tool-call message in the shape `collapseCompletedToolCalls`
- * operates on: `toolCallId` carries the tool's internal name.
- */
-type ToolCallMessage = GenericMessage & { toolCallId: string };
-
-function toolMessage(
-  id: string,
-  toolCallId: string,
-  extra: Partial<GenericMessage> = {}
-): ToolCallMessage {
-  return {
-    id,
-    type: MessageType.GENERIC,
-    content: id,
-    toolCallId,
-    ...extra,
-  };
-}
+import { toolMessage } from '../../__testutils__/message-fixtures';
 
 describe('collapseCompletedToolCalls', () => {
   it('collapses two consecutive completed tool calls into one aggregate message', () => {

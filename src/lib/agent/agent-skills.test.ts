@@ -1,11 +1,18 @@
-import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { Agent } from './agent';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentEvents } from './agent-base';
-import { SkillInclusion, type AgentSkill } from './skills/model';
-
-vi.mock('./skills/discovery', () => ({
-  discoverSkillFiles: vi.fn(),
-}));
+import { SkillInclusion } from './skills/model';
+import {
+  fakeSuccessfulStream,
+  streamTextMock,
+} from '../../__testutils__/mock-ai';
+import {
+  countUserTextsContaining,
+  createAgent,
+  makeSkill,
+  systemPromptOfCall,
+  userTextsOfCall,
+  useSkillResponse,
+} from '../../__testutils__/agent-fixtures';
 
 let promptCounter = 0;
 vi.mock('./system-prompt', async importOriginal => ({
@@ -14,55 +21,6 @@ vi.mock('./system-prompt', async importOriginal => ({
     Promise.resolve(`system prompt #${++promptCounter}`)
   ),
 }));
-
-vi.mock('../state', () => ({
-  store: {
-    getState: () => ({ agent: { messages: [] } }),
-    dispatch: vi.fn(),
-  },
-  pushEntry: vi.fn(),
-  setMessages: vi.fn(),
-}));
-
-vi.mock('ai', async importOriginal => {
-  const actual = await importOriginal<typeof import('ai')>();
-  return { ...actual, streamText: vi.fn() };
-});
-
-import { streamText, type ModelMessage } from 'ai';
-const streamTextMock = streamText as unknown as Mock;
-
-function createAgent(): Agent {
-  return new Agent(new AbortController().signal, '/tmp/eccentric-test');
-}
-
-function makeSkill(input: {
-  name: string;
-  inclusion: SkillInclusion;
-}): AgentSkill {
-  return {
-    name: input.name,
-    description: `Description of ${input.name}`,
-    inclusion: input.inclusion,
-    content: `Content of ${input.name}`,
-    path: `/skills/${input.name}.md`,
-  };
-}
-
-function fakeSuccessfulStream(responseMessages: ModelMessage[] = []): unknown {
-  return {
-    stream: (async function* emptyStream() {})(),
-    steps: Promise.resolve([{ response: { messages: responseMessages } }]),
-    finalStep: Promise.resolve({ usage: {} }),
-  };
-}
-
-function systemPromptOfCall(callIndex: number): string {
-  const [request] = streamTextMock.mock.calls[callIndex] as [
-    { messages: { role: string; content: string }[] },
-  ];
-  return request.messages[0]?.content ?? '';
-}
 
 afterEach(() => {
   streamTextMock.mockReset();
@@ -165,54 +123,6 @@ describe('Agent system prompt invalidation', () => {
     expect(systemPromptOfCall(1)).toBe('system prompt #1');
   });
 });
-
-function userTextsOfCall(callIndex: number): string[] {
-  const [request] = streamTextMock.mock.calls[callIndex] as [
-    { messages: ModelMessage[] },
-  ];
-  return request.messages
-    .filter(message => message.role === 'user')
-    .map(message => message.content)
-    .filter((content): content is string => typeof content === 'string');
-}
-
-function countUserTextsContaining(callIndex: number, text: string): number {
-  return userTextsOfCall(callIndex).filter(content => content.includes(text))
-    .length;
-}
-
-function useSkillResponse(skill: AgentSkill): ModelMessage[] {
-  return [
-    {
-      role: 'assistant',
-      content: [
-        {
-          type: 'tool-call',
-          toolCallId: 'call-1',
-          toolName: 'use_skill',
-          input: { skill: skill.name },
-        },
-      ],
-    },
-    {
-      role: 'tool',
-      content: [
-        {
-          type: 'tool-result',
-          toolCallId: 'call-1',
-          toolName: 'use_skill',
-          output: {
-            type: 'json',
-            value: {
-              ok: true,
-              data: { skill: skill.name, content: skill.content },
-            },
-          },
-        },
-      ],
-    },
-  ];
-}
 
 describe('Agent skill state in the conversation history', () => {
   it('records a user-activated skill body once, before the next user message', async () => {

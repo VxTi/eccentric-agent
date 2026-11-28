@@ -1,4 +1,5 @@
 import type { MouseEvent } from '../../lib/mouse-input';
+import { leftDown, move } from '../../__testutils__/mouse';
 import { describe, expect, it, vi } from 'vitest';
 
 /**
@@ -23,20 +24,6 @@ vi.mock('../hooks', async () => {
 import { resolveButtonEvent, updateHoverState } from './button';
 
 const FOOTER_BOUNDS = { x: 0, y: 10, width: 20, height: 1 };
-
-const move = (x: number, y: number): MouseEvent => ({
-  kind: 'move',
-  button: 0,
-  x,
-  y,
-});
-
-const leftDown = (x: number, y: number): MouseEvent => ({
-  kind: 'down',
-  button: 0,
-  x,
-  y,
-});
 
 describe('resolveButtonEvent', () => {
   it('hovers when the pointer moves inside the bounds', () => {

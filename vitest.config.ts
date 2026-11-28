@@ -7,5 +7,6 @@ export default defineConfig({
     pool: 'forks',
     environment: 'node',
     isolate: false,
+    setupFiles: './vitest.setup.ts',
   },
 });

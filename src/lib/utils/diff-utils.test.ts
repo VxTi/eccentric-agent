@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { numberedFile } from '../../__testutils__/numbered-text';
 import { diffLanguageForFile, generateSideBySideDiff } from './diff-utils';
-
-function numberedFile(length: number): string {
-  return `${Array.from({ length }, (_, i) => `line ${i + 1}`).join('\n')}\n`;
-}
 
 describe('diffLanguageForFile', () => {
   it('resolves a supported file extension to its language', () => {

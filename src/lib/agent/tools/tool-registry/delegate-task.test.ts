@@ -4,105 +4,38 @@
 // delegate_task. Mirrors the note in state/agent-slice.test.ts.
 import '../../../state/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type NotifierChannel } from '../../../events/notifier';
-import { Result } from '../../../result';
 import { TaskComplexity } from '../../inference';
-import { type ToolChannelParams } from '../tool-definition';
 import { mockAgent } from '../../../../__testutils__/mock-agent';
+import { subAgentMock } from '../../../../__testutils__/mock-sub-agent';
+import {
+  complete,
+  resultsOf,
+  run,
+  started,
+  tick,
+} from '../../../../__testutils__/delegate-task-fixtures';
 
 // Control SubAgent from the test: record each construction and hand back a
 // resolver so a test decides when (and whether) an agent succeeds. Mocking it
-// also keeps the real inference/model chain out of these tests.
-const mock = vi.hoisted(() => ({
-  calls: [] as {
-    name: string;
-    complexity: TaskComplexity | undefined;
-    cwd: string;
-  }[],
-  resolvers: new Map<string, (result: unknown) => void>(),
-}));
-
-vi.mock('../../sub-agent', () => ({
-  SubAgent: class {
-    constructor(options: {
-      summary: string;
-      goal: string;
-      complexity: TaskComplexity | undefined;
-      cwd: string;
-      callback: (result: unknown) => void;
-    }) {
-      mock.calls.push({
-        name: options.summary,
-        complexity: options.complexity,
-        cwd: options.cwd,
-      });
-      void new Promise<unknown>(resolve => {
-        mock.resolvers.set(options.summary, resolve);
-      }).then(options.callback);
-    }
-  },
-}));
-
-import { delegateTask } from './delegate-task';
-
-type Task = {
-  name: string;
-  goal: string;
-  dependsOn?: string[];
-  complexity?: TaskComplexity;
-};
-type HandleResult = Awaited<ReturnType<typeof delegateTask.handle>>;
-
-const channel = {
-  notify: () => {},
-  addInterceptor: () => {},
-} as unknown as NotifierChannel<ToolChannelParams>;
-
-const tick = (): Promise<void> =>
-  new Promise(resolve => setTimeout(resolve, 0));
+// also keeps the real inference/model chain out of these tests. The `vi.mock`
+// call must stay here (mock paths resolve relative to the calling file); only
+// its factory lives in the testutils module.
+vi.mock('../../sub-agent', async () => {
+  const { mockSubAgentModule } =
+    await import('../../../../__testutils__/mock-sub-agent');
+  return mockSubAgentModule();
+});
 
 const agent = mockAgent({ cwd: '/virtual/cwd' });
 
-function run(tasks: Task[]): Promise<HandleResult> {
-  return Promise.resolve(
-    delegateTask.handle({
-      input: { tasks },
-      channel,
-      signal: new AbortController().signal,
-      agent,
-    })
-  );
-}
-
-function complete(name: string, ok = true): void {
-  const resolve = mock.resolvers.get(name);
-  if (!resolve) throw new Error(`no agent was started for "${name}"`);
-  resolve(
-    ok ? Result.Ok(`done:${name}`) : Result.Error(new Error(`fail:${name}`))
-  );
-}
-
-function started(): string[] {
-  return mock.calls.map(call => call.name);
-}
-
-function resultsOf(result: HandleResult): {
-  taskName: string;
-  taskResult: string;
-  success: boolean;
-}[] {
-  if (!result.ok) throw new Error('expected a successful handle result');
-  return result.data.data.results;
-}
-
 beforeEach(() => {
-  mock.calls.length = 0;
-  mock.resolvers.clear();
+  subAgentMock.calls.length = 0;
+  subAgentMock.resolvers.clear();
 });
 
 describe('delegate_task scheduler', () => {
   it('runs independent tasks in a single concurrent wave', async () => {
-    const pending = run([
+    const pending = run(agent, [
       { name: 'a', goal: 'ga' },
       { name: 'b', goal: 'gb' },
     ]);
@@ -119,7 +52,7 @@ describe('delegate_task scheduler', () => {
   });
 
   it('starts a dependent task only after its dependency succeeds', async () => {
-    const pending = run([
+    const pending = run(agent, [
       { name: 'a', goal: 'ga' },
       { name: 'b', goal: 'gb', dependsOn: ['a'] },
     ]);
@@ -141,7 +74,7 @@ describe('delegate_task scheduler', () => {
   });
 
   it('skips a task whose dependency failed without running it', async () => {
-    const pending = run([
+    const pending = run(agent, [
       { name: 'a', goal: 'ga' },
       { name: 'b', goal: 'gb', dependsOn: ['a'] },
     ]);
@@ -158,7 +91,7 @@ describe('delegate_task scheduler', () => {
   });
 
   it('cascades a skip through a chain of dependents', async () => {
-    const pending = run([
+    const pending = run(agent, [
       { name: 'a', goal: 'ga' },
       { name: 'b', goal: 'gb', dependsOn: ['a'] },
       { name: 'c', goal: 'gc', dependsOn: ['b'] },
@@ -177,13 +110,13 @@ describe('delegate_task scheduler', () => {
   });
 
   it('fails a dependency cycle instead of hanging', async () => {
-    const result = await run([
+    const result = await run(agent, [
       { name: 'a', goal: 'ga', dependsOn: ['b'] },
       { name: 'b', goal: 'gb', dependsOn: ['a'] },
     ]);
 
     // Nothing runs; both are failed with a cycle message.
-    expect(mock.calls).toHaveLength(0);
+    expect(subAgentMock.calls).toHaveLength(0);
     const results = resultsOf(result);
     expect(results.map(r => r.success)).toEqual([false, false]);
     expect(results.every(r => /cyclic|unresolved/i.test(r.taskResult))).toBe(
@@ -192,7 +125,7 @@ describe('delegate_task scheduler', () => {
   });
 
   it('ignores an unknown dependency name rather than deadlocking', async () => {
-    const pending = run([
+    const pending = run(agent, [
       { name: 'a', goal: 'ga', dependsOn: ['does-not-exist'] },
     ]);
     await tick();
@@ -204,7 +137,7 @@ describe('delegate_task scheduler', () => {
   });
 
   it('returns results in input order regardless of completion order', async () => {
-    const pending = run([
+    const pending = run(agent, [
       { name: 'a', goal: 'ga' },
       { name: 'b', goal: 'gb' },
       { name: 'c', goal: 'gc' },
@@ -220,13 +153,13 @@ describe('delegate_task scheduler', () => {
   });
 
   it("passes each task's complexity through to its agent", async () => {
-    const pending = run([
+    const pending = run(agent, [
       { name: 'a', goal: 'ga', complexity: TaskComplexity.SIMPLE },
     ]);
     await tick();
 
-    expect(mock.calls[0]?.complexity).toBe(TaskComplexity.SIMPLE);
-    expect(mock.calls[0]?.cwd).toBe(agent.cwd);
+    expect(subAgentMock.calls[0]?.complexity).toBe(TaskComplexity.SIMPLE);
+    expect(subAgentMock.calls[0]?.cwd).toBe(agent.cwd);
     complete('a');
     await pending;
   });

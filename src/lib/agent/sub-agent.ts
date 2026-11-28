@@ -39,26 +39,26 @@ const APPROVAL_TIMEOUT_MS = 60_000;
 const PRIMARY_GOAL_TOOL_NAME = 'complete_goal';
 
 export interface SubAgentOptions {
-  readonly summary: string;
-  readonly goal: string;
-  readonly callback: (data: Result<string, Error>) => void;
-  readonly signal: AbortSignal;
-  readonly channel: NotifierChannel<ToolChannelParams>;
+  summary: string;
+  goal: string;
+  callback: (data: Result<string, Error>) => void;
+  signal: AbortSignal;
+  channel: NotifierChannel<ToolChannelParams>;
   /** Tools the sub-agent may use. Defaults to the read-only research set. */
-  readonly tools?: SomeTool[];
+  tools?: SomeTool[];
   /**
    * Complexity tier for model selection. Lets callers route cheap tasks to a
    * smaller model and reserve the larger model for genuinely hard work.
    * Defaults to {@link TaskComplexity.MEDIUM}.
    */
-  readonly complexity?: TaskComplexity;
+  complexity?: TaskComplexity;
   cwd: string;
   /**
    * The delegating agent whose config this sub-agent mirrors. Keeps approval
    * behaviour (e.g. auto approve) consistent with the agent the user talks to,
    * including live toggles mid-task.
    */
-  readonly primaryAgent: AgentBase;
+  primaryAgent: AgentBase;
 }
 
 export class SubAgent extends AgentBase {

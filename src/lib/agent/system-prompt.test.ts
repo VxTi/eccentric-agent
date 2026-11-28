@@ -1,43 +1,13 @@
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
-import {
-  SkillInclusion,
-  type AgentSkill,
-  type StatefulSkillMap,
-} from './skills/model';
-
-vi.mock('../state', () => ({
-  store: {
-    getState: () => ({ agent: { messages: [] } }),
-    dispatch: vi.fn(),
-  },
-  pushEntry: vi.fn(),
-  setMessages: vi.fn(),
-}));
+import { describe, expect, it } from 'vitest';
+import { makeSkill, makeSkillMap } from '../../__testutils__/agent-fixtures';
+import { SkillInclusion } from './skills/model';
 import {
   constructSkillStateReminder,
   constructSystemPrompt,
 } from './system-prompt';
-
-function makeSkill(input: {
-  name: string;
-  inclusion: SkillInclusion;
-  content?: string;
-}): AgentSkill {
-  return {
-    name: input.name,
-    description: `Description of ${input.name}`,
-    inclusion: input.inclusion,
-    content: input.content ?? `Content of ${input.name}`,
-    path: `/skills/${input.name}.md`,
-  };
-}
-
-function makeSkillMap(...skills: (AgentSkill & { active?: boolean })[]) {
-  return new Map(skills.map(skill => [skill.name, skill])) as StatefulSkillMap;
-}
 
 const alwaysSkill = makeSkill({
   name: 'always-skill',

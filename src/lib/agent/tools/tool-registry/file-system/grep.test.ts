@@ -36,32 +36,33 @@ afterAll(async () => {
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
+type GrepInput = Parameters<typeof grep.handle>[0]['input'];
 async function matchLocations(
-  input: Omit<Parameters<typeof grep.handle>[0]['input'], 'directoryPath'>
-) {
+  directoryPath: string,
+  input: Omit<GrepInput, 'directoryPath'>
+): Promise<string[]> {
   const result = await grep.handle({
-    input: { ...input, directoryPath: tmpDir },
-    channel,
-    signal,
+    input: { ...input, directoryPath },
+    channel: new NotifierChannel<ToolChannelParams>('test', () => {}),
+    signal: new AbortController().signal,
     agent: 0 as never,
   });
   if (!result.ok) throw new Error(result.error);
   return result.data.data.matches
-    .map(m => `${path.relative(tmpDir, m.filePath)}:${m.line}`)
+    .map(m => `${path.relative(directoryPath, m.filePath)}:${m.line}`)
     .sort();
 }
 
 describe('grep', () => {
   it('treats the pattern as a regular expression by default', async () => {
-    expect(await matchLocations({ pattern: 'function alpha|beta =' })).toEqual([
-      'src/nested/a.ts:1',
-      'src/nested/a.ts:2',
-    ]);
+    expect(
+      await matchLocations(tmpDir, { pattern: 'function alpha|beta =' })
+    ).toEqual(['src/nested/a.ts:1', 'src/nested/a.ts:2']);
   });
 
   it('matches regex metacharacters literally when isRegex is false', async () => {
     expect(
-      await matchLocations({ pattern: 'alpha(1)', isRegex: false })
+      await matchLocations(tmpDir, { pattern: 'alpha(1)', isRegex: false })
     ).toEqual(['src/nested/a.ts:2']);
   });
 
@@ -79,19 +80,25 @@ describe('grep', () => {
 
   it('matches a slash-free filePattern at any depth', async () => {
     expect(
-      await matchLocations({ pattern: 'alpha', filePattern: '*.ts' })
+      await matchLocations(tmpDir, { pattern: 'alpha', filePattern: '*.ts' })
     ).toEqual(['src/nested/a.ts:1', 'src/nested/a.ts:2']);
   });
 
   it('keeps path-anchored filePatterns relative to the search root', async () => {
     expect(
-      await matchLocations({ pattern: 'alpha', filePattern: 'src/*.md' })
+      await matchLocations(tmpDir, {
+        pattern: 'alpha',
+        filePattern: 'src/*.md',
+      })
     ).toEqual(['src/b.md:1']);
   });
 
   it('returns at most one match per line', async () => {
     expect(
-      await matchLocations({ pattern: 'alpha', filePattern: 'dup.txt' })
+      await matchLocations(tmpDir, {
+        pattern: 'alpha',
+        filePattern: 'dup.txt',
+      })
     ).toEqual(['src/dup.txt:1']);
   });
 

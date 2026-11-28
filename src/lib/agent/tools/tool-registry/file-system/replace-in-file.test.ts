@@ -2,25 +2,29 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { type Result, type SuccessResult } from '../../../../result';
 import { NotifierChannel } from '../../../../events/notifier';
 import { mockAgent } from '../../../../../__testutils__/mock-agent';
+import {
+  nextFixturePath,
+  prepareFixture,
+  prepareLines,
+  prepareNamedFixture,
+  readLines,
+  snapshotable,
+} from '../../../../../__testutils__/replace-in-file-fixtures';
+import type { Result, SuccessResult } from '../../../../result';
 import type { ToolChannelParams } from '../../tool-definition';
 import { renderMessageLines } from '../../../../../rendering/terminal-markdown-renderer/markdown-renderer';
 import {
   MessagePartType,
   type DiffMessagePart,
 } from '../../../../types/messages';
-import { readFile } from './read-file';
 import { replaceInFile } from './replace-in-file';
-
-const FIXTURE_LINES = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`);
 
 const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
 const signal = new AbortController().signal;
 
 let tmpDir: string;
-let counter = 0;
 
 const agent = mockAgent({ cwd: () => tmpDir });
 
@@ -32,68 +36,25 @@ afterAll(async () => {
   await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
-/**
- * Unwraps a result after asserting success, so tests stay free of branches.
- * A failed expectation aborts the test before the cast is ever evaluated.
- */
-function expectOk<T>(result: Result<T, string>): SuccessResult<T> {
+export function expectOk<T, E = string>(
+  result: Result<T, E>
+): SuccessResult<T> {
   expect.assert(result.ok);
   return result;
 }
 
-function expectError(result: Result<any, string>): string {
+export function expectError<T, E = string>(result: Result<T, E>): E {
   expect.assert(!result.ok);
   return result.error;
 }
 
-/** Fresh fixture per test; a read is required first so the file cache is warm. */
-async function prepareFixture(): Promise<string> {
-  const filePath = path.join(tmpDir, `fixture-${++counter}.txt`);
-  await fs.writeFile(filePath, `${FIXTURE_LINES.join('\n')}\n`, 'utf-8');
-  expectOk(
-    await readFile.handle({ input: { filePath }, channel, signal, agent })
-  );
-  return filePath;
-}
-
-/**
- * Same as {@link prepareFixture}, but with a stable file name: tests that feed
- * `basename(filePath)` into a snapshot must not churn when other tests are
- * added and the shared counter shifts.
- */
-async function prepareNamedFixture(fileName: string): Promise<string> {
-  const filePath = path.join(tmpDir, fileName);
-  await fs.writeFile(filePath, `${FIXTURE_LINES.join('\n')}\n`, 'utf-8');
-  expectOk(
-    await readFile.handle({ input: { filePath }, channel, signal, agent })
-  );
-  return filePath;
-}
-
-/**
- * Fixture with an explicit line list, so a test can repeat line content.
- * Written exactly as joined: a trailing `''` element produces the file's
- * trailing newline, so tests control that state explicitly.
- */
-async function prepareLines(...lines: string[]): Promise<string> {
-  const filePath = path.join(tmpDir, `fixture-${++counter}.txt`);
-  await fs.writeFile(filePath, lines.join('\n'), 'utf-8');
-  return filePath;
-}
-
-async function readLines(filePath: string): Promise<string[]> {
-  const content = await fs.readFile(filePath, 'utf-8');
-  return content.split('\n');
-}
-
-/** The temp directory differs per run, so it never belongs in a snapshot. */
-function snapshotable<T extends { filePath: string }>(data: T): T {
-  return { ...data, filePath: path.basename(data.filePath) };
-}
-
 describe('replace_in_file', () => {
   it('applies an exact single-occurrence replacement', async () => {
-    const filePath = await prepareNamedFixture('exact-replacement.txt');
+    const filePath = await prepareNamedFixture(
+      agent,
+      tmpDir,
+      'exact-replacement.txt'
+    );
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -118,7 +79,7 @@ describe('replace_in_file', () => {
   });
 
   it('grows the file when the replacement spans more lines than the match', async () => {
-    const filePath = await prepareFixture();
+    const filePath = await prepareFixture(agent, tmpDir);
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -152,7 +113,7 @@ describe('replace_in_file', () => {
   });
 
   it('deletes the match when `newString` is empty', async () => {
-    const filePath = await prepareFixture();
+    const filePath = await prepareFixture(agent, tmpDir);
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -174,7 +135,7 @@ describe('replace_in_file', () => {
   });
 
   it('replaces within a single line (inline edit)', async () => {
-    const filePath = await prepareFixture();
+    const filePath = await prepareFixture(agent, tmpDir);
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -196,7 +157,7 @@ describe('replace_in_file', () => {
   });
 
   it('rejects an ambiguous oldString and leaves the file unchanged', async () => {
-    const filePath = await prepareLines('x', 'a', 'x', 'b', '');
+    const filePath = await prepareLines(tmpDir, 'x', 'a', 'x', 'b', '');
     const before = await fs.readFile(filePath, 'utf-8');
 
     const error = expectError(
@@ -214,7 +175,16 @@ describe('replace_in_file', () => {
   });
 
   it('lists at most five matching line numbers', async () => {
-    const filePath = await prepareLines('x', 'x', 'x', 'x', 'x', 'x', 'x');
+    const filePath = await prepareLines(
+      tmpDir,
+      'x',
+      'x',
+      'x',
+      'x',
+      'x',
+      'x',
+      'x'
+    );
 
     const error = expectError(
       await replaceInFile.handle({
@@ -233,6 +203,7 @@ describe('replace_in_file', () => {
     // Tab-indented on disk so that no indentation variant of `oldString` can
     // match exactly as a substring; only the whole-line fallback can apply.
     const filePath = await prepareLines(
+      tmpDir,
       'function f() {',
       '\treturn 1;',
       '}',
@@ -260,7 +231,7 @@ describe('replace_in_file', () => {
   });
 
   it('rejects an ambiguous whitespace-lenient match and leaves the file unchanged', async () => {
-    const filePath = await prepareLines('a', 'b', 'a', 'b');
+    const filePath = await prepareLines(tmpDir, 'a', 'b', 'a', 'b');
     const before = await fs.readFile(filePath, 'utf-8');
 
     const error = expectError(
@@ -278,7 +249,7 @@ describe('replace_in_file', () => {
   });
 
   it('replaces every exact occurrence when `replaceAll` is set', async () => {
-    const filePath = await prepareLines('x', 'a', 'x', 'b', 'x', '');
+    const filePath = await prepareLines(tmpDir, 'x', 'a', 'x', 'b', 'x', '');
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -295,7 +266,7 @@ describe('replace_in_file', () => {
   });
 
   it('suggests `replaceAll` when rejecting an ambiguous match', async () => {
-    const filePath = await prepareLines('x', 'x', '');
+    const filePath = await prepareLines(tmpDir, 'x', 'x', '');
 
     const error = expectError(
       await replaceInFile.handle({
@@ -310,7 +281,15 @@ describe('replace_in_file', () => {
   });
 
   it('replaces every whitespace-lenient occurrence when `replaceAll` is set', async () => {
-    const filePath = await prepareLines('\ta', '\tb', 'c', '\ta', '\tb', '');
+    const filePath = await prepareLines(
+      tmpDir,
+      '\ta',
+      '\tb',
+      'c',
+      '\ta',
+      '\tb',
+      ''
+    );
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -333,6 +312,7 @@ describe('replace_in_file', () => {
 
   it('fuzzy-matches lines edited since the file was read', async () => {
     const filePath = await prepareLines(
+      tmpDir,
       'function total(items) {',
       '  const sum = items.reduce((acc, item) => acc + item.price, 0);',
       '  return Math.round(sum * 100) / 100;',
@@ -365,6 +345,7 @@ describe('replace_in_file', () => {
 
   it('rejects a fuzzy match that resembles several places', async () => {
     const filePath = await prepareLines(
+      tmpDir,
       'const firstValue = compute(alpha);',
       'other',
       'const firstValue = compute(alpha);',
@@ -390,7 +371,7 @@ describe('replace_in_file', () => {
   });
 
   it('does not fuzzy-match text that differs too much', async () => {
-    const filePath = await prepareLines('const value = 1;', '');
+    const filePath = await prepareLines(tmpDir, 'const value = 1;', '');
 
     const error = expectError(
       await replaceInFile.handle({
@@ -406,6 +387,7 @@ describe('replace_in_file', () => {
 
   it('never fuzzy-matches when `replaceAll` is set', async () => {
     const filePath = await prepareLines(
+      tmpDir,
       'const firstValue = compute(alpha);',
       ''
     );
@@ -428,7 +410,7 @@ describe('replace_in_file', () => {
   });
 
   it('rejects an oldString that is not found at all and leaves the file unchanged', async () => {
-    const filePath = await prepareFixture();
+    const filePath = await prepareFixture(agent, tmpDir);
     const before = await fs.readFile(filePath, 'utf-8');
 
     const error = expectError(
@@ -446,7 +428,7 @@ describe('replace_in_file', () => {
   });
 
   it('matches a multi-line oldString sent with \\n into a CRLF file and keeps CRLF endings', async () => {
-    const filePath = path.join(tmpDir, `fixture-${++counter}.txt`);
+    const filePath = nextFixturePath(tmpDir);
     await fs.writeFile(filePath, 'a\r\nb\r\nc\r\n', 'utf-8');
 
     const result = expectOk(
@@ -468,7 +450,7 @@ describe('replace_in_file', () => {
   });
 
   it('writes a multi-line newString into a CRLF file with CRLF endings', async () => {
-    const filePath = path.join(tmpDir, `fixture-${++counter}.txt`);
+    const filePath = nextFixturePath(tmpDir);
     await fs.writeFile(filePath, 'a\r\nb\r\nc\r\n', 'utf-8');
 
     expectOk(
@@ -485,6 +467,7 @@ describe('replace_in_file', () => {
 
   it('rejects an edit that leaves the file unchanged and writes nothing', async () => {
     const filePath = await prepareLines(
+      tmpDir,
       'function f() {',
       '\treturn 1;',
       '}',
@@ -507,6 +490,7 @@ describe('replace_in_file', () => {
 
   it('matches tokens across changed spacing and line wrapping', async () => {
     const filePath = await prepareLines(
+      tmpDir,
       'function f() {',
       '    const total = compute(first,',
       '        second);',
@@ -536,7 +520,7 @@ describe('replace_in_file', () => {
   });
 
   it('does not let a token match join separate words', async () => {
-    const filePath = await prepareLines('constvalue = 1;', '');
+    const filePath = await prepareLines(tmpDir, 'constvalue = 1;', '');
 
     const error = expectError(
       await replaceInFile.handle({
@@ -558,6 +542,7 @@ describe('replace_in_file', () => {
 
   it('re-indents a fuzzy replacement to the matched lines', async () => {
     const filePath = await prepareLines(
+      tmpDir,
       'class A {',
       '    total(items) {',
       '        return items.reduce((acc, item) => acc + item.price, 0);',
@@ -587,7 +572,7 @@ describe('replace_in_file', () => {
   });
 
   it('never fuzzy-matches a very short oldString', async () => {
-    const filePath = await prepareLines('let a = 1;', '');
+    const filePath = await prepareLines(tmpDir, 'let a = 1;', '');
 
     const error = expectError(
       await replaceInFile.handle({
@@ -602,8 +587,19 @@ describe('replace_in_file', () => {
   });
 
   it('preserves content outside the match and the trailing-newline state', async () => {
-    const withTrailing = await prepareLines('alpha', 'beta', 'gamma', '');
-    const withoutTrailing = await prepareLines('alpha', 'beta', 'gamma');
+    const withTrailing = await prepareLines(
+      tmpDir,
+      'alpha',
+      'beta',
+      'gamma',
+      ''
+    );
+    const withoutTrailing = await prepareLines(
+      tmpDir,
+      'alpha',
+      'beta',
+      'gamma'
+    );
 
     const kept = expectOk(
       await replaceInFile.handle({
@@ -638,7 +634,7 @@ describe('replace_in_file', () => {
   });
 
   it('rejects an empty oldString', async () => {
-    const filePath = await prepareFixture();
+    const filePath = await prepareFixture(agent, tmpDir);
 
     const error = expectError(
       await replaceInFile.handle({
@@ -653,7 +649,7 @@ describe('replace_in_file', () => {
   });
 
   it('rejects identical oldString and newString', async () => {
-    const filePath = await prepareFixture();
+    const filePath = await prepareFixture(agent, tmpDir);
     const before = await fs.readFile(filePath, 'utf-8');
 
     const error = expectError(
@@ -716,7 +712,11 @@ describe('replace_in_file', () => {
     });
 
     it('attaches the diff as a part and renders it beside the headline', async () => {
-      const filePath = await prepareNamedFixture('render-diff.txt');
+      const filePath = await prepareNamedFixture(
+        agent,
+        tmpDir,
+        'render-diff.txt'
+      );
 
       const result = expectOk(
         await replaceInFile.handle({

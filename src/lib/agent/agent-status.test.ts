@@ -1,55 +1,33 @@
-import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { Agent } from './agent';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StatusFlag } from './agent-base';
+import { createAgent } from '../../__testutils__/agent-fixtures';
+import {
+  fakeSuccessfulStream,
+  streamTextMock,
+} from '../../__testutils__/mock-ai';
+import { discoverSkillFilesMock } from '../../__testutils__/mock-skill-discovery';
 
-vi.mock('./skills/discovery', () => ({
-  discoverSkillFiles: vi.fn(),
-}));
+vi.mock('./skills/discovery', async () => {
+  const { mockSkillDiscoveryModule } =
+    await import('../../__testutils__/mock-skill-discovery');
+  return mockSkillDiscoveryModule();
+});
 
 vi.mock('./system-prompt', () => ({
   constructSystemPrompt: vi.fn(() => Promise.resolve('test system prompt')),
   constructSkillStateReminder: vi.fn(() => null),
 }));
 
-vi.mock('../state', () => ({
-  store: {
-    getState: () => ({ agent: { messages: [] } }),
-    dispatch: vi.fn(),
-  },
-  pushEntry: vi.fn(),
-  setMessages: vi.fn(),
-}));
-
-vi.mock('ai', async importOriginal => {
-  const actual = await importOriginal<typeof import('ai')>();
-  return { ...actual, streamText: vi.fn() };
-});
-
-import { streamText } from 'ai';
-import { discoverSkillFiles } from './skills/discovery';
-const streamTextMock = streamText as unknown as Mock;
-const discoverSkillsMock = vi.mocked(discoverSkillFiles);
-
-function createAgent(): Agent {
-  return new Agent(new AbortController().signal, '/tmp/eccentric-test');
-}
-
-function fakeSuccessfulStream(): unknown {
-  return {
-    stream: (async function* emptyStream() {})(),
-    steps: Promise.resolve([]),
-    finalStep: Promise.resolve({ usage: {} }),
-  };
-}
-
 afterEach(() => {
   streamTextMock.mockReset();
-  discoverSkillsMock.mockReset();
+  discoverSkillFilesMock.mockReset();
 });
 
 describe('AgentBase.loadSkills', () => {
   it('sets the error flag without leaving the loading flag stuck', async () => {
-    discoverSkillsMock.mockRejectedValue(new Error('skill discovery failed'));
+    discoverSkillFilesMock.mockRejectedValue(
+      new Error('skill discovery failed')
+    );
     const agent = createAgent();
 
     const loaded = await agent.loadSkills();
