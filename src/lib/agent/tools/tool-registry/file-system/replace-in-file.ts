@@ -4,13 +4,13 @@ import { escapeRegExp, range, sumBy } from 'lodash-es';
 import path from 'node:path';
 import * as z from 'zod';
 import { Result } from '../../../../result';
-import { store } from '../../../../state';
-import { makeDiffMessagePart } from '../../../../utils/diff-utils';
+import { makeDiffMessagePart } from '../../../../utils/message-utils';
 import {
   detectLineEnding,
   levenshteinDistance,
   toUnixLineEndings,
 } from '../../../../utils/string-utils';
+import { ConfigKey } from '../../../agent-base';
 import { createTool } from '../../tool-definition';
 
 const inputSchema = z.object({
@@ -95,11 +95,69 @@ export const replaceInFile = createTool({
   inputSchema,
   outputSchema,
 
-  requiresApproval: () => {
-    return !store.getState().agent.autoApprove;
+  requiresApproval: ({ agent }) => {
+    return !agent.getConfigValue(ConfigKey.AUTO_APPROVE, false);
   },
 
-  handle: handleReplaceInFile,
+  handle: async ({
+    input: { filePath, oldString, newString, replaceAll = false },
+    agent: { fileCache, cwd },
+  }) => {
+    const absolutePath = path.resolve(cwd, filePath);
+
+    // No preflight existence check: the read is the check, so a file removed in
+    // between the two calls can never be edited as though it were still there.
+    let original: string;
+    try {
+      original = await readFile(absolutePath, 'utf-8');
+    } catch (cause) {
+      return Result.Error(describeIoFailure('read', absolutePath, cause));
+    }
+
+    if (isEmptyString(oldString)) {
+      return Result.Error('`oldString` is empty.');
+    }
+
+    // The model cannot know which line endings the file on disk uses, so all
+    // matching happens in `\n` and the file's own endings are restored on write.
+    const context: MatchContext = {
+      content: toUnixLineEndings(original),
+      oldString: toUnixLineEndings(oldString),
+      newString: toUnixLineEndings(newString),
+      replaceAll,
+      filePath,
+    };
+    if (context.oldString === context.newString) {
+      return Result.Error(
+        '`oldString` and `newString` are identical; nothing to replace.'
+      );
+    }
+
+    for (const matcher of MATCHERS) {
+      const attempt = matcher(context);
+      if (attempt.status === 'rejected') return Result.Error(attempt.error);
+      if (attempt.status === 'applied') {
+        if (attempt.edit.updated === context.content) {
+          return Result.Error(unchanged(filePath, attempt.edit));
+        }
+        return writeResult({
+          filePath,
+          absolutePath,
+          fileCache,
+          original,
+          edit: {
+            ...attempt.edit,
+            updated: convertLineEndings(
+              attempt.edit.updated,
+              detectLineEnding(original)
+            ),
+          },
+        });
+      }
+    }
+
+    return Result.Error(notFound(filePath, replaceAll));
+  },
 
   formatArguments({ filePath, oldString, newString, replaceAll }) {
     const scope = replaceAll ? ' (all occurrences)' : '';
@@ -111,11 +169,11 @@ export const replaceInFile = createTool({
     );
   },
 
-  inputToString({ filePath }) {
+  inputToString({ input: { filePath } }) {
     return `Editing \`${path.basename(filePath)}\``;
   },
 
-  outputToString({ filePath, matchKind, occurrences, similarity }) {
+  outputToString({ output: { filePath, matchKind, occurrences, similarity } }) {
     const fileName = path.basename(filePath);
     const notes = [
       occurrences > 1 ? `Replaced ${occurrences} occurrences.` : undefined,
@@ -125,7 +183,7 @@ export const replaceInFile = createTool({
     return `Edited \`${fileName}\`${noteBlock}`;
   },
 
-  outputToParts({ filePath }, __, { previous, current }) {
+  outputToParts({ output: { filePath }, context: { previous, current } }) {
     // Normalize at emit time so row values never carry '\r' into the renderer.
     const before = toUnixLineEndings(previous);
     const after = toUnixLineEndings(current);
@@ -182,74 +240,6 @@ const MATCHERS: ReadonlyArray<(context: MatchContext) => MatchAttempt> = [
   matchTokens,
   matchFuzzy,
 ];
-
-async function handleReplaceInFile({
-  filePath,
-  oldString,
-  newString,
-  replaceAll = false,
-}: z.infer<typeof inputSchema>) {
-  const {
-    agent: {
-      agent: { fileCache },
-    },
-    fileSystem: { cwd },
-  } = store.getState();
-  const absolutePath = path.resolve(cwd, filePath);
-
-  // No preflight existence check: the read is the check, so a file removed in
-  // between the two calls can never be edited as though it were still there.
-  let original: string;
-  try {
-    original = await readFile(absolutePath, 'utf-8');
-  } catch (cause) {
-    return Result.Error(describeIoFailure('read', absolutePath, cause));
-  }
-
-  if (isEmptyString(oldString)) {
-    return Result.Error('`oldString` is empty.');
-  }
-
-  // The model cannot know which line endings the file on disk uses, so all
-  // matching happens in `\n` and the file's own endings are restored on write.
-  const context: MatchContext = {
-    content: toUnixLineEndings(original),
-    oldString: toUnixLineEndings(oldString),
-    newString: toUnixLineEndings(newString),
-    replaceAll,
-    filePath,
-  };
-  if (context.oldString === context.newString) {
-    return Result.Error(
-      '`oldString` and `newString` are identical; nothing to replace.'
-    );
-  }
-
-  for (const matcher of MATCHERS) {
-    const attempt = matcher(context);
-    if (attempt.status === 'rejected') return Result.Error(attempt.error);
-    if (attempt.status === 'applied') {
-      if (attempt.edit.updated === context.content) {
-        return Result.Error(unchanged(filePath, attempt.edit));
-      }
-      return writeResult({
-        filePath,
-        absolutePath,
-        fileCache,
-        original,
-        edit: {
-          ...attempt.edit,
-          updated: convertLineEndings(
-            attempt.edit.updated,
-            detectLineEnding(original)
-          ),
-        },
-      });
-    }
-  }
-
-  return Result.Error(notFound(filePath, replaceAll));
-}
 
 interface WriteArgs {
   filePath: string;

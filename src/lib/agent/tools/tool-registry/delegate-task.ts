@@ -3,6 +3,7 @@ import * as z from 'zod';
 import { Result } from '../../../result';
 import { TaskComplexity } from '../../inference';
 import { SubAgent } from '../../sub-agent';
+import { type AgentBase } from '../../agent-base';
 import { type NotifierChannel } from '../../../events/notifier';
 import {
   createTool,
@@ -107,6 +108,8 @@ interface TaskAgentRun {
   channel: NotifierChannel<ToolChannelParams>;
   signal: AbortSignal;
   complexity: TaskComplexity | undefined;
+  cwd: string;
+  primaryAgent: AgentBase;
 }
 
 async function runTaskAgent({
@@ -115,6 +118,8 @@ async function runTaskAgent({
   channel,
   signal,
   complexity,
+  cwd,
+  primaryAgent,
 }: TaskAgentRun): Promise<Result<string, Error>> {
   return new Promise(resolve => {
     const controller = new AbortController();
@@ -139,6 +144,8 @@ async function runTaskAgent({
       channel,
       tools: taskAgentTools,
       complexity,
+      cwd,
+      primaryAgent,
     });
   });
 }
@@ -193,7 +200,7 @@ export const delegateTask = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ tasks }, channel, signal) {
+  async handle({ input: { tasks }, channel, signal, agent }) {
     const deps = resolveDependencies(tasks);
     const status: TaskStatus[] = tasks.map(() => 'pending');
     const results: (TaskResult | undefined)[] = tasks.map(() => undefined);
@@ -260,6 +267,8 @@ export const delegateTask = createTool({
             channel,
             signal,
             complexity: task.complexity,
+            cwd: agent.cwd,
+            primaryAgent: agent,
           });
           recordStateChange(
             index,
@@ -281,11 +290,11 @@ export const delegateTask = createTool({
     });
   },
 
-  inputToString({ tasks }): string {
+  inputToString({ input: { tasks } }): string {
     return `Delegating ${tasks.length} task${tasks.length === 1 ? '' : 's'}`;
   },
 
-  outputToString({ results }) {
+  outputToString({ output: { results } }) {
     if (isEmptyArray(results)) return `No tasks were performed`;
 
     const failedTasks = results.filter(res => !res.success);

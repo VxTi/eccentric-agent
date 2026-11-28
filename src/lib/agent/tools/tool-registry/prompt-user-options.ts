@@ -80,7 +80,7 @@ export const promptUserOptions = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ options, question, selectMultiple }, _channel, signal) {
+  async handle({ input: { options, question, selectMultiple }, signal }) {
     const duplicatesRes = checkForDuplicates(options);
     if (!duplicatesRes.ok) return duplicatesRes;
 
@@ -112,8 +112,8 @@ export const promptUserOptions = createTool({
     });
   },
 
-  inputToString: ({ question }) => `Asking user \`${question}\``,
-  outputToString({ selectedOptions }) {
+  inputToString: ({ input: { question } }) => `Asking user \`${question}\``,
+  outputToString({ output: { selectedOptions } }) {
     const selected = selectedOptions
       .map(opt => `${opt.selectedLabel}`)
       .join(', ');

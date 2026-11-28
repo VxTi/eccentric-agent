@@ -3,7 +3,6 @@ import * as fs from 'node:fs';
 import * as z from 'zod';
 import { Result } from '../../../../result';
 import { createTool } from '../../tool-definition';
-import { store } from '../../../../state';
 
 const DEFAULT_FILE_PATTERN = '**/*';
 const DEFAULT_IGNORED_DIRS = ['node_modules', '.git'];
@@ -110,17 +109,21 @@ export const grep = createTool({
   inputSchema,
   outputSchema,
 
-  handle(input, _channel, signal) {
+  handle({ input, signal }) {
     return handleGrep(input, signal);
   },
 
-  inputToString({ pattern, directoryPath }) {
+  inputToString({ input: { pattern, directoryPath } }) {
     return `Searching for pattern \`${pattern}\` in \`${directoryPath}\``;
   },
 
-  outputToString({ matches, files }, _, { pattern, truncated }): string {
+  outputToString({
+    output: { matches, files },
+    context: { pattern, truncated },
+    agent: { cwd },
+  }): string {
     if (files.length > 0) {
-      return formatMatchingFiles(files, pattern, truncated);
+      return formatMatchingFiles(files, cwd, pattern, truncated);
     }
 
     if (matches.length === 0) {
@@ -132,7 +135,7 @@ export const grep = createTool({
     const formatted = shown
       .map(
         m =>
-          `${relativeToCwd(m.filePath)}:${m.line}: ${truncateLine(m.lineContent)}`
+          `${relativeToCwd(cwd, m.filePath)}:${m.line}: ${truncateLine(m.lineContent)}`
       )
       .join('\n');
     const fileCount = new Set(matches.map(m => m.filePath)).size;
@@ -215,17 +218,18 @@ function truncateLine(line: string): string {
   return `${trimmed.slice(0, MAX_LINE_DISPLAY_LENGTH)}…`;
 }
 
-function relativeToCwd(absolutePath: string): string {
-  return path.relative(store.getState().fileSystem.cwd, absolutePath);
+function relativeToCwd(cwd: string, absolutePath: string): string {
+  return path.relative(cwd, absolutePath);
 }
 
 function formatMatchingFiles(
   files: string[],
+  cwd: string,
   pattern: string,
   truncated: boolean
 ): string {
   const shown = files.slice(0, MAX_SHOWN_MATCHES);
-  const formatted = shown.map(relativeToCwd).join('\n');
+  const formatted = shown.map(path => relativeToCwd(cwd, path)).join('\n');
   const more =
     shown.length < files.length ? `\\n${MORE_MATCHES_INDICATOR}` : '';
   const truncationNotice = truncated

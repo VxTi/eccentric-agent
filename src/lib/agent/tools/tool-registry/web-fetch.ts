@@ -54,9 +54,7 @@ export const webFetch = createTool({
   inputSchema,
   outputSchema,
 
-  async handle(input) {
-    const { urls, maxBytes } = input;
-
+  async handle({ input: { urls, maxBytes } }) {
     if (isEmptyArray(urls)) {
       return Result.Error('List of URLs must be greater than 0 ');
     }
@@ -68,16 +66,15 @@ export const webFetch = createTool({
     return Result.Ok({ data: { websites } });
   },
 
-  inputToString(input): string {
-    if (hasArrayLength(input.urls, 1)) {
-      return `Inspecting \`${input.urls[0]}\``;
+  inputToString({ input: { urls } }): string {
+    if (hasArrayLength(urls, 1)) {
+      return `Inspecting \`${urls[0]}\``;
     }
 
-    return `Inspecting ${input.urls.length} websites\n${input.urls.map(u => `- ${u}`).join('\n')}`;
+    return `Inspecting ${urls.length} websites\n${urls.map(u => `- ${u}`).join('\n')}`;
   },
 
-  outputToString(output): string {
-    const { websites } = output;
+  outputToString({ output: { websites } }): string {
     const count = websites.length;
 
     if (count === 1) {

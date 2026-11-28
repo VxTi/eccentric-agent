@@ -13,15 +13,13 @@ import { emitPrimaryStepUsage, type StepUsage } from '../events/token-usage';
 import { pushEntry, setMessages, store } from '../state';
 import { Queue } from '../utils/queue';
 import { constructSystemPrompt } from './system-prompt';
-import { isAutoApproveEnabled, setAutoApproveEnabled } from './tools';
-import { AgentBase, AgentEvents, StatusFlag } from './agent-base';
-export { ReasoningEffort } from './agent-base';
+import { makeToolSet, toolRegistry } from './tools';
+import { AgentBase, AgentEvents, ConfigKey, StatusFlag } from './agent-base';
 
 export class Agent extends AgentBase {
   // Per-turn abort signal: lets the UI interrupt the active request without
   // tearing down the process, which the app-lifetime signal does.
   private readonly _messageQueue: Queue<string> = new Queue<string>();
-  private _gitIgnore: Set<string>;
   private _requestController?: AbortController;
 
   public constructor(
@@ -29,8 +27,14 @@ export class Agent extends AgentBase {
     cwd: string,
     gitIgnore: Set<string> = new Set()
   ) {
-    super({ signal: appSignal, cwd });
-    this._gitIgnore = gitIgnore;
+    super({ signal: appSignal, cwd, toolset: {} });
+    this._toolset = makeToolSet(
+      toolRegistry,
+      this._notifier,
+      this._signal,
+      this
+    );
+    this.setConfigValue(ConfigKey.IGNORED_FILES, gitIgnore);
     appSignal.addEventListener(
       'abort',
       () => this._requestController?.abort(),
@@ -38,25 +42,6 @@ export class Agent extends AgentBase {
         once: true,
       }
     );
-  }
-
-  /**
-   * Auto mode: unlisted shell commands are vetted by a decision model and run
-   * without prompting when it clears them. The enforcement flag lives with the
-   * shell tool; this is the user-facing toggle that keeps it in sync.
-   */
-  public get autoApprove(): boolean {
-    return isAutoApproveEnabled();
-  }
-
-  public set autoApprove(enabled: boolean) {
-    setAutoApproveEnabled(enabled);
-    this.emit('auto-mode-change', enabled);
-  }
-
-  public toggleAutoApprove(): boolean {
-    this.autoApprove = !this.autoApprove;
-    return this.autoApprove;
   }
 
   public clear(): void {
@@ -113,8 +98,8 @@ export class Agent extends AgentBase {
 
     this._systemPrompt ??= await constructSystemPrompt({
       mcpServers: this._mcpServers,
-      cwd: this._cwd,
-      gitIgnore: this._gitIgnore,
+      cwd: this.cwd,
+      gitIgnore: this.getConfigValue(ConfigKey.IGNORED_FILES, new Set()),
       skills: this._skills,
     });
 
@@ -122,7 +107,7 @@ export class Agent extends AgentBase {
       const result = streamText({
         allowSystemInMessages: true,
         abortSignal: controller.signal,
-        model: this._model.id,
+        model: this.model.id,
         messages: [
           { content: this._systemPrompt, role: 'system' },
           ...this._context.messages,
@@ -130,7 +115,7 @@ export class Agent extends AgentBase {
         prepareStep: ({ messages }) => ({
           messages: this._context.materialize(messages),
         }),
-        reasoning: this._reasoningEffort,
+        reasoning: this.reasoningEffort,
         tools: this._toolset,
         onStepEnd: step => emitPrimaryStepUsage(step.usage),
         onStepStart: () => {},
@@ -213,7 +198,7 @@ export class Agent extends AgentBase {
     if (
       !this._contextCompactor.isThresholdExceeded(
         usage,
-        this._model.contextWindow
+        this.model.contextWindow
       )
     )
       return;
@@ -388,7 +373,7 @@ export class Agent extends AgentBase {
   }
 
   public setGitIgnored(ignored: Set<string>): void {
-    this._gitIgnore = ignored;
+    this.setConfigValue(ConfigKey.IGNORED_FILES, ignored);
     this.invalidateSystemPrompt();
   }
 }

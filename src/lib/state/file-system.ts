@@ -12,6 +12,7 @@ import {
 import { exec } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { workingDirectory } from './agent-slice';
 
 const execute = promisify(exec);
 
@@ -24,7 +25,6 @@ export interface GitInfo {
 export interface FileSystemState {
   git: GitInfo;
   loading: boolean;
-  cwd: string;
 }
 
 const initialState: FileSystemState = {
@@ -32,7 +32,6 @@ const initialState: FileSystemState = {
     ignored: new Set<string>(),
   },
   loading: false,
-  cwd: process.cwd(),
 };
 
 /**
@@ -42,9 +41,8 @@ export const fetchGitInfo = createAsyncThunk<
   GitInfo,
   void,
   { state: { fileSystem: FileSystemState } }
->('fileSystem/fetchGitInfo', async (_, { getState }) => {
-  const { cwd } = getState().fileSystem;
-  const execOpts = { cwd, timeout: 2000 };
+>('fileSystem/fetchGitInfo', async () => {
+  const execOpts = { cwd: workingDirectory, timeout: 2000 };
 
   const [currentBranch, repoName, gitIgnored] = await Promise.all([
     execute('git branch --show-current', execOpts)
@@ -87,9 +85,6 @@ export const fileSystemSlice = createSlice({
     setLoading: (state, action: PayloadAction<boolean>) => {
       state.loading = action.payload;
     },
-    setCwd: (state, action: PayloadAction<string>) => {
-      state.cwd = action.payload;
-    },
   },
   extraReducers: builder => {
     builder
@@ -106,7 +101,7 @@ export const fileSystemSlice = createSlice({
   },
 });
 
-export const { setGitInfo, setLoading, setCwd } = fileSystemSlice.actions;
+export const { setGitInfo, setLoading } = fileSystemSlice.actions;
 
 export const fileSystem = {
   ...fileSystemSlice.actions,

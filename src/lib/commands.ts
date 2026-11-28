@@ -1,6 +1,5 @@
 import { isNil } from '@vxti/typed';
-import { isActiveSkill } from './agent/agent-base';
-import { ReasoningEffort } from './agent/agent';
+import { ReasoningEffort, isActiveSkill } from './agent/agent-base';
 import { MODEL_CATALOG } from './agent/inference';
 import { SkillInclusion } from './agent/skills/model';
 import { emitMessage } from './events/messaging';

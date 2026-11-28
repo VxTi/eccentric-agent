@@ -17,8 +17,7 @@ import {
   type AgentSkill,
   type SkillName,
 } from './skills/model';
-import { makeToolSet, toolRegistry } from './tools';
-import { getActivatedSkillsFromMessages } from './tools/tool-registry/skill';
+import { getActivatedSkillsFromMessages } from './skills/activated-skills';
 
 export const enum StatusFlag {
   NONE = 0,
@@ -47,18 +46,18 @@ export const enum AgentEvents {
   MESSAGE_QUEUE_SIZE_CHANGE = 'message-queue-change',
   MESSAGE_DELTA = 'message-delta',
   REASONING_EFFORT_CHANGE = 'reasoning-effort-change',
-  AUTO_MODE_CHANGE = 'auto-mode-change',
   SKILL_LOADED = 'skill-loaded',
   SKILL_ACTIVATED = 'skill-activated',
   SKILL_DEACTIVATED = 'skill-deactivated',
   MCPS_LOADED = 'mcps-loaded',
+  CONFIG_CHANGE = 'config-change',
 }
 
 interface AgentEventMap {
   [AgentEvents.MESSAGE_DELTA]: [Message];
   [AgentEvents.REASONING_EFFORT_CHANGE]: [ReasoningEffort];
   [AgentEvents.MODEL_CHANGE]: [ModelDefinition];
-  [AgentEvents.AUTO_MODE_CHANGE]: [boolean];
+  [AgentEvents.CONFIG_CHANGE]: [ConfigKey, AgentConfigMap[ConfigKey]];
   [AgentEvents.SKILL_LOADED]: [AgentSkill];
   [AgentEvents.SKILL_ACTIVATED]: [AgentSkill];
   [AgentEvents.SKILL_DEACTIVATED]: [AgentSkill];
@@ -69,6 +68,7 @@ export interface AgentBaseProps {
   signal: AbortSignal;
   cwd: string;
   systemPrompt?: string;
+  toolset?: ToolSet;
 }
 
 export interface StatefulAgentSkill extends AgentSkill {
@@ -85,6 +85,22 @@ export function isActiveSkill(skill: StatefulAgentSkill): boolean {
 
 export type StatefulSkillMap = Map<SkillName, StatefulAgentSkill>;
 
+export enum ConfigKey {
+  REASONING_EFFORT = 'reasoningEffort',
+  MODEL = 'model',
+  AUTO_APPROVE = 'autoApprove',
+  IGNORED_FILES = 'ignoredFiles',
+}
+
+export interface AgentConfigMap {
+  [ConfigKey.REASONING_EFFORT]: ReasoningEffort;
+  [ConfigKey.MODEL]: ModelDefinition;
+  [ConfigKey.AUTO_APPROVE]: boolean;
+  [ConfigKey.IGNORED_FILES]: Set<string>;
+}
+
+type AgentConfig = Partial<AgentConfigMap>;
+
 export abstract class AgentBase extends EventEmitter<AgentEventMap> {
   protected readonly _taskList: TaskList;
   protected readonly _fileCache: FileCache;
@@ -92,15 +108,21 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
   protected readonly _contextCompactor = new ContextCompactor();
   protected readonly _mcpServers = new Set<MCP>();
   protected readonly _notifier: Notifier;
-  protected readonly _toolset: ToolSet;
   protected readonly _skills: StatefulSkillMap = new Map();
-  protected readonly signal: AbortSignal;
-  protected readonly _cwd: string;
-  protected _reasoningEffort: ReasoningEffort = ReasoningEffort.MEDIUM;
-  protected _model: ModelDefinition = DEFAULT_MODEL;
+  protected readonly _signal: AbortSignal;
+
+  protected _config: AgentConfig = {
+    reasoningEffort: ReasoningEffort.MEDIUM,
+    model: DEFAULT_MODEL,
+  };
+
+  protected _toolset?: ToolSet;
   protected _systemPrompt?: string;
+
   /** On-demand skills whose body is present in the conversation history. */
   private readonly _skillsInContext = new Set<SkillName>();
+
+  public readonly cwd: string;
 
   protected invalidateSystemPrompt(): void {
     this._systemPrompt = undefined;
@@ -110,16 +132,36 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
     StatusFlag.NONE
   );
 
-  protected constructor({ signal, cwd, systemPrompt }: AgentBaseProps) {
+  protected constructor({
+    signal,
+    cwd,
+    systemPrompt,
+    toolset,
+  }: AgentBaseProps) {
     super();
-    this.signal = signal;
-    this._cwd = cwd;
+    this._signal = signal;
+    this.cwd = cwd;
     this._systemPrompt = systemPrompt;
     this._taskList = new TaskListImpl();
     this._fileCache = new FileCacheImpl();
     this._context = new ContextStore(cwd);
     this._notifier = new NotifierImpl();
-    this._toolset = makeToolSet(toolRegistry, this._notifier, signal);
+    this._toolset = toolset;
+  }
+
+  public getConfigValue<K extends keyof AgentConfig>(
+    key: K,
+    defaultValue: AgentConfigMap[K]
+  ): AgentConfigMap[K] {
+    return this._config[key] ?? defaultValue;
+  }
+
+  public setConfigValue<K extends keyof AgentConfig>(
+    key: K,
+    value: AgentConfigMap[K]
+  ): void {
+    this._config[key] = value;
+    this.emit(AgentEvents.CONFIG_CHANGE, key, value);
   }
 
   public get taskList(): TaskList {
@@ -131,24 +173,58 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
   }
 
   public get model(): ModelDefinition {
-    return this._model;
+    return this.getConfigValue(ConfigKey.MODEL, DEFAULT_MODEL);
   }
 
   public set model(model: ModelDefinition) {
-    this._model = model;
+    this._config.model = model;
     this.emit(AgentEvents.MODEL_CHANGE, model);
   }
 
   public get reasoningEffort(): ReasoningEffort {
-    return this._reasoningEffort;
+    return this.getConfigValue(
+      ConfigKey.REASONING_EFFORT,
+      ReasoningEffort.MEDIUM
+    );
   }
 
   public set reasoningEffort(effort: ReasoningEffort) {
-    if (this._reasoningEffort !== effort) {
+    if (this.reasoningEffort !== effort) {
       this.emit(AgentEvents.REASONING_EFFORT_CHANGE, effort);
     }
 
-    this._reasoningEffort = effort;
+    this.setConfigValue(ConfigKey.REASONING_EFFORT, effort);
+  }
+
+  public get autoApprove(): boolean {
+    return this.getConfigValue(ConfigKey.AUTO_APPROVE, false);
+  }
+
+  public set autoApprove(enabled: boolean) {
+    this.setConfigValue(ConfigKey.AUTO_APPROVE, enabled);
+  }
+
+  public toggleAutoApprove(): boolean {
+    this.autoApprove = !this.autoApprove;
+    return this.autoApprove;
+  }
+
+  /**
+   * Subscribes to changes of a single config key. Returns a detach function
+   * because the raw `CONFIG_CHANGE` listener is a closure, not the caller's.
+   */
+  public onConfigChange<K extends keyof AgentConfigMap>(
+    key: K,
+    listener: (value: AgentConfigMap[K]) => void
+  ): () => void {
+    const handler = (
+      changedKey: ConfigKey,
+      value: AgentConfigMap[ConfigKey]
+    ): void => {
+      if (changedKey === key) listener(value as AgentConfigMap[K]);
+    };
+    this.on(AgentEvents.CONFIG_CHANGE, handler);
+    return () => this.off(AgentEvents.CONFIG_CHANGE, handler);
   }
 
   public get mcpServers(): MCP[] {
@@ -219,7 +295,7 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
       clear: [StatusFlag.ERROR_LOADING_MCPS],
     });
     try {
-      const servers = await loadMcpConfig(this.signal);
+      const servers = await loadMcpConfig(this._signal);
       servers.forEach(server => this.registerMcpServer(server));
       this._status.clear(StatusFlag.LOADING_MCPS);
       return true;

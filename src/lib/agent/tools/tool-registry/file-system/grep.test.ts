@@ -37,13 +37,14 @@ afterAll(async () => {
 });
 
 async function matchLocations(
-  input: Omit<Parameters<typeof grep.handle>[0], 'directoryPath'>
+  input: Omit<Parameters<typeof grep.handle>[0]['input'], 'directoryPath'>
 ) {
-  const result = await grep.handle(
-    { directoryPath: tmpDir, ...input },
+  const result = await grep.handle({
+    input: { ...input, directoryPath: tmpDir },
     channel,
-    signal
-  );
+    signal,
+    agent: 0 as never,
+  });
   if (!result.ok) throw new Error(result.error);
   return result.data.data.matches
     .map(m => `${path.relative(tmpDir, m.filePath)}:${m.line}`)
@@ -65,11 +66,12 @@ describe('grep', () => {
   });
 
   it('returns an actionable error for an invalid regex', async () => {
-    const result = await grep.handle(
-      { directoryPath: tmpDir, pattern: 'alpha(' },
+    const result = await grep.handle({
+      input: { directoryPath: tmpDir, pattern: 'alpha(' },
       channel,
-      signal
-    );
+      signal,
+      agent: 0 as never,
+    });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toContain('isRegex: false');
@@ -94,37 +96,44 @@ describe('grep', () => {
   });
 
   it('caps matches per file and reports truncation', async () => {
-    const result = await grep.handle(
-      { directoryPath: tmpDir, pattern: 'alpha', filePattern: 'many.txt' },
+    const result = await grep.handle({
+      input: {
+        directoryPath: tmpDir,
+        pattern: 'alpha',
+        filePattern: 'many.txt',
+      },
       channel,
-      signal
-    );
+      signal,
+      agent: 0 as never,
+    });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toHaveLength(20);
     expect(result.data.context?.truncated).toBe(true);
   });
 
   it('flags truncation when maxResults is hit', async () => {
-    const result = await grep.handle(
-      { directoryPath: tmpDir, pattern: 'alpha', maxResults: 2 },
+    const result = await grep.handle({
+      input: { directoryPath: tmpDir, pattern: 'alpha', maxResults: 2 },
       channel,
-      signal
-    );
+      signal,
+      agent: 0 as never,
+    });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toHaveLength(2);
     expect(result.data.context?.truncated).toBe(true);
   });
 
   it('lists matching files with outputMode files_with_matches', async () => {
-    const result = await grep.handle(
-      {
+    const result = await grep.handle({
+      input: {
         directoryPath: tmpDir,
         pattern: 'alpha',
         outputMode: 'files_with_matches',
       },
       channel,
-      signal
-    );
+      signal,
+      agent: 0 as never,
+    });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toEqual([]);
     expect(result.data.data.files.map(f => path.relative(tmpDir, f))).toEqual([

@@ -6,28 +6,18 @@ import { collapseCompletedToolCalls } from '../utils/message-utils';
 import { defaultController } from './app';
 
 export interface AgentState {
-  /** User-facing message log rendered by the UI. */
   messages: Message[];
-  /** Whether the model is currently reasoning, mirrored from the agent's
-   *  reasoning lifecycle events. Drives the UI's thinking indicator. */
   reasoning: ReasoningState;
-  /** Whether Auto mode is enabled, mirrored from the agent's auto-mode events.
-   *  In Auto mode, shell commands cleared by the decision model run without a
-   *  manual approval prompt. */
-  autoApprove: boolean;
-  /** The agent instance that owns all inference state (model messages, tasks,
-   *  skills, MCP servers, file cache, status). It is the single source of truth
-   *  for the agent; the UI only integrates with this instance. */
   agent: Agent;
 }
 
-const cwd = process.env.ECA_CWD ?? process.env.CWD ?? process.cwd();
+export const workingDirectory =
+  process.env.ECA_CWD ?? process.env.CWD ?? process.cwd();
 
 const initialState: AgentState = {
   messages: [],
   reasoning: { active: false },
-  autoApprove: false,
-  agent: new Agent(defaultController.signal, cwd),
+  agent: new Agent(defaultController.signal, workingDirectory),
 };
 
 export const agentSlice = createSlice({
@@ -53,9 +43,6 @@ export const agentSlice = createSlice({
     setReasoning: (state, action: PayloadAction<ReasoningState>) => {
       state.reasoning = action.payload;
     },
-    setAutoApprove: (state, action: PayloadAction<boolean>) => {
-      state.autoApprove = action.payload;
-    },
     clearMessages: state => {
       state.messages = [];
     },
@@ -67,7 +54,6 @@ export const {
   addMessage,
   setMessage,
   setReasoning,
-  setAutoApprove,
   clearMessages,
 } = agentSlice.actions;
 

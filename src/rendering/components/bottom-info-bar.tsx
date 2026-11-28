@@ -7,6 +7,7 @@ import {
   type ResponseTokensEvent,
 } from '../../lib/events/events';
 import { useAppSelector } from '../../lib/state';
+import { useAgent } from '../hooks/use-agent';
 import { formatTokenCount } from '../../lib/text-formatting';
 
 interface Occupancy {
@@ -34,7 +35,7 @@ function contextOccupancyColor(percentage: number): string {
  *   agent (primary and sub-agents). Reset by `/clear`.
  */
 export function BottomInfoBar(): ReactNode {
-  const autoApprove = useAppSelector(state => state.agent.autoApprove);
+  const { autoApprove } = useAgent();
   const contextWindow = useAppSelector(
     state => state.agent.agent.model.contextWindow
   );

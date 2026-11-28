@@ -28,12 +28,6 @@ const outputSchema = z.object({
     ),
 });
 
-const enum ApprovalOption {
-  APPROVE = 'approve',
-  DENY = 'deny',
-  TRUST = 'trust',
-}
-
 // Might want to enrich this with properties, e.g., 'trust this specific invocation'
 const trustedTools = new Set<string>();
 
@@ -62,7 +56,10 @@ export const callMcpTool = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ mcpServer, toolName, arguments: args }, _, signal) {
+  handle: async ({
+    input: { mcpServer, toolName, arguments: args },
+    signal,
+  }) => {
     const mcp = getMCPServer(mcpServer);
 
     const result = await mcp.withAuth(() =>
@@ -85,7 +82,7 @@ export const callMcpTool = createTool({
     });
   },
 
-  requiresApproval({ mcpServer, toolName }) {
+  requiresApproval({ input: { mcpServer, toolName } }) {
     const mcp = getMCPServer(mcpServer);
 
     // If trusted, no approval needed
@@ -98,38 +95,34 @@ export const callMcpTool = createTool({
     return mcp.params.config.autoApprove.includes(toolName);
   },
 
-  approvalOptions({ mcpServer, toolName }) {
+  approvalOptions: ({ input: { mcpServer, toolName } }) => {
     return [
       {
-        option: ApprovalOption.APPROVE,
+        option: ToolSelectionOption.ALLOW,
         text: 'Approve',
       },
       {
-        option: ApprovalOption.DENY,
+        option: ToolSelectionOption.DENY,
         text: 'Deny',
       },
       {
-        option: ApprovalOption.TRUST,
+        option: ToolSelectionOption.ALWAYS_ALLOW,
         text: `Trust \`${toolName}\` in \`${mcpServer}\``,
       },
     ];
   },
 
-  onOptionSelect({ toolName, mcpServer }, option) {
-    if (option === ApprovalOption.DENY) {
-      return ToolSelectionOption.DENY;
-    }
-
-    if (option === ApprovalOption.TRUST) {
+  onOptionSelect({ input: { toolName, mcpServer }, option }) {
+    if (option === ToolSelectionOption.ALWAYS_ALLOW) {
       trustTool({ mcpServer, toolName });
     }
 
-    return ToolSelectionOption.ALLOW;
+    return option;
   },
 
-  inputToString: ({ toolName, mcpServer }) =>
+  inputToString: ({ input: { toolName, mcpServer } }) =>
     `Using MCP tool \`${toolName}\` from \`${mcpServer}\``,
 
-  outputToString: ({ toolName, mcpServer }) =>
+  outputToString: ({ output: { toolName, mcpServer } }) =>
     `Used MCP tool \`${toolName}\` from \`${mcpServer}\``,
 });

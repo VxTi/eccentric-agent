@@ -7,14 +7,17 @@ import {
   useState,
 } from 'react';
 import type { Agent } from '../../lib/agent/agent';
-import { AgentEvents, type ReasoningEffort } from '../../lib/agent/agent-base';
+import {
+  AgentEvents,
+  ConfigKey,
+  type ReasoningEffort,
+} from '../../lib/agent/agent-base';
 import { EventName, eventOn } from '../../lib/events/events';
 import { Features } from '../../lib/feaures';
 import {
   useAppDispatch,
   useAppSelector,
   fetchGitInfo,
-  setAutoApprove,
   setMessage,
 } from '../../lib/state';
 import type { Message } from '../../lib/types/messages';
@@ -43,11 +46,11 @@ export function AgentProvider({
   const { ignored: gitIgnored } = useAppSelector(state => state.fileSystem.git);
   const agent = useAppSelector(state => state.agent.agent);
   const messages = useAppSelector(state => state.agent.messages);
-  const autoApprove = useAppSelector(state => state.agent.autoApprove);
 
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(
     agent.reasoningEffort
   );
+  const [autoApprove, setAutoApprove] = useState<boolean>(agent.autoApprove);
   const [queuedMessageCount, setQueuedMessageCount] = useState<number>(
     agent.messageQueue.remaining()
   );
@@ -78,16 +81,16 @@ export function AgentProvider({
       setReasoningEffort(effort);
     };
 
-    const onAutoModeChange = (enabled: boolean): void => {
-      dispatch(setAutoApprove(enabled));
-    };
-
     const onQueueChange = (count: number): void => {
       setQueuedMessageCount(count);
     };
 
+    const offAutoApproveChange = agent.onConfigChange(
+      ConfigKey.AUTO_APPROVE,
+      setAutoApprove
+    );
+
     agent.on(AgentEvents.REASONING_EFFORT_CHANGE, onReasoningEffortChange);
-    agent.on(AgentEvents.AUTO_MODE_CHANGE, onAutoModeChange);
     agent.on(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, onQueueChange);
     agent.on(AgentEvents.MESSAGE_DELTA, onMessage);
 
@@ -98,8 +101,8 @@ export function AgentProvider({
     return () => {
       agent.off(AgentEvents.MESSAGE_DELTA, onMessage);
       agent.off(AgentEvents.REASONING_EFFORT_CHANGE, onReasoningEffortChange);
-      agent.off(AgentEvents.AUTO_MODE_CHANGE, onAutoModeChange);
       agent.off(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, onQueueChange);
+      offAutoApproveChange();
       offAgentMessage();
     };
   }, [agent, dispatch]);

@@ -58,7 +58,7 @@ export const getUserLocation = createTool({
   inputToString: () => 'Looking up user location',
   requiresApproval: () => true,
 
-  outputToString({ city, region, country }) {
+  outputToString({ output: { city, region, country } }) {
     const parts = [city, region, country].filter(part => part.length > 0);
 
     if (parts.length === 0) return 'Location unavailable';

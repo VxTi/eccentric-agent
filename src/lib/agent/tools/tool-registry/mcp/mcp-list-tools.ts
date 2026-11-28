@@ -43,7 +43,7 @@ export const listMcpTools = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ mcpServer, toolName }) {
+  async handle({ input: { mcpServer, toolName } }) {
     const mcp = getMCPServer(mcpServer);
     const allTools = new Map<string, McpTool>();
 
@@ -90,13 +90,13 @@ export const listMcpTools = createTool({
     });
   },
 
-  inputToString({ mcpServer, toolName }) {
+  inputToString({ input: { mcpServer, toolName } }) {
     return isNonEmptyString(toolName)
       ? `Retrieving schema for MCP tool \`${toolName}\` in \`${mcpServer}\``
       : `Viewing available MCP tools in \`${mcpServer}\``;
   },
 
-  outputToString({ mcpServer, tools }) {
+  outputToString({ output: { mcpServer, tools } }) {
     return `Found \`${tools.length}\` tool${tools.length === 1 ? '' : 's'} in \`${mcpServer}\``;
   },
 });

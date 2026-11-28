@@ -1,11 +1,11 @@
 import * as z from 'zod';
 import path from 'node:path';
 import { Result } from '../../../../result';
-import { store } from '../../../../state';
-import { makeDiffMessagePart } from '../../../../utils/diff-utils';
 import { mkdir, writeFile } from 'fs/promises';
 import { existsAsync } from '../../../../utils/fs';
+import { makeDiffMessagePart } from '../../../../utils/message-utils';
 import { toUnixLineEndings } from '../../../../utils/string-utils';
+import { ConfigKey } from '../../../agent-base';
 import { createTool } from '../../tool-definition';
 
 const inputSchema = z.object({
@@ -42,57 +42,50 @@ export const createFile = createTool({
     ' file, prefer `replace_in_file` instead.',
   inputSchema,
   outputSchema,
-  requiresApproval: ({ overwrite }) => {
+  requiresApproval: ({ input: { overwrite }, agent }) => {
     // Doesn't require approval if auto-approval is enabled
     // and it's not trying to overwrite an existing file
-    return !store.getState().agent.autoApprove && !overwrite;
+    return !agent.getConfigValue(ConfigKey.AUTO_APPROVE, false) && !overwrite;
   },
 
   formatArguments: ({ path: filePath }) => `Creating a file at \`${filePath}\``,
 
-  handle: createFileImpl,
+  handle: async ({
+    input: { overwrite, createDirectories, path: filePath, content },
+    agent: { fileCache },
+  }) => {
+    const override = overwrite ?? false;
 
-  inputToString: ({ path: filePath }) => `Writing file \`${filePath}\``,
+    const alreadyExists = await existsAsync(filePath);
+    if (alreadyExists && !override) {
+      return Result.Error(
+        `File already exists at ${filePath}. Pass overwrite: true to replace it.`
+      );
+    }
 
-  outputToString(_, __, { filePath }) {
+    if (createDirectories ?? true) {
+      await mkdir(path.dirname(filePath), { recursive: true });
+    }
+
+    await writeFile(filePath, content, 'utf-8');
+    await fileCache.update(filePath);
+    return Result.Ok({
+      data: { success: true },
+      context: { filePath, newContent: content },
+    });
+  },
+
+  inputToString: ({ input: { path: filePath } }) =>
+    `Writing file \`${filePath}\``,
+
+  outputToString({ context: { filePath } }) {
     return `Wrote to \`${filePath}\``;
   },
 
-  outputToParts(_, __, { filePath, newContent }) {
+  outputToParts({ context: { filePath, newContent } }) {
     // Normalizing keeps behavior consistent with the old renderer, which
     // normalized before highlighting; row values never carry '\r'.
     const after = toUnixLineEndings(newContent);
     return [makeDiffMessagePart(filePath, '', after)];
   },
 });
-
-async function createFileImpl({
-  overwrite,
-  createDirectories,
-  path: filePath,
-  content,
-}: z.infer<typeof inputSchema>) {
-  const {
-    agent: { agent },
-  } = store.getState();
-  const { fileCache } = agent;
-  const override = overwrite ?? false;
-
-  const alreadyExists = await existsAsync(filePath);
-  if (alreadyExists && !override) {
-    return Result.Error(
-      `File already exists at ${filePath}. Pass overwrite: true to replace it.`
-    );
-  }
-
-  if (createDirectories ?? true) {
-    await mkdir(path.dirname(filePath), { recursive: true });
-  }
-
-  await writeFile(filePath, content, 'utf-8');
-  await fileCache.update(filePath);
-  return Result.Ok({
-    data: { success: true },
-    context: { filePath, newContent: content },
-  });
-}

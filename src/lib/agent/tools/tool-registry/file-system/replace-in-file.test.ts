@@ -3,8 +3,8 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { type Result, type SuccessResult } from '../../../../result';
-import { store, setCwd } from '../../../../state';
 import { NotifierChannel } from '../../../../events/notifier';
+import { createMockAgent } from '../../../../../__testutils__/mock-agent';
 import type { ToolChannelParams } from '../../tool-definition';
 import { renderMessageLines } from '../../../../../rendering/terminal-markdown-renderer/markdown-renderer';
 import {
@@ -22,9 +22,10 @@ const signal = new AbortController().signal;
 let tmpDir: string;
 let counter = 0;
 
+const agent = createMockAgent({ cwd: () => tmpDir });
+
 beforeAll(async () => {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'replace-in-file-test-'));
-  store.dispatch(setCwd(tmpDir));
 });
 
 afterAll(async () => {
@@ -49,7 +50,9 @@ function expectError(result: Result<any, string>): string {
 async function prepareFixture(): Promise<string> {
   const filePath = path.join(tmpDir, `fixture-${++counter}.txt`);
   await fs.writeFile(filePath, `${FIXTURE_LINES.join('\n')}\n`, 'utf-8');
-  expectOk(await readFile.handle({ filePath }, channel, signal));
+  expectOk(
+    await readFile.handle({ input: { filePath }, channel, signal, agent })
+  );
   return filePath;
 }
 
@@ -61,7 +64,9 @@ async function prepareFixture(): Promise<string> {
 async function prepareNamedFixture(fileName: string): Promise<string> {
   const filePath = path.join(tmpDir, fileName);
   await fs.writeFile(filePath, `${FIXTURE_LINES.join('\n')}\n`, 'utf-8');
-  expectOk(await readFile.handle({ filePath }, channel, signal));
+  expectOk(
+    await readFile.handle({ input: { filePath }, channel, signal, agent })
+  );
   return filePath;
 }
 
@@ -91,15 +96,16 @@ describe('replace_in_file', () => {
     const filePath = await prepareNamedFixture('exact-replacement.txt');
 
     const result = expectOk(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString: 'line 4\nline 5',
           newString: 'FOUR',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.startLine).toBe(4);
@@ -115,15 +121,16 @@ describe('replace_in_file', () => {
     const filePath = await prepareFixture();
 
     const result = expectOk(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString: 'line 5',
           newString: 'FIVE A\nFIVE B\nFIVE C',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.startLine).toBe(5);
@@ -148,15 +155,16 @@ describe('replace_in_file', () => {
     const filePath = await prepareFixture();
 
     const result = expectOk(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString: 'line 5\nline 6\n',
           newString: '',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.matchKind).toBe('exact');
@@ -169,15 +177,16 @@ describe('replace_in_file', () => {
     const filePath = await prepareFixture();
 
     const result = expectOk(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString: 'line 5',
           newString: 'line 5 (edited)',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.matchKind).toBe('exact');
@@ -191,11 +200,12 @@ describe('replace_in_file', () => {
     const before = await fs.readFile(filePath, 'utf-8');
 
     const error = expectError(
-      await replaceInFile.handle(
-        { filePath, oldString: 'x', newString: 'Y' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'x', newString: 'Y' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('`oldString` matches 2 times');
@@ -207,11 +217,12 @@ describe('replace_in_file', () => {
     const filePath = await prepareLines('x', 'x', 'x', 'x', 'x', 'x', 'x');
 
     const error = expectError(
-      await replaceInFile.handle(
-        { filePath, oldString: 'x', newString: 'Y' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'x', newString: 'Y' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('matches 7 times');
@@ -229,15 +240,16 @@ describe('replace_in_file', () => {
     );
 
     const result = expectOk(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString: '  return 1;',
           newString: '  return 2;',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.matchKind).toBe('whitespace');
@@ -252,11 +264,12 @@ describe('replace_in_file', () => {
     const before = await fs.readFile(filePath, 'utf-8');
 
     const error = expectError(
-      await replaceInFile.handle(
-        { filePath, oldString: '  a\n  b', newString: 'X' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: '  a\n  b', newString: 'X' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('(ignoring indentation) matches 2 times');
@@ -268,11 +281,12 @@ describe('replace_in_file', () => {
     const filePath = await prepareLines('x', 'a', 'x', 'b', 'x', '');
 
     const result = expectOk(
-      await replaceInFile.handle(
-        { filePath, oldString: 'x', newString: 'Y', replaceAll: true },
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'x', newString: 'Y', replaceAll: true },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.occurrences).toBe(3);
@@ -284,11 +298,12 @@ describe('replace_in_file', () => {
     const filePath = await prepareLines('x', 'x', '');
 
     const error = expectError(
-      await replaceInFile.handle(
-        { filePath, oldString: 'x', newString: 'Y' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'x', newString: 'Y' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('set `replaceAll`');
@@ -298,11 +313,17 @@ describe('replace_in_file', () => {
     const filePath = await prepareLines('\ta', '\tb', 'c', '\ta', '\tb', '');
 
     const result = expectOk(
-      await replaceInFile.handle(
-        { filePath, oldString: 'a\nb', newString: 'X', replaceAll: true },
+      await replaceInFile.handle({
+        input: {
+          filePath,
+          oldString: 'a\nb',
+          newString: 'X',
+          replaceAll: true,
+        },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.matchKind).toBe('whitespace');
@@ -320,8 +341,8 @@ describe('replace_in_file', () => {
     );
 
     const result = expectOk(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString:
             '  const sum = items.reduce((acc, item) => acc + item.cost, 0);\n' +
@@ -329,8 +350,9 @@ describe('replace_in_file', () => {
           newString: '  return sumPrices(items);',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.matchKind).toBe('fuzzy');
@@ -351,15 +373,16 @@ describe('replace_in_file', () => {
     const before = await fs.readFile(filePath, 'utf-8');
 
     const error = expectError(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString: 'const firstValue = compute(alphb);',
           newString: 'X',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('resembles 2 places (lines 1, 3)');
@@ -370,11 +393,12 @@ describe('replace_in_file', () => {
     const filePath = await prepareLines('const value = 1;', '');
 
     const error = expectError(
-      await replaceInFile.handle(
-        { filePath, oldString: 'let other = 2;', newString: 'X' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'let other = 2;', newString: 'X' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('was not found');
@@ -387,16 +411,17 @@ describe('replace_in_file', () => {
     );
 
     const error = expectError(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString: 'const firstValue = compute(alphb);',
           newString: 'X',
           replaceAll: true,
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('fuzzy matching is not applied with `replaceAll`');
@@ -407,11 +432,12 @@ describe('replace_in_file', () => {
     const before = await fs.readFile(filePath, 'utf-8');
 
     const error = expectError(
-      await replaceInFile.handle(
-        { filePath, oldString: 'no such line', newString: 'Y' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'no such line', newString: 'Y' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('was not found');
@@ -424,15 +450,16 @@ describe('replace_in_file', () => {
     await fs.writeFile(filePath, 'a\r\nb\r\nc\r\n', 'utf-8');
 
     const result = expectOk(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString: 'b\nc',
           newString: 'X\nY',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.matchKind).toBe('exact');
@@ -445,11 +472,12 @@ describe('replace_in_file', () => {
     await fs.writeFile(filePath, 'a\r\nb\r\nc\r\n', 'utf-8');
 
     expectOk(
-      await replaceInFile.handle(
-        { filePath, oldString: 'b', newString: 'X\nY' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'b', newString: 'X\nY' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(await fs.readFile(filePath, 'utf-8')).toBe('a\r\nX\r\nY\r\nc\r\n');
@@ -465,11 +493,12 @@ describe('replace_in_file', () => {
     const before = await fs.readFile(filePath, 'utf-8');
 
     const error = expectError(
-      await replaceInFile.handle(
-        { filePath, oldString: 'return 1; ', newString: 'return 1;' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'return 1; ', newString: 'return 1;' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('leaves the file unchanged');
@@ -487,15 +516,16 @@ describe('replace_in_file', () => {
     );
 
     const result = expectOk(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString: 'const total = compute( first, second );',
           newString: 'const total = sum(first, second);',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.matchKind).toBe('token');
@@ -509,8 +539,8 @@ describe('replace_in_file', () => {
     const filePath = await prepareLines('constvalue = 1;', '');
 
     const error = expectError(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString: 'const value = 1;',
           newString: 'X',
@@ -518,8 +548,9 @@ describe('replace_in_file', () => {
           replaceAll: true,
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('was not found');
@@ -536,16 +567,17 @@ describe('replace_in_file', () => {
     );
 
     const result = expectOk(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath,
           oldString:
             'total(items) {\n  return items.reduce((acc, item) => acc + item.cost, 0);\n}',
           newString: 'total(items) {\n  return sumPrices(items);\n}',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(result.data.data.matchKind).toBe('fuzzy');
@@ -558,11 +590,12 @@ describe('replace_in_file', () => {
     const filePath = await prepareLines('let a = 1;', '');
 
     const error = expectError(
-      await replaceInFile.handle(
-        { filePath, oldString: 'let a = 2;', newString: 'X' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'let a = 2;', newString: 'X' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toContain('was not found');
@@ -573,30 +606,32 @@ describe('replace_in_file', () => {
     const withoutTrailing = await prepareLines('alpha', 'beta', 'gamma');
 
     const kept = expectOk(
-      await replaceInFile.handle(
-        {
+      await replaceInFile.handle({
+        input: {
           filePath: withTrailing,
           oldString: 'beta',
           newString: 'BETA',
         },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
     expect(kept.data.data.matchKind).toBe('exact');
     expect(await fs.readFile(withTrailing, 'utf-8')).toBe(
       'alpha\nBETA\ngamma\n'
     );
 
-    await replaceInFile.handle(
-      {
+    await replaceInFile.handle({
+      input: {
         filePath: withoutTrailing,
         oldString: 'beta',
         newString: 'BETA',
       },
       channel,
-      signal
-    );
+      signal,
+      agent,
+    });
     expect(await fs.readFile(withoutTrailing, 'utf-8')).toBe(
       'alpha\nBETA\ngamma'
     );
@@ -606,11 +641,12 @@ describe('replace_in_file', () => {
     const filePath = await prepareFixture();
 
     const error = expectError(
-      await replaceInFile.handle(
-        { filePath, oldString: '', newString: 'Y' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: '', newString: 'Y' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toBe('`oldString` is empty.');
@@ -621,11 +657,12 @@ describe('replace_in_file', () => {
     const before = await fs.readFile(filePath, 'utf-8');
 
     const error = expectError(
-      await replaceInFile.handle(
-        { filePath, oldString: 'line 5', newString: 'line 5' },
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'line 5', newString: 'line 5' },
         channel,
-        signal
-      )
+        signal,
+        agent,
+      })
     );
 
     expect(error).toBe(
@@ -637,11 +674,12 @@ describe('replace_in_file', () => {
   it('reports a missing file with a friendly, path-bearing error', async () => {
     const filePath = path.join(tmpDir, 'does-not-exist.txt');
 
-    const result = await replaceInFile.handle(
-      { filePath, oldString: 'anything', newString: 'NEW' },
+    const result = await replaceInFile.handle({
+      input: { filePath, oldString: 'anything', newString: 'NEW' },
       channel,
-      signal
-    );
+      signal,
+      agent,
+    });
 
     const error = expectError(result);
     expect(error).toContain(filePath);
@@ -658,7 +696,7 @@ describe('replace_in_file', () => {
     it('shows the old text, an ellipsis, and the new text', () => {
       expect(replaceInFile.formatArguments(sampleInput)).toMatchSnapshot();
       expect(
-        replaceInFile.inputToString(sampleInput, channel)
+        replaceInFile.inputToString({ input: sampleInput, channel, agent })
       ).toMatchSnapshot();
     });
 
@@ -681,29 +719,32 @@ describe('replace_in_file', () => {
       const filePath = await prepareNamedFixture('render-diff.txt');
 
       const result = expectOk(
-        await replaceInFile.handle(
-          {
+        await replaceInFile.handle({
+          input: {
             filePath,
             oldString: 'line 5',
             newString: 'REPLACED',
           },
           channel,
-          signal
-        )
+          signal,
+          agent,
+        })
       );
 
-      const report = replaceInFile.outputToString(
-        result.data.data,
+      const report = replaceInFile.outputToString({
+        output: result.data.data,
         channel,
-        result.data.context!
-      );
+        context: result.data.context!,
+        agent,
+      });
       expect(report).toBe('Edited `render-diff.txt`');
 
-      const parts = replaceInFile.outputToParts!(
-        result.data.data,
+      const parts = replaceInFile.outputToParts!({
+        output: result.data.data,
         channel,
-        result.data.context!
-      );
+        context: result.data.context!,
+        agent,
+      });
       const diffPart = parts?.find(
         (part): part is DiffMessagePart => part.type === MessagePartType.DIFF
       );
@@ -719,32 +760,35 @@ describe('replace_in_file', () => {
       await fs.writeFile(filePath, 'function f() {\n\treturn 1;\n}\n', 'utf-8');
 
       const result = expectOk(
-        await replaceInFile.handle(
-          {
+        await replaceInFile.handle({
+          input: {
             filePath,
             oldString: '  return 1;',
             newString: '  return 2;',
           },
           channel,
-          signal
-        )
+          signal,
+          agent,
+        })
       );
 
-      const report = replaceInFile.outputToString(
-        result.data.data,
+      const report = replaceInFile.outputToString({
+        output: result.data.data,
         channel,
-        result.data.context!
-      );
+        context: result.data.context!,
+        agent,
+      });
       expect(report).toContain(
         'Matched ignoring per-line indentation; whole lines were replaced and re-indented.'
       );
       expect(report).not.toContain('```');
 
-      const parts = replaceInFile.outputToParts!(
-        result.data.data,
+      const parts = replaceInFile.outputToParts!({
+        output: result.data.data,
         channel,
-        result.data.context!
-      );
+        context: result.data.context!,
+        agent,
+      });
       expect(renderMessageLines(report, parts, 120)).toMatchSnapshot();
     });
   });

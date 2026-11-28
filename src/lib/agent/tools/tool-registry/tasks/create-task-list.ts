@@ -1,6 +1,5 @@
 import * as z from 'zod';
 import { Result } from '../../../../result';
-import { store } from '../../../../state';
 import { describeTaskProgress, type Task, TaskStatus } from '../../../../tasks';
 import { createTool } from '../../tool-definition';
 
@@ -56,10 +55,7 @@ export const createTaskList = createTool({
   inputSchema,
   outputSchema,
 
-  handle({ tasks }) {
-    const {
-      agent: { taskList },
-    } = store.getState().agent;
+  handle({ input: { tasks }, agent: { taskList } }) {
     const newList: Task[] = tasks.map(task => ({
       id: task.id,
       description: task.description,
@@ -76,11 +72,11 @@ export const createTaskList = createTool({
     });
   },
 
-  inputToString({ tasks }) {
+  inputToString({ input: { tasks } }) {
     return `Creating task list with ${tasks.length} task${tasks.length === 1 ? '' : 's'}`;
   },
 
-  outputToString({ tasks }) {
+  outputToString({ output: { tasks } }) {
     const lines = tasks.map(task => `- ${task.description}`).join('\n');
     return `Created task list\n${lines}`;
   },

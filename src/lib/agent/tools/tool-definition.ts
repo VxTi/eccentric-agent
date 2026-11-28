@@ -3,11 +3,8 @@ import type * as z from 'zod';
 import type { Result } from '../../result';
 import type { GenericMessage, MessagePart } from '../../types/messages';
 import type { NotifierChannel } from '../../events/notifier';
-import type {
-  ApprovalOption,
-  MakeOptional,
-  MaybePromise,
-} from '../../types/types';
+import type { MakeOptional, MaybePromise } from '../../types/types';
+import type { AgentBase } from '../agent-base';
 import { isBoolean, isNumber, isObject, isString } from 'lodash-es';
 import chalk from 'chalk';
 
@@ -15,6 +12,11 @@ export const enum ToolSelectionOption {
   ALLOW = 'allow',
   ALWAYS_ALLOW = 'always-allow',
   DENY = 'deny',
+}
+
+export interface ApprovalOption {
+  option: ToolSelectionOption;
+  text: string;
 }
 
 export const DEFAULT_APPROVAL_OPTIONS: ApprovalOption[] = [
@@ -35,7 +37,6 @@ export type SomeTool = IToolDefinition<unknown, object>;
 export interface IToolDefinition<
   TIn = unknown,
   TOut extends object = object,
-  TApprovalOption extends string = string,
   TInternalName extends string = string,
   TContext extends object = object,
 > {
@@ -53,46 +54,52 @@ export interface IToolDefinition<
   /**
    * @returns {@link DEFAULT_APPROVAL_OPTIONS} if not provided upon tool creation
    */
-  approvalOptions(
-    input: TIn,
-    channel: NotifierChannel<ToolChannelParams>
-  ): MaybePromise<NonEmptyArray<ApprovalOption<TApprovalOption>>>;
+  approvalOptions(props: {
+    input: TIn;
+    channel: NotifierChannel<ToolChannelParams>;
+    agent: AgentBase;
+  }): MaybePromise<NonEmptyArray<ApprovalOption>>;
 
   formatArguments(input: TIn): string;
 
   /**
    * @returns `false` if not provided upon tool creation
    */
-  requiresApproval(
-    input: TIn,
-    channel: NotifierChannel<ToolChannelParams>
-  ): MaybePromise<boolean>;
+  requiresApproval(props: {
+    input: TIn;
+    channel: NotifierChannel<ToolChannelParams>;
+    agent: AgentBase;
+  }): MaybePromise<boolean>;
 
   /**
    * @returns {@link ToolSelectionOption.ALLOW} if no function is provided
    */
-  onOptionSelect(
-    input: NoInfer<TIn>,
-    option: TApprovalOption,
-    channel: NotifierChannel<ToolChannelParams>
-  ): MaybePromise<ToolSelectionOption>;
+  onOptionSelect(props: {
+    input: NoInfer<TIn>;
+    option: ToolSelectionOption;
+    channel: NotifierChannel<ToolChannelParams>;
+    agent: AgentBase;
+  }): MaybePromise<ToolSelectionOption>;
 
-  handle(
-    input: TIn,
-    channel: NotifierChannel<ToolChannelParams>,
-    signal: AbortSignal
-  ): MaybePromise<ToolCallResult<TOut, TContext>>;
+  handle(props: {
+    input: TIn;
+    channel: NotifierChannel<ToolChannelParams>;
+    signal: AbortSignal;
+    agent: AgentBase;
+  }): MaybePromise<ToolCallResult<TOut, TContext>>;
 
-  inputToString(
-    input: TIn,
-    channel: NotifierChannel<ToolChannelParams>
-  ): string;
+  inputToString(props: {
+    input: TIn;
+    channel: NotifierChannel<ToolChannelParams>;
+    agent: AgentBase;
+  }): string;
 
-  outputToString(
-    output: TOut,
-    channel: NotifierChannel<ToolChannelParams>,
-    context: NoInfer<TContext>
-  ): string;
+  outputToString(props: {
+    output: TOut;
+    channel: NotifierChannel<ToolChannelParams>;
+    context: NoInfer<TContext>;
+    agent: AgentBase;
+  }): string;
 
   /**
    * Builds the structured rendering parts attached to the tool's completion
@@ -101,42 +108,38 @@ export interface IToolDefinition<
    * Nothing returned here reaches the model context.
    * @returns `undefined` if not provided upon tool creation
    */
-  outputToParts?(
-    output: TOut,
-    channel: NotifierChannel<ToolChannelParams>,
-    context: NoInfer<TContext>
-  ): MessagePart[] | undefined;
+  outputToParts?(props: {
+    output: TOut;
+    channel: NotifierChannel<ToolChannelParams>;
+    context: NoInfer<TContext>;
+    agent: AgentBase;
+  }): MessagePart[] | undefined;
 }
 
 type ToolProps<
   TIn extends object = object,
   TOut extends object = object,
-  TApprovalOption extends string = string,
   TInternalName extends string = string,
   TContext extends object = object,
 > = MakeOptional<
-  IToolDefinition<TIn, TOut, TApprovalOption, TInternalName, TContext>,
+  IToolDefinition<TIn, TOut, TInternalName, TContext>,
   'approvalOptions' | 'requiresApproval' | 'onOptionSelect' | 'formatArguments'
 > & {};
 
 export function createTool<
   TIn extends object = object,
   TOut extends object = object,
-  TApprovalOption extends string = string,
   TInternalName extends string = string,
   TContext extends object = object,
 >(
-  props: ToolProps<TIn, TOut, TApprovalOption, TInternalName, TContext>
-): IToolDefinition<TIn, TOut, TApprovalOption, TInternalName, TContext> {
+  props: ToolProps<TIn, TOut, TInternalName, TContext>
+): IToolDefinition<TIn, TOut, TInternalName, TContext> {
   return {
     ...props,
     formatArguments: props.formatArguments ?? defaultArgFormatter,
     approvalOptions:
       props.approvalOptions ??
-      (() =>
-        DEFAULT_APPROVAL_OPTIONS as NonEmptyArray<
-          ApprovalOption<TApprovalOption>
-        >),
+      (() => DEFAULT_APPROVAL_OPTIONS as NonEmptyArray<ApprovalOption>),
     requiresApproval: props.requiresApproval ?? (() => false),
     onOptionSelect: props.onOptionSelect ?? (() => ToolSelectionOption.ALLOW),
   };

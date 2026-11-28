@@ -40,5 +40,6 @@ export const getUserTime = createTool({
   },
 
   inputToString: () => 'Getting current user time',
-  outputToString: ({ formatted }) => `Current user time is \`${formatted}\``,
+  outputToString: ({ output: { formatted } }) =>
+    `Current user time is \`${formatted}\``,
 });

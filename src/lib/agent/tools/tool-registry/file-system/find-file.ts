@@ -63,19 +63,24 @@ export const findFile = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ pattern, directoryPath, maxResults }) {
-    const cwd = path.resolve(process.cwd(), directoryPath);
+  async handle({
+    input: { pattern, directoryPath, maxResults },
+    agent: { cwd },
+  }) {
+    const dirPath = path.resolve(cwd, directoryPath);
 
-    const files = await Array.fromAsync(fs.promises.glob(pattern, { cwd }));
+    const files = await Array.fromAsync(
+      fs.promises.glob(pattern, { cwd: dirPath })
+    );
     const results: string[] = files.slice(0, maxResults);
 
     return Result.Ok({ data: { files: results }, context: { pattern } });
   },
 
-  inputToString: ({ pattern, directoryPath }) =>
+  inputToString: ({ input: { pattern, directoryPath } }) =>
     `Looking for file pattern \`${pattern}\` in \`${directoryPath}\``,
 
-  outputToString({ files }, _, { pattern }): string {
+  outputToString({ output: { files }, context: { pattern } }): string {
     if (hasArrayLength(files, 0)) {
       return `No files found with name matching pattern \`${pattern}\``;
     }

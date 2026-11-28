@@ -1,18 +1,24 @@
 import { entries, isNonEmptyString, isNotNil } from '@vxti/typed';
 import chalk from 'chalk';
-import { type ToolIdentifier } from '../agent/tools';
 import {
   type CollapsedToolCalls,
+  type DiffMessagePart,
   type GenericMessage,
   type Message,
+  MessagePartType,
   MessageType,
 } from '../types/messages';
+import {
+  diffLanguageForFile,
+  generateSideBySideDiff,
+  lineCount,
+} from './diff-utils';
 import { capitalize } from './string-utils';
 
 /** Human-readable summaries for collapsed tool-call listings, keyed by the
  *  tool's internal name. Tools without an entry fall back to `name ×count`. */
 const TOOL_COLLAPSE_SUMMARIES: Partial<
-  Record<ToolIdentifier, (count: number) => string>
+  Record<string, (count: number) => string>
 > = {
   list_mcp_tools: () => 'listed MCP tools',
   call_mcp_tool: count =>
@@ -34,7 +40,7 @@ const TOOL_COLLAPSE_SUMMARIES: Partial<
   web_search: count => `searched ${count} ${count === 1 ? 'site' : 'sites'}`,
 };
 
-function isCollapsableTool(tool: ToolIdentifier) {
+function isCollapsableTool(tool: string | undefined) {
   switch (tool) {
     case 'prompt_user_options':
     case 'replace_in_file':
@@ -47,10 +53,10 @@ function isCollapsableTool(tool: ToolIdentifier) {
 
 function isCompletedToolCall(
   message: Message | undefined
-): message is GenericMessage & { toolCall: string } {
+): message is GenericMessage & { toolCallId: string } {
   return (
     message?.type === MessageType.GENERIC &&
-    isNotNil(message.toolCall) &&
+    isNotNil(message.toolCallId) &&
     message.loading !== true
   );
 }
@@ -70,29 +76,30 @@ export function collapseCompletedToolCalls(
   if (index === 0 || !isCompletedToolCall(message)) return;
 
   const previous = messages[index - 1];
-  if (!isCompletedToolCall(previous) || !isCollapsableTool(previous.toolCall)) {
+  if (!isCompletedToolCall(previous)) {
     return;
   }
 
   const failure = previous.failure === true || message.failure === true;
+  if (failure) return;
 
-  if (failure || !isCollapsableTool(message.toolCall)) return;
+  const prevCall = previous.toolCallId;
+  const msgCall = message.toolCallId;
 
-  const prevCall = previous.toolCall;
-  const msgCall = message.toolCall;
+  if (!isCollapsableTool(prevCall) || !isCollapsableTool(msgCall)) return;
 
-  const tools: Record<string, number> = {
+  const toolCallCount: Partial<Record<string, number>> = {
     ...(previous.collapsed?.tools ?? { [prevCall]: 1 }),
   };
-  tools[msgCall] = (tools[msgCall] ?? 0) + 1;
+  toolCallCount[msgCall] = (toolCallCount[msgCall] ?? 0) + 1;
   const count = (previous.collapsed?.count ?? 1) + 1;
 
-  const collapsed: CollapsedToolCalls = { count, tools };
+  const collapsed: CollapsedToolCalls = { count, tools: toolCallCount };
   messages[index - 1] = {
     type: MessageType.GENERIC,
     id: previous.id,
     loading: false,
-    toolCall: msgCall,
+    toolCallId: msgCall,
     collapsed,
     content: formatCollapsedToolCalls(collapsed),
   };
@@ -110,4 +117,17 @@ function formatCollapsedToolCalls(collapsed: CollapsedToolCalls): string {
   if (!isNonEmptyString(summary, true)) return '';
 
   return chalk.dim(capitalize(summary));
+}
+
+export function makeDiffMessagePart(
+  filePath: string,
+  before: string,
+  after: string
+): DiffMessagePart {
+  return {
+    type: MessagePartType.DIFF,
+    rows: generateSideBySideDiff(before, after),
+    lineCounts: { previous: lineCount(before), current: lineCount(after) },
+    language: diffLanguageForFile(filePath),
+  };
 }

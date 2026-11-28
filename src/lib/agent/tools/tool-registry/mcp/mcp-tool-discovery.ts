@@ -84,7 +84,7 @@ export const discoverMcpTool = createTool({
   outputSchema,
   quiet: true,
 
-  async handle({ mcpServer, task }, _channel, signal) {
+  async handle({ input: { mcpServer, task }, signal }) {
     const tools = await listAllTools(mcpServer);
 
     if (isEmptyArray(tools)) {
@@ -166,10 +166,10 @@ export const discoverMcpTool = createTool({
     });
   },
 
-  inputToString: ({ mcpServer, task }) =>
+  inputToString: ({ input: { mcpServer, task } }) =>
     `Finding the best MCP tool in \`${mcpServer}\` for: ${task}`,
 
-  outputToString({ mcpServer, toolName, resolvedBy }) {
+  outputToString({ output: { mcpServer, toolName, resolvedBy } }) {
     if (isNil(toolName)) {
       return `No matching tool found in \`${mcpServer}\``;
     }

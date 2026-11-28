@@ -7,7 +7,7 @@ import {
   setMessage,
   clearMessages,
 } from './agent-slice';
-import { setGitInfo, setLoading, setCwd } from './file-system';
+import { setGitInfo, setLoading } from './file-system';
 import { setController, exit } from './app';
 import { TaskStatus } from '../tasks';
 import { type Message, MessageType } from '../types/messages';
@@ -63,7 +63,7 @@ describe('Redux Store and Slices', () => {
   });
 
   describe('FileSystem Slice', () => {
-    it('should update git info and cwd', () => {
+    it('should update git info and loading', () => {
       store.dispatch(
         setGitInfo({
           currentBranch: 'main' as unknown as NonEmptyString,
@@ -76,9 +76,6 @@ describe('Redux Store and Slices', () => {
 
       store.dispatch(setLoading(true));
       expect(store.getState().fileSystem.loading).toBe(true);
-
-      store.dispatch(setCwd('/tmp/test'));
-      expect(store.getState().fileSystem.cwd).toBe('/tmp/test');
     });
   });
 

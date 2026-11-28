@@ -59,7 +59,9 @@ export const findInFile = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ filePath, caseSensitive, isRegex, maxResults, pattern }) {
+  async handle({
+    input: { filePath, caseSensitive, isRegex, maxResults, pattern },
+  }) {
     const stats = await stat(filePath);
     if (stats.isDirectory()) {
       return Result.Error(`File path ${filePath} is a directory`);
@@ -94,11 +96,14 @@ export const findInFile = createTool({
     return Result.Ok({ data: { matches }, context: { pattern, filePath } });
   },
 
-  inputToString({ pattern, filePath }) {
+  inputToString({ input: { pattern, filePath } }) {
     return `Looking for pattern \`${pattern}\` in \`${filePath}\``;
   },
 
-  outputToString({ matches }, _, { pattern, filePath }): string {
+  outputToString({
+    output: { matches },
+    context: { pattern, filePath },
+  }): string {
     if (matches.length === 0) {
       return `Found no matches for pattern \`${pattern}\` in \`${filePath}\``;
     }

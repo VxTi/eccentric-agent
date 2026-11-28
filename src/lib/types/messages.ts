@@ -1,7 +1,8 @@
 import type { TaskComplexity } from '../agent/inference';
-import type { ToolIdentifier } from '../agent/tools';
 import type { MakeOptional } from './types';
 import type { SideBySideDiff } from '../utils/diff-utils';
+
+export type ToolInternalId = string & {};
 
 export enum MessageType {
   USER = 'user',
@@ -59,7 +60,7 @@ export interface GenericMessage extends IMessage, ILoadable {
   /** Present when the message was emitted by a tool execution; the tool's
    *  internal name. Absent for other generic messages (debug output, agent
    *  failures, command feedback), which must never participate in collapsing. */
-  toolCall?: ToolIdentifier;
+  toolCallId?: ToolInternalId;
   /** Present on messages that aggregate (collapse) consecutive completed tool
    *  calls into a single line. */
   collapsed?: CollapsedToolCalls;
@@ -99,7 +100,7 @@ export interface CollapsedToolCalls {
   count: number;
   /** Tool internal name → number of calls collapsed for that tool, in the
    *  order the tools first appeared. */
-  tools: Partial<Record<ToolIdentifier, number>>;
+  tools: Partial<Record<ToolInternalId, number>>;
 }
 
 export type Message =

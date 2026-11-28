@@ -1,8 +1,9 @@
+import type { Agent } from './agent/agent';
+import { ConfigKey } from './agent/agent-base';
+import type { MaybePromise } from './types/types';
 import { isEmptyString, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import fs from 'node:fs';
 import { getCommandSuggestions } from './commands';
-import { store } from './state';
-import { type MaybePromise } from './types/types';
 
 // Match the '@<partial path>' token immediately before the cursor. The path
 // chars include '/' so typing into a nested path keeps the suggestions open,
@@ -45,12 +46,14 @@ export interface Suggestions {
 
 export function getInputSuggestions(
   input: string,
-  cursorOffset: number
+  cursorOffset: number,
+  agent: Agent
 ): Promise<Nullable<Suggestions>> {
   const preCursorInput = input.slice(0, cursorOffset);
 
   return resolveInputSuggestions(
     preCursorInput,
+    agent,
     resolveFileSuggestions,
     resolveCommandSuggestion
   );
@@ -58,12 +61,14 @@ export function getInputSuggestions(
 
 async function resolveInputSuggestions(
   preCursorInput: string,
+  agent: Agent,
   ...callbacks: ((
-    preCursorInput: string
+    preCursorInput: string,
+    agent: Agent
   ) => MaybePromise<Nullable<Suggestions>>)[]
 ): Promise<Nullable<Suggestions>> {
   for (const callback of callbacks) {
-    const result = await callback(preCursorInput);
+    const result = await callback(preCursorInput, agent);
 
     if (isNotNil(result)) return result;
   }
@@ -102,17 +107,17 @@ async function listProjectFiles(
 }
 
 async function resolveFileSuggestions(
-  preCursorInput: string
+  preCursorInput: string,
+  agent: Agent
 ): Promise<Nullable<Suggestions>> {
-  const {
-    cwd,
-    git: { ignored },
-  } = store.getState().fileSystem;
   const filePath = getFilePath(preCursorInput);
 
   if (isNil(filePath)) return;
 
-  const files = await listProjectFiles(cwd, ignored).catch(() => undefined);
+  const files = await listProjectFiles(
+    agent.cwd,
+    agent.getConfigValue(ConfigKey.IGNORED_FILES, new Set())
+  ).catch(() => undefined);
 
   if (isNil(files)) return;
 

@@ -7,7 +7,8 @@ import { emitMessage } from '../../events/messaging';
 import { requestUserInput } from '../../events/user-input';
 import { Result } from '../../result';
 import { MessageType } from '../../types/messages';
-import type { ToolIdentifier } from './registry';
+import type { Agent } from '../agent';
+import type { AgentBase } from '../agent-base';
 import {
   type SomeTool,
   type ToolChannelParams,
@@ -32,6 +33,7 @@ interface ApproveToolUseProps {
   channel: NotifierChannel<ToolChannelParams>;
   signal?: AbortSignal;
   timeoutMs?: number;
+  agent: AgentBase;
 }
 
 /**
@@ -50,12 +52,13 @@ export async function approveToolUse({
   channel,
   signal,
   timeoutMs,
+  agent,
 }: ApproveToolUseProps): Promise<ToolApprovalResult> {
-  if (!(await tool.requiresApproval(input, channel))) {
+  if (!(await tool.requiresApproval({ input, channel, agent }))) {
     return { approved: true };
   }
 
-  const approvalOptions = await tool.approvalOptions(input, channel);
+  const approvalOptions = await tool.approvalOptions({ agent, input, channel });
   const inputRequestResult = await requestUserInput({
     title: 'Approval required',
     description: `Tool \`${tool.name}\` requires approval:\n\n${tool.formatArguments(input)}`,
@@ -88,11 +91,12 @@ export async function approveToolUse({
       reason: 'User cancelled approval request',
     };
   }
-  const selectionOption = await tool.onOptionSelect(
+  const selectionOption = await tool.onOptionSelect({
+    agent,
     input,
-    inputRequestResult.value,
-    channel
-  );
+    option: inputRequestResult.value,
+    channel,
+  });
 
   if (selectionOption === ToolSelectionOption.DENY) {
     return {
@@ -107,17 +111,22 @@ export async function approveToolUse({
 export function makeToolSet(
   tools: SomeTool[],
   notifier: Notifier,
-  signal: AbortSignal
+  signal: AbortSignal,
+  agent: Agent
 ): ToolSet {
   return Object.fromEntries(
-    tools.map(tool => [tool.internalName, makeTool(tool, notifier, signal)])
+    tools.map(tool => [
+      tool.internalName,
+      makeTool(tool, notifier, signal, agent),
+    ])
   );
 }
 
 function makeTool(
   tool: SomeTool,
   notifier: Notifier,
-  signal: AbortSignal
+  signal: AbortSignal,
+  agent: Agent
 ): Tool {
   const { description, inputSchema, outputSchema, name } = tool;
   return createTool({
@@ -135,7 +144,7 @@ function makeTool(
             type: MessageType.GENERIC,
             // Mark every message from a tool channel so the UI can collapse
             // consecutive completed tool calls into a single line.
-            toolCall: tool.internalName as ToolIdentifier,
+            toolCallId: tool.internalName,
             content: message.content.trim(),
             id: toolCallId,
           })
@@ -143,7 +152,7 @@ function makeTool(
 
       channel.notify({
         loading: true,
-        content: tool.inputToString(input, channel),
+        content: tool.inputToString({ agent, input, channel }),
       });
 
       const approvalResult = await approveToolUse({
@@ -151,6 +160,7 @@ function makeTool(
         input,
         channel,
         signal,
+        agent,
       });
 
       if (!approvalResult.approved) {
@@ -159,7 +169,7 @@ function makeTool(
       }
 
       const result = await Result.trySafe(() =>
-        tool.handle(input, channel, signal)
+        tool.handle({ agent, input, channel, signal })
       );
 
       if (result.ok) {
@@ -167,9 +177,9 @@ function makeTool(
         channel.notify({
           loading: false,
           content: `${basicHighlightFormatting('→')} ${tool
-            .outputToString(output, channel, context)
+            .outputToString({ agent, output, channel, context })
             .trim()}`,
-          parts: tool.outputToParts?.(output, channel, context),
+          parts: tool.outputToParts?.({ agent, output, channel, context }),
         });
       } else {
         channel.notify({

@@ -4,14 +4,21 @@
 // delegate_task. Mirrors the note in state/agent-slice.test.ts.
 import '../../../state/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { type NotifierChannel } from '../../../events/notifier';
 import { Result } from '../../../result';
 import { TaskComplexity } from '../../inference';
+import { type ToolChannelParams } from '../tool-definition';
+import { createMockAgent } from '../../../../__testutils__/mock-agent';
 
 // Control SubAgent from the test: record each construction and hand back a
 // resolver so a test decides when (and whether) an agent succeeds. Mocking it
 // also keeps the real inference/model chain out of these tests.
 const mock = vi.hoisted(() => ({
-  calls: [] as { name: string; complexity: TaskComplexity | undefined }[],
+  calls: [] as {
+    name: string;
+    complexity: TaskComplexity | undefined;
+    cwd: string;
+  }[],
   resolvers: new Map<string, (result: unknown) => void>(),
 }));
 
@@ -21,11 +28,13 @@ vi.mock('../../sub-agent', () => ({
       summary: string;
       goal: string;
       complexity: TaskComplexity | undefined;
+      cwd: string;
       callback: (result: unknown) => void;
     }) {
       mock.calls.push({
         name: options.summary,
         complexity: options.complexity,
+        cwd: options.cwd,
       });
       void new Promise<unknown>(resolve => {
         mock.resolvers.set(options.summary, resolve);
@@ -47,14 +56,21 @@ type HandleResult = Awaited<ReturnType<typeof delegateTask.handle>>;
 const channel = {
   notify: () => {},
   addInterceptor: () => {},
-} as unknown as Parameters<typeof delegateTask.handle>[1];
+} as unknown as NotifierChannel<ToolChannelParams>;
 
 const tick = (): Promise<void> =>
   new Promise(resolve => setTimeout(resolve, 0));
 
+const agent = createMockAgent({ cwd: '/virtual/cwd' });
+
 function run(tasks: Task[]): Promise<HandleResult> {
   return Promise.resolve(
-    delegateTask.handle({ tasks }, channel, new AbortController().signal)
+    delegateTask.handle({
+      input: { tasks },
+      channel,
+      signal: new AbortController().signal,
+      agent,
+    })
   );
 }
 
@@ -210,6 +226,7 @@ describe('delegate_task scheduler', () => {
     await tick();
 
     expect(mock.calls[0]?.complexity).toBe(TaskComplexity.SIMPLE);
+    expect(mock.calls[0]?.cwd).toBe(agent.cwd);
     complete('a');
     await pending;
   });

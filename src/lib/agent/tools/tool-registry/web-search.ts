@@ -63,7 +63,7 @@ export const webSearch = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ query, maxResults, timeRange, country }) {
+  async handle({ input: { query, maxResults, timeRange, country } }) {
     const client = getTavilyClient();
     const response = await client.search(query, {
       maxResults,
@@ -82,12 +82,12 @@ export const webSearch = createTool({
     return Result.Ok({ data: { query, results } });
   },
 
-  inputToString({ query, country }) {
+  inputToString({ input: { query, country } }) {
     const regionSuffix = isNonEmptyString(country) ? ` in \`${country}\`` : '';
     return `Searching the web for \`${query}\`${regionSuffix}`;
   },
 
-  outputToString({ query, results }) {
+  outputToString({ output: { query, results } }) {
     if (isEmptyArray(results)) {
       return `\`${query}\` returned no results`;
     }

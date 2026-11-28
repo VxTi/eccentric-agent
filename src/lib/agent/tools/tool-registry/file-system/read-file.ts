@@ -3,7 +3,6 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as z from 'zod';
 import { Result } from '../../../../result';
-import { store } from '../../../../state';
 import { existsAsync } from '../../../../utils/fs';
 import { detectLineEnding, LINE_BREAK } from '../../../../utils/string-utils';
 import { createTool } from '../../tool-definition';
@@ -75,14 +74,7 @@ export const readFile = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ filePath, selection }) {
-    const {
-      agent: {
-        agent: { fileCache },
-      },
-      fileSystem: { cwd },
-    } = store.getState();
-
+  async handle({ input: { filePath, selection }, agent: { fileCache, cwd } }) {
     const absolutePath = path.isAbsolute(filePath)
       ? filePath
       : path.join(cwd, filePath);
@@ -111,12 +103,15 @@ export const readFile = createTool({
     return Result.Ok({ data: { content, filePath }, context: { selection } });
   },
 
-  inputToString({ filePath, selection }) {
+  inputToString({ input: { filePath, selection } }) {
     return `Reading \`${filePath}\`${formatSelection(selection)}`;
   },
 
-  outputToString({ filePath }, _, { selection }) {
-    const cwd = store.getState().fileSystem.cwd;
+  outputToString({
+    output: { filePath },
+    context: { selection },
+    agent: { cwd },
+  }) {
     return `Read \`${path.relative(cwd, filePath)}\`${formatSelection(selection)}`;
   },
 });

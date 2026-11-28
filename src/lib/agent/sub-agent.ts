@@ -18,7 +18,12 @@ import {
 } from './tools';
 import { type NotifierChannel } from '../events/notifier';
 import { Result } from '../result';
-import { ReasoningEffort, throwIfAborted } from './agent-base';
+import {
+  AgentBase,
+  ConfigKey,
+  ReasoningEffort,
+  throwIfAborted,
+} from './agent-base';
 
 const AGENT_MAX_LOOP_ITERATIONS = 200;
 
@@ -50,10 +55,16 @@ export interface SubAgentOptions {
    * Defaults to {@link TaskComplexity.MEDIUM}.
    */
   readonly complexity?: TaskComplexity;
+  cwd: string;
+  /**
+   * The delegating agent whose config this sub-agent mirrors. Keeps approval
+   * behaviour (e.g. auto approve) consistent with the agent the user talks to,
+   * including live toggles mid-task.
+   */
+  readonly primaryAgent: AgentBase;
 }
 
-export class SubAgent {
-  private readonly toolset: ToolSet;
+export class SubAgent extends AgentBase {
   private readonly messages: ModelMessage[] = [];
 
   private goalAccomplished = false;
@@ -67,19 +78,36 @@ export class SubAgent {
   private readonly summaryInterceptor: (
     message: ToolChannelParams
   ) => ToolChannelParams;
-  private readonly tools: SomeTool[];
   private readonly complexity: TaskComplexity;
+  private readonly detachPrimaryConfigListener: () => void;
 
-  constructor(options: SubAgentOptions) {
-    this.goal = options.goal;
-    this.summary = options.summary;
-    this.callback = options.callback;
-    this.signal = options.signal;
-    this.channel = options.channel;
-    this.tools = options.tools ?? subAgentTools;
-    this.complexity = options.complexity ?? TaskComplexity.MEDIUM;
+  constructor({
+    goal,
+    summary,
+    callback,
+    signal,
+    channel,
+    complexity,
+    cwd,
+    tools = subAgentTools,
+    primaryAgent,
+  }: SubAgentOptions) {
+    super({ signal, cwd });
+    this.goal = goal;
+    this.summary = summary;
+    this.callback = callback;
+    this.signal = signal;
+    this.channel = channel;
+    this.complexity = complexity ?? TaskComplexity.MEDIUM;
 
-    this.toolset = this.constructToolset();
+    this.setConfigValue(ConfigKey.AUTO_APPROVE, primaryAgent.autoApprove);
+    this.detachPrimaryConfigListener = primaryAgent.onConfigChange(
+      ConfigKey.AUTO_APPROVE,
+      value => this.setConfigValue(ConfigKey.AUTO_APPROVE, value)
+    );
+
+    this._toolset = this.constructToolset(tools);
+    this._systemPrompt = this.constructSystemPrompt();
     this.messages = [
       { role: 'system', content: this.constructSystemPrompt() },
       { role: 'user', content: this.goal },
@@ -101,6 +129,7 @@ export class SubAgent {
   }
 
   private settleAgentTaskResult(result: Result<string, Error>): void {
+    this.detachPrimaryConfigListener();
     this.channel.removeInterceptor(this.summaryInterceptor);
     this.callback(result);
   }
@@ -113,7 +142,7 @@ export class SubAgent {
       }
       this.throwIfAborted();
       const result = streamText({
-        tools: this.toolset,
+        tools: this._toolset,
         allowSystemInMessages: true,
         model: getAppropriateModel(this.complexity),
         messages: this.messages,
@@ -190,11 +219,11 @@ export class SubAgent {
     ].join('\n');
   }
 
-  private constructToolset(): ToolSet {
+  private constructToolset(tools: SomeTool[]): ToolSet {
     return {
       [PRIMARY_GOAL_TOOL_NAME]: this.constructPrimaryGoalTool(),
       ...Object.fromEntries(
-        this.tools.map((tool: SomeTool) => [
+        tools.map((tool: SomeTool) => [
           tool.internalName,
           this.constructTool(tool),
         ])
@@ -211,7 +240,11 @@ export class SubAgent {
       outputSchema,
       execute: async (input: unknown) => {
         this.channel.notify({
-          content: tool.inputToString(input, this.channel),
+          content: tool.inputToString({
+            input,
+            channel: this.channel,
+            agent: this,
+          }),
         });
 
         // Sub-agents share the primary agent's approval flow, so delegated
@@ -226,13 +259,19 @@ export class SubAgent {
           channel: this.channel,
           signal: this.signal,
           timeoutMs: APPROVAL_TIMEOUT_MS,
+          agent: this,
         });
         if (!approvalResult.approved) {
           return Result.Error(approvalResult.reason);
         }
 
         const output = await Result.trySafe(() =>
-          tool.handle(input, this.channel, this.signal)
+          tool.handle({
+            input,
+            channel: this.channel,
+            signal: this.signal,
+            agent: this,
+          })
         );
         if (!output.ok) {
           this.channel.notify({
@@ -244,8 +283,18 @@ export class SubAgent {
         const { data, context = {} } = output.data;
 
         this.channel.notify({
-          content: tool.outputToString(data, this.channel, context),
-          parts: tool.outputToParts?.(data, this.channel, context),
+          content: tool.outputToString({
+            output: data,
+            channel: this.channel,
+            context,
+            agent: this,
+          }),
+          parts: tool.outputToParts?.({
+            output: data,
+            channel: this.channel,
+            context,
+            agent: this,
+          }),
         });
 
         // Context stays out of the model window: it exists only to feed

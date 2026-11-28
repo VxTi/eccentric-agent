@@ -2,7 +2,6 @@ import { isNonEmptyString, isNotNil } from '@vxti/typed';
 import { supportsLanguage } from 'cli-highlight';
 import { diffTrimmedLines } from 'diff';
 import { extname } from 'node:path';
-import { type DiffMessagePart, MessagePartType } from '../types/messages';
 
 export interface DiffLine {
   value: string;
@@ -180,17 +179,4 @@ export function diffLanguageForFile(filePath: string): string | undefined {
   return isNonEmptyString(extension) && supportsLanguage(extension)
     ? extension
     : undefined;
-}
-
-export function makeDiffMessagePart(
-  filePath: string,
-  before: string,
-  after: string
-): DiffMessagePart {
-  return {
-    type: MessagePartType.DIFF,
-    rows: generateSideBySideDiff(before, after),
-    lineCounts: { previous: lineCount(before), current: lineCount(after) },
-    language: diffLanguageForFile(filePath),
-  };
 }

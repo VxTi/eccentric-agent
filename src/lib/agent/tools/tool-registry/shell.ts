@@ -4,6 +4,7 @@ import { exec } from 'child_process';
 import * as z from 'zod';
 import { Result } from '../../../result';
 import { ellipsize, Position } from '../../../utils/string-utils';
+import { ConfigKey } from '../../agent-base';
 import { createTool, ToolSelectionOption } from '../tool-definition';
 
 const inputSchema = z.object({
@@ -44,25 +45,9 @@ const MAX_SHOWN_OUTPUT_LINES = 5;
 const MAX_BUFFER_10_MB = 10 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
 
-const enum Option {
-  APPROVE = 'approve',
-  DENY = 'deny',
-  TRUST = 'trust',
-}
-
 export function isAllowedCommand(command: string): boolean {
   const trimmed = command.trim();
   return ALLOWED_COMMAND_PATTERNS.some(allowedCmd => allowedCmd === trimmed);
-}
-
-let autoApproveEnabled = false;
-
-export function isAutoApproveEnabled(): boolean {
-  return autoApproveEnabled;
-}
-
-export function setAutoApproveEnabled(enabled: boolean): void {
-  autoApproveEnabled = enabled;
 }
 
 /**
@@ -101,7 +86,7 @@ export const shell = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ command, timeoutMs, cwd }, channel) {
+  async handle({ input: { command, timeoutMs, cwd }, channel }) {
     const { stdout, stderr, exitCode } = await new Promise<{
       stdout: string;
       stderr: string;
@@ -135,19 +120,19 @@ export const shell = createTool({
     });
   },
 
-  async requiresApproval({ command }) {
+  async requiresApproval({ input: { command }, agent }) {
     if (isAllowedCommand(command)) return false;
 
-    if (!autoApproveEnabled) return true;
+    if (!agent.getConfigValue(ConfigKey.AUTO_APPROVE, false)) return true;
 
     const safe = await isCommandSafe(command);
     return !safe;
   },
 
-  onOptionSelect({ command }, option: Option) {
-    if (option === Option.DENY) return ToolSelectionOption.DENY;
+  onOptionSelect({ input: { command }, option }) {
+    if (option === ToolSelectionOption.DENY) return ToolSelectionOption.DENY;
 
-    if (option === Option.TRUST) {
+    if (option === ToolSelectionOption.ALWAYS_ALLOW) {
       // Trust only this exact command: escape regex metacharacters and anchor,
       // so e.g. trusting `ls foo.txt` does not also allow unrelated commands via
       // substring or wildcard matching.
@@ -157,20 +142,20 @@ export const shell = createTool({
     return ToolSelectionOption.ALLOW;
   },
 
-  approvalOptions({ command }) {
+  approvalOptions({ input: { command } }) {
     return [
-      { option: Option.APPROVE, text: 'Allow' },
-      { option: Option.DENY, text: 'Deny' },
+      { option: ToolSelectionOption.ALLOW, text: 'Allow' },
+      { option: ToolSelectionOption.DENY, text: 'Deny' },
       {
-        option: Option.TRUST,
+        option: ToolSelectionOption.ALWAYS_ALLOW,
         text: `Trust '${ellipsize(command, 64, Position.END)}'`,
       },
-    ];
+    ] as const;
   },
 
   formatArguments: ({ command }) => `\`\`\`shell\n${command}\n\`\`\``,
 
-  inputToString({ command, timeoutMs }) {
+  inputToString({ input: { command, timeoutMs } }) {
     const timeoutStr =
       isNotNil(timeoutMs) && timeoutMs > 0
         ? `with timeout \`${timeoutMs}ms\``
@@ -178,7 +163,10 @@ export const shell = createTool({
 
     return `Shell \`${command}\` ${timeoutStr}`;
   },
-  outputToString({ exitCode, stderr, stdout }, _, { command }) {
+  outputToString({
+    output: { exitCode, stderr, stdout },
+    context: { command },
+  }) {
     if (exitCode === 0) {
       // Tools like vitest report through stderr even on success, so fall back
       // to stderr when stdout is empty rather than rendering an empty fence.

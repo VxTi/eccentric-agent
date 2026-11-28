@@ -125,7 +125,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
 
     const timeout = setTimeout(() => {
-      getInputSuggestions(value, offset)
+      getInputSuggestions(value, offset, agent)
         .then(res => {
           if (!cancelled) setSuggestions(res);
         })
@@ -138,7 +138,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       clearTimeout(timeout);
     };
-  }, [value, offset]);
+  }, [value, agent, offset]);
   useEffect(() => {
     return eventOn(
       EventName.REQUEST_INPUT,

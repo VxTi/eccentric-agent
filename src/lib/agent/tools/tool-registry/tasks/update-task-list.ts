@@ -1,6 +1,5 @@
 import * as z from 'zod';
 import { Result } from '../../../../result';
-import { store } from '../../../../state';
 import { describeTaskProgress, type Task, TaskStatus } from '../../../../tasks';
 import { createTool } from '../../tool-definition';
 
@@ -49,11 +48,7 @@ export const updateTaskList = createTool({
   inputSchema,
   outputSchema,
 
-  handle({ updates }) {
-    const {
-      agent: { taskList },
-    } = store.getState().agent;
-
+  handle({ input: { updates }, agent: { taskList } }) {
     if (!taskList.hasTasks) {
       return Result.Error(
         'No task list exists. Call `create_task_list` before updating tasks.'
@@ -67,15 +62,14 @@ export const updateTaskList = createTool({
     });
   },
 
-  inputToString({ updates }) {
+  inputToString({ input: { updates } }) {
     const lines = updates
       .map(({ id, status }) => `  - [${id}] → ${statusNameMapping[status]}`)
       .join('\n');
     return `Update task list:\n${lines}`;
   },
 
-  outputToString(output) {
-    const { tasks } = output;
+  outputToString({ output: { tasks } }) {
     const remaining = tasks.filter(
       t => t.status !== TaskStatus.COMPLETED
     ).length;
