@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { NonEmptyString } from '@vxti/typed';
+import { mockAgent } from '../../__testutils__/mock-agent';
 import { store } from './store';
 import {
   setMessages,
@@ -7,7 +7,6 @@ import {
   setMessage,
   clearMessages,
 } from './agent-slice';
-import { setGitInfo, setLoading } from './file-system';
 import { setController, exit } from './app';
 import { TaskStatus } from '../tasks';
 import { type Message, MessageType } from '../types/messages';
@@ -46,7 +45,7 @@ describe('Redux Store and Slices', () => {
     });
 
     it('manages tasks through the agent instance', () => {
-      const { taskList } = store.getState().agent.agent;
+      const { taskList } = mockAgent({ cwd: '/test' });
       taskList.set([
         {
           id: 'task-1',
@@ -59,23 +58,6 @@ describe('Redux Store and Slices', () => {
 
       taskList.updateTasks([{ id: 'task-1', status: TaskStatus.COMPLETED }]);
       expect(taskList.tasks[0]?.status).toBe(TaskStatus.COMPLETED);
-    });
-  });
-
-  describe('FileSystem Slice', () => {
-    it('should update git info and loading', () => {
-      store.dispatch(
-        setGitInfo({
-          currentBranch: 'main' as unknown as NonEmptyString,
-          repoName: 'eccentric-agent' as unknown as NonEmptyString,
-          ignored: new Set(['node_modules']),
-        })
-      );
-      expect(store.getState().fileSystem.git.currentBranch).toBe('main');
-      expect(store.getState().fileSystem.git.repoName).toBe('eccentric-agent');
-
-      store.dispatch(setLoading(true));
-      expect(store.getState().fileSystem.loading).toBe(true);
     });
   });
 

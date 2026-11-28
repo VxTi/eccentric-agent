@@ -1,12 +1,12 @@
 import { Box, Text } from 'ink';
 import { type ReactNode, useEffect, useState } from 'react';
+import { AgentEvents, ConfigKey } from '../../lib/agent/agent-base';
 import {
   type ContextUsageEvent,
   EventName,
   eventOn,
   type ResponseTokensEvent,
 } from '../../lib/events/events';
-import { useAppSelector } from '../../lib/state';
 import { useAgent } from '../hooks/use-agent';
 import { formatTokenCount } from '../../lib/text-formatting';
 
@@ -35,30 +35,36 @@ function contextOccupancyColor(percentage: number): string {
  *   agent (primary and sub-agents). Reset by `/clear`.
  */
 export function BottomInfoBar(): ReactNode {
-  const { autoApprove } = useAgent();
-  const contextWindow = useAppSelector(
-    state => state.agent.agent.model.contextWindow
-  );
+  const { autoApprove, agent } = useAgent();
+
+  const [contextWindow, setContextWindow] = useState(agent.model.contextWindow);
   const [occupancy, setOccupancy] = useState<Occupancy>(ZERO);
   const [responseTokens, setResponseTokens] = useState(0);
 
   useEffect(() => {
-    return eventOn(
+    const unsubscribeRes = eventOn(
       EventName.RESPONSE_TOKENS,
       ({ detail: { output, reset } }: ResponseTokensEvent) => {
         setResponseTokens(prev => (reset ? 0 : prev + output));
       }
     );
-  }, []);
-
-  useEffect(() => {
-    return eventOn(
+    const unsubscribeContextUsage = eventOn(
       EventName.CONTEXT_USAGE,
       ({ detail: { input, output } }: ContextUsageEvent) => {
         setOccupancy({ input, output });
       }
     );
-  }, []);
+    const handleConfigChange = (key: ConfigKey) => {
+      if (key === ConfigKey.MODEL) setContextWindow(agent.model.contextWindow);
+    };
+    agent.on(AgentEvents.CONFIG_CHANGE, handleConfigChange);
+
+    return () => {
+      unsubscribeRes();
+      unsubscribeContextUsage();
+      agent.off(AgentEvents.CONFIG_CHANGE, handleConfigChange);
+    };
+  }, [agent]);
 
   const occupancyPercentage = Math.round(
     ((occupancy.input + occupancy.output) / contextWindow) * 100

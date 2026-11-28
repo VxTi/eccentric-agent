@@ -8,7 +8,7 @@ import { type NotifierChannel } from '../../../events/notifier';
 import { Result } from '../../../result';
 import { TaskComplexity } from '../../inference';
 import { type ToolChannelParams } from '../tool-definition';
-import { createMockAgent } from '../../../../__testutils__/mock-agent';
+import { mockAgent } from '../../../../__testutils__/mock-agent';
 
 // Control SubAgent from the test: record each construction and hand back a
 // resolver so a test decides when (and whether) an agent succeeds. Mocking it
@@ -61,7 +61,7 @@ const channel = {
 const tick = (): Promise<void> =>
   new Promise(resolve => setTimeout(resolve, 0));
 
-const agent = createMockAgent({ cwd: '/virtual/cwd' });
+const agent = mockAgent({ cwd: '/virtual/cwd' });
 
 function run(tasks: Task[]): Promise<HandleResult> {
   return Promise.resolve(

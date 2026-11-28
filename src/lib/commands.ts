@@ -64,7 +64,8 @@ export function processCommand(command: string, agent: Agent) {
         description:
           'Select the reasoning effort level to use for subsequent requests.',
         options: EFFORT_LEVELS.map(level => ({
-          label: level === agent.setReasoningEffort ? `${level} (current)` : level,
+          label:
+            level === agent.setReasoningEffort ? `${level} (current)` : level,
           value: level,
         })),
         cancellable: true,

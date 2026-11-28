@@ -128,7 +128,8 @@ async function resolveFileSuggestions(
 }
 
 function resolveCommandSuggestion(
-  preCursorInput: string
+  preCursorInput: string,
+  agent: Agent
 ): Nullable<Suggestions> {
   const command = getCommand(preCursorInput);
 
@@ -136,7 +137,7 @@ function resolveCommandSuggestion(
 
   return {
     type: SuggestionType.COMMAND,
-    values: filterSuggestions(getCommandSuggestions(), command),
+    values: filterSuggestions(getCommandSuggestions(agent), command),
   };
 }
 

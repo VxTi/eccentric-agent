@@ -44,7 +44,7 @@ export function AgentProvider({
   const messages = useAppSelector(state => state.agent.messages);
 
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(
-    agent.setReasoningEffort
+    agent.reasoningEffort
   );
   const [autoApprove, setAutoApprove] = useState<boolean>(agent.autoApprove);
   const [queuedMessageCount, setQueuedMessageCount] = useState<number>(

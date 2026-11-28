@@ -11,8 +11,6 @@ import {
   type SelectedInputOption,
 } from './events';
 
-export const CHANNEL_ID_NONE = 'channel$none';
-
 export function requestUserInput<
   T = string,
   TCancellable extends true | false = false,

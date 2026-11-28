@@ -13,6 +13,7 @@ import {
   type RefObject,
   type SetStateAction,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -36,7 +37,7 @@ import {
 import { type Optional, wrapOptional } from '../../lib/optional';
 import { useAppSelector } from '../../lib/state';
 import { formatReferencedFiles } from '../components/user-input/input-field';
-import { useAgent } from '../hooks';
+import { useAgent } from '../hooks/use-agent';
 
 // Suggestion lookups hit the file system; debouncing collapses the burst of
 // requests a burst of keystrokes would otherwise trigger.
@@ -71,6 +72,22 @@ export interface InputAreaContextInstance {
 export const UserInputContext = createContext<
   InputAreaContextInstance | undefined
 >(undefined);
+
+/**
+ * Accesses the user input field state provided by a `UserInputContextProvider` ancestor.
+ *
+ * @returns The current `UserInputContextInstance` for reading and updating the input field.
+ */
+export function useInputArea(): InputAreaContextInstance {
+  const context = useContext(UserInputContext);
+
+  if (!context) {
+    throw new Error(
+      'useUserInputField must be used within a UserInputContextProvider'
+    );
+  }
+  return context;
+}
 
 export function UserInputProvider({ children }: { children: ReactNode }) {
   const inputRef = useRef<DOMElement>(null);

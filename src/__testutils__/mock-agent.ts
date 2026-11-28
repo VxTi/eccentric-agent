@@ -1,5 +1,6 @@
 import type { AgentBase } from '../lib/agent/agent-base';
 import { FileCache } from '../lib/file-cache';
+import { TaskList } from '../lib/tasks';
 
 export interface MockAgentOptions {
   /** A function defers evaluation, e.g. to a temp directory created in `beforeAll`. */
@@ -12,13 +13,14 @@ export interface MockAgentOptions {
  * Instantiating the real class drags in the notifier, task-list and context
  * machinery, which tool tests neither need nor want.
  */
-export function createMockAgent({
+export function mockAgent({
   cwd,
   fileCache = new FileCache(),
 }: MockAgentOptions): AgentBase {
   const agent = {
     fileCache,
     cwd,
+    taskList: new TaskList(),
   } as AgentBase;
   return agent;
 }

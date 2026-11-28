@@ -1,9 +1,11 @@
-import { isEmptyString, isNotNil } from '@vxti/typed';
+import { isEmptyString, isNonEmptyArray, isNotNil } from '@vxti/typed';
 import { type JSX, type ReactNode, useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
 import { CURSOR_BLINK_INTERVAL_MS } from '../../../lib/constants';
-import { UserInputProvider } from '../../context/user-input-context';
-import { hasActiveInputRequest, useInputArea } from '../../hooks';
+import {
+  useInputArea,
+  UserInputProvider,
+} from '../../context/user-input-context';
 import { InputSuggestions } from './input-suggestions';
 import { UserInputRequestDialog } from './user-input-request-dialog';
 
@@ -20,7 +22,7 @@ export function InputFieldContainer() {
 export function InputField(): JSX.Element {
   const { inputRequest } = useInputArea();
 
-  if (hasActiveInputRequest(inputRequest)) {
+  if (isNonEmptyArray(inputRequest?.request.options)) {
     return (
       <UserInputRequestDialog
         key={inputRequest.id}

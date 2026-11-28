@@ -13,7 +13,8 @@ import {
   type SelectedInputOptionResult,
   type UserInputRequest,
 } from '../../../lib/events/events';
-import { useAgent, useInputArea } from '../../hooks';
+import { useInputArea } from '../../context/user-input-context';
+import { useAgent } from '../../hooks';
 import { parseMarkdown } from '../../terminal-markdown-renderer/markdown-renderer';
 
 /**

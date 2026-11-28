@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { type Result, type SuccessResult } from '../../../../result';
 import { NotifierChannel } from '../../../../events/notifier';
-import { createMockAgent } from '../../../../../__testutils__/mock-agent';
+import { mockAgent } from '../../../../../__testutils__/mock-agent';
 import type { ToolChannelParams } from '../../tool-definition';
 import { renderMessageLines } from '../../../../../rendering/terminal-markdown-renderer/markdown-renderer';
 import {
@@ -22,7 +22,7 @@ const signal = new AbortController().signal;
 let tmpDir: string;
 let counter = 0;
 
-const agent = createMockAgent({ cwd: () => tmpDir });
+const agent = mockAgent({ cwd: () => tmpDir });
 
 beforeAll(async () => {
   tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'replace-in-file-test-'));

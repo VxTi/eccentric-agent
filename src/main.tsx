@@ -5,6 +5,7 @@ import { Provider } from 'react-redux';
 import { Agent } from './lib/agent/agent';
 import { defaultController, store } from './lib/state';
 import { AgentProvider } from './rendering/context/agent-context';
+import { GitInfoProvider } from './rendering/context/git-info';
 import { MouseProvider } from './rendering/context/mouse-context';
 import { App } from './rendering/components/App';
 import { terminalRenderer } from './rendering/terminal-markdown-renderer/markdown-renderer';
@@ -41,7 +42,9 @@ async function main(): Promise<void> {
     <Provider store={store}>
       <MouseProvider>
         <AgentProvider agent={agent}>
-          <App />
+          <GitInfoProvider cwd={workingDirectory}>
+            <App />
+          </GitInfoProvider>
         </AgentProvider>
       </MouseProvider>
     </Provider>,

@@ -2,8 +2,7 @@ import { isNil } from '@vxti/typed';
 import { Box, Text, useInput } from 'ink';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
-import { useAppSelector } from '../../lib/state';
-import { useAgent } from '../hooks';
+import { useAgent, useGitInfo } from '../hooks';
 import { QueuedMessages } from './queued-messages';
 
 const reasoningEffortChars = ['○', '◔', '◑', '◕', '●'];
@@ -91,11 +90,12 @@ export function TopInfoBar() {
 }
 
 function GitInfo() {
-  const {
-    git: { currentBranch, repoName },
-    loading,
-  } = useAppSelector(state => state.fileSystem);
-  if (loading || isNil(currentBranch) || isNil(repoName)) return;
+  const { gitInfo, loading } = useGitInfo();
+
+  if (loading || isNil(gitInfo)) return;
+
+  const { currentBranch, repoName } = gitInfo;
+  if (isNil(currentBranch) || isNil(repoName)) return;
 
   return (
     <Box gap={1}>

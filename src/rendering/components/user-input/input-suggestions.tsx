@@ -26,12 +26,8 @@ import {
   SuggestionType,
 } from '../../../lib/input-suggestions';
 import { Position, ellipsize } from '../../../lib/utils/string-utils';
-import {
-  useMouse,
-  usePointerFocus,
-  useScroll,
-  useInputArea,
-} from '../../hooks';
+import { useInputArea } from '../../context/user-input-context';
+import { useMouse, usePointerFocus, useScroll, useAgent } from '../../hooks';
 
 const MAX_SUGGESTION_COUNT = 14;
 // Breathing room between the suggestion list and the right edge of the
@@ -60,7 +56,7 @@ export function InputSuggestions(): ReactNode {
   } = useInputArea();
   const containerRef = useRef<DOMElement>(null);
   const containerSize = useBoxMetrics(containerRef);
-
+  const { agent } = useAgent();
   const [suggestionIndex, setSuggestionIndex] = useState(0);
   const maxWidth = containerSize.width - EDGE_MARGIN;
 
@@ -90,12 +86,12 @@ export function InputSuggestions(): ReactNode {
         }
         case SuggestionType.COMMAND: {
           setInput({ value: '', offset: 0 });
-          processCommand(suggestion);
+          processCommand(suggestion, agent);
           break;
         }
       }
     },
-    [offset, setInput, value]
+    [agent, offset, setInput, value]
   );
 
   useInput(
