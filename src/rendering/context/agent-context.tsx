@@ -6,8 +6,8 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { type Agent, type ReasoningEffort } from '../../lib/agent/agent';
-import { AgentEvents } from '../../lib/agent/agent-base';
+import type { Agent } from '../../lib/agent/agent';
+import { AgentEvents, type ReasoningEffort } from '../../lib/agent/agent-base';
 import { EventName, eventOn } from '../../lib/events/events';
 import { Features } from '../../lib/feaures';
 import {

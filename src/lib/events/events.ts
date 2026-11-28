@@ -1,4 +1,4 @@
-import { type NonEmptyArray } from '@vxti/typed';
+import type { NonEmptyArray } from '@vxti/typed';
 import type { Message } from '../types/messages';
 
 export const eventTarget = new EventTarget();

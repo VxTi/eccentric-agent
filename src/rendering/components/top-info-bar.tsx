@@ -1,8 +1,7 @@
 import { isNil } from '@vxti/typed';
 import { Box, Text, useInput } from 'ink';
 import { useCallback, useState, useSyncExternalStore } from 'react';
-import { ReasoningEffort } from '../../lib/agent/agent';
-import { StatusFlag } from '../../lib/agent/agent-base';
+import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
 import { useAppSelector } from '../../lib/state';
 import { useAgent } from '../hooks';
 import { QueuedMessages } from './queued-messages';

@@ -43,4 +43,8 @@ export type AgentSkill = z.infer<typeof FrontMatterSchema> & {
   name: SkillName;
   content: string;
   path: string;
+  /** Directory of a directory-format skill; absent for flat file-format skills. */
+  rootPath?: string;
+  /** Files bundled with a directory-format skill, relative to `rootPath`. */
+  bundledFiles?: string[];
 };

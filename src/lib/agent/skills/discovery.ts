@@ -1,9 +1,11 @@
+import type { AgentSkill } from './model';
+import { emitMessage } from '../../events/messaging';
+import { MessageType } from '../../types/messages';
 import { compact, isNil } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { getSkillsRootDirPath } from '../config-discovery';
-import type { AgentSkill } from './model';
 import { readSkillFile } from './parser';
 
 const SKILL_FILE_NAME = 'SKILL.md';
@@ -42,12 +44,36 @@ async function readDirectorySkill(
   if (!existsSync(skillFilePath)) return;
 
   const skill = await readSkillFile(skillFilePath);
-  if (skill && skill.name !== path.basename(dirPath)) {
-    console.log(
-      `Skipping skill directory ${dirPath}: directory name does not match skill name '${skill.name}'`
-    );
+  if (isNil(skill)) return;
+
+  if (skill.name !== path.basename(dirPath)) {
+    emitMessage({
+      type: MessageType.GENERIC,
+      content: `Skipping skill directory ${dirPath}: directory name does not match skill name '${skill.name}'`,
+    });
     return;
   }
 
-  return skill;
+  return {
+    ...skill,
+    rootPath: dirPath,
+    bundledFiles: await listBundledFiles(dirPath, skillFilePath),
+  };
+}
+
+async function listBundledFiles(
+  dirPath: string,
+  skillFilePath: string
+): Promise<string[]> {
+  const entries = await readdir(dirPath, {
+    withFileTypes: true,
+    recursive: true,
+  });
+
+  const filePaths = entries
+    .filter(entry => entry.isFile())
+    .map(entry => path.join(entry.parentPath, entry.name))
+    .filter(filePath => filePath !== skillFilePath);
+
+  return filePaths.map(filePath => path.relative(dirPath, filePath)).sort();
 }

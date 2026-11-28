@@ -9,6 +9,7 @@
     "test": "vitest run -u",
     "check:types": "tsc --noEmit",
     "start": "vite-node src/main.tsx",
+    "check:circular": "madge --ts-config ./tsconfig.json --circular --extensions ts --exclude '(.\\.test\\.ts|.\\.gen\\.ts)' ./src/main.tsx",
     "sanity": "pnpm run lint && pnpm run check:types && pnpm run test",
     "build": "esbuild src/main.tsx --bundle --packages=external --minify --platform=node --format=esm --outfile=./dist/index.js"
   },
@@ -19,7 +20,7 @@
     "@types/lodash-es": "^4.17.12",
     "@types/marked-terminal": "^6.1.1",
     "@types/node": "^25.6.0",
-    "@types/react": "^19.2.14",
+    "@types/react": "^19.3.1",
     "eslint": "^10.4.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-import": "^2.32.0",
@@ -31,7 +32,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.47.0",
     "vite-node": "6.0.0",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "madge": "^8.0.0"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
@@ -57,7 +59,7 @@
     "mdast-util-frontmatter": "^2.0.1",
     "micromark-extension-frontmatter": "^2.0.0",
     "ora": "^10.0.0",
-    "react": "^19.2.7",
+    "react": "^19.3.1",
     "react-redux": "^9.3.1",
     "redux": "^5.0.1",
     "supports-hyperlinks": "^4.4.0",

@@ -56,6 +56,38 @@ describe('discoverSkillFiles', () => {
     expect(skills[0]?.content).toBe('Directory body.');
   });
 
+  it('exposes the root path and bundled files of directory-format skills', async () => {
+    const skillDir = path.join(skillsRoot, 'dir-skill');
+    await fs.mkdir(path.join(skillDir, 'scripts'), { recursive: true });
+    await fs.mkdir(path.join(skillDir, 'references'), { recursive: true });
+    await fs.writeFile(
+      path.join(skillDir, 'SKILL.md'),
+      `${frontmatterOf('dir-skill', 'A directory skill')}Directory body.`
+    );
+    await fs.writeFile(path.join(skillDir, 'scripts', 'run.sh'), 'run');
+    await fs.writeFile(path.join(skillDir, 'references', 'guide.md'), 'Guide.');
+
+    const [skill] = await discoverSkillFiles();
+
+    expect(skill?.rootPath).toBe(skillDir);
+    expect(skill?.bundledFiles).toEqual([
+      'references/guide.md',
+      'scripts/run.sh',
+    ]);
+  });
+
+  it('exposes no root path or bundled files for flat file-format skills', async () => {
+    await fs.writeFile(
+      path.join(skillsRoot, 'flat-skill.md'),
+      `${frontmatterOf('flat-skill', 'A flat skill')}Flat body.`
+    );
+
+    const [skill] = await discoverSkillFiles();
+
+    expect(skill?.rootPath).toBeUndefined();
+    expect(skill?.bundledFiles).toBeUndefined();
+  });
+
   it('discovers flat and directory-format skills side by side', async () => {
     await fs.writeFile(
       path.join(skillsRoot, 'flat-skill.md'),
