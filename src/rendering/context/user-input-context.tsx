@@ -25,19 +25,17 @@ import {
   type UserInputRequest,
   type UserInputRequestEvent,
 } from '../../lib/events/events';
-import {
-  getInputSuggestions,
-  type Suggestions,
-} from '../../lib/input-suggestions';
+import { getInputSuggestions } from '../../lib/input/suggestions/input-suggestions';
 import {
   type CursorPosition,
   getCursorPosition,
   moveCursorVertically,
 } from '../../lib/cursor-position';
+import { type Suggestions } from '../../lib/input/suggestions/types';
 import { type Optional, wrapOptional } from '../../lib/optional';
 import { useAppSelector } from '../../lib/state';
-import { formatReferencedFiles } from '../components/user-input/input-field';
-import { useAgent } from '../hooks/use-agent';
+import { formatReferencedFiles } from '../../lib/utils/message-utils';
+import { useAgent } from '../hooks';
 
 // Suggestion lookups hit the file system; debouncing collapses the burst of
 // requests a burst of keystrokes would otherwise trigger.

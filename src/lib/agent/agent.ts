@@ -13,8 +13,9 @@ import { emitPrimaryStepUsage, type StepUsage } from '../events/token-usage';
 import { pushEntry, setMessages, store } from '../state';
 import { Queue } from '../utils/queue';
 import { constructSystemPrompt } from './system-prompt';
-import { makeToolSet, toolRegistry } from './tools';
+import { makeToolSet } from './tools';
 import { AgentBase, AgentEvents, ConfigKey, StatusFlag } from './agent-base';
+import { toolRegistry } from './tools/registry';
 
 export class Agent extends AgentBase {
   // Per-turn abort signal: lets the UI interrupt the active request without

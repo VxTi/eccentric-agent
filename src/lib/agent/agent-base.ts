@@ -45,7 +45,6 @@ export const enum AgentEvents {
   MODEL_CHANGE = 'model-change',
   MESSAGE_QUEUE_SIZE_CHANGE = 'message-queue-change',
   MESSAGE_DELTA = 'message-delta',
-  REASONING_EFFORT_CHANGE = 'reasoning-effort-change',
   SKILL_LOADED = 'skill-loaded',
   SKILL_ACTIVATED = 'skill-activated',
   SKILL_DEACTIVATED = 'skill-deactivated',
@@ -55,7 +54,6 @@ export const enum AgentEvents {
 
 interface AgentEventMap {
   [AgentEvents.MESSAGE_DELTA]: [Message];
-  [AgentEvents.REASONING_EFFORT_CHANGE]: [ReasoningEffort];
   [AgentEvents.MODEL_CHANGE]: [ModelDefinition];
   [AgentEvents.CONFIG_CHANGE]: [ConfigKey, AgentConfigMap[ConfigKey]];
   [AgentEvents.SKILL_LOADED]: [AgentSkill];
@@ -186,14 +184,6 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
       ConfigKey.REASONING_EFFORT,
       ReasoningEffort.MEDIUM
     );
-  }
-
-  public set setReasoningEffort(effort: ReasoningEffort) {
-    if (this.reasoningEffort !== effort) {
-      this.emit(AgentEvents.REASONING_EFFORT_CHANGE, effort);
-    }
-
-    this.setConfigValue(ConfigKey.REASONING_EFFORT, effort);
   }
 
   public get autoApprove(): boolean {

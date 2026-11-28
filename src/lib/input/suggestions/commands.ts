@@ -1,18 +1,22 @@
+import type { Suggestion } from './types';
+import type { Agent } from '../../agent/agent';
 import { isNil } from '@vxti/typed';
-import { type Agent } from './agent/agent';
-import { ReasoningEffort, isActiveSkill } from './agent/agent-base';
-import { MODEL_CATALOG } from './agent/inference';
-import { SkillInclusion } from './agent/skills/model';
-import { emitMessage } from './events/messaging';
+import {
+  ReasoningEffort,
+  isActiveSkill,
+  ConfigKey,
+} from '../../agent/agent-base';
+import { MODEL_CATALOG } from '../../agent/inference';
+import { SkillInclusion } from '../../agent/skills/model';
+import { emitMessage } from '../../events/messaging';
 import {
   emitResponseTokensEvent,
   emitContextUsageEvent,
-} from './events/token-usage';
-import { requestUserInput } from './events/user-input';
-import type { Suggestion } from './input-suggestions';
-import { app, clearMessages, store } from './state';
-import { MessageType } from './types/messages';
-import { ellipsize, Position } from './utils/string-utils';
+} from '../../events/token-usage';
+import { requestUserInput } from '../../events/user-input';
+import { app, clearMessages, store } from '../../state';
+import { MessageType } from '../../types/messages';
+import { ellipsize, Position } from '../../utils/string-utils';
 
 const SUPPORTED_COMMANDS = [
   { value: 'clear', description: 'Clears the context window' },
@@ -64,8 +68,7 @@ export function processCommand(command: string, agent: Agent) {
         description:
           'Select the reasoning effort level to use for subsequent requests.',
         options: EFFORT_LEVELS.map(level => ({
-          label:
-            level === agent.setReasoningEffort ? `${level} (current)` : level,
+          label: level === agent.reasoningEffort ? `${level} (current)` : level,
           value: level,
         })),
         cancellable: true,
@@ -76,7 +79,7 @@ export function processCommand(command: string, agent: Agent) {
           return;
         }
 
-        agent.setReasoningEffort = result.value;
+        agent.setConfigValue(ConfigKey.REASONING_EFFORT, result.value);
         emitMessage({
           type: MessageType.GENERIC,
           content: `Reasoning effort set to \`${result.value}\``,

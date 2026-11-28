@@ -1,5 +1,4 @@
 import type { NonEmptyArray } from '@vxti/typed';
-import type { StatusFlag } from '../agent/agent-base';
 import { EventEmitter } from 'node:events';
 
 interface BitSetEventMap {
@@ -18,11 +17,11 @@ export class BitSet<
     this._noneFlag = noneFlag;
   }
 
-  public has(flag: StatusFlag): boolean {
+  public has(flag: T): boolean {
     return (this._flags & flag) !== 0;
   }
 
-  public clearAndSet(...flags: NonEmptyArray<StatusFlag>): void {
+  public clearAndSet(...flags: NonEmptyArray<T>): void {
     const result = flags.reduce<number>(
       (acc, flag) => acc | flag,
       this._noneFlag
@@ -30,7 +29,7 @@ export class BitSet<
     this.commit(result);
   }
 
-  public set(...flags: NonEmptyArray<StatusFlag>): void {
+  public set(...flags: NonEmptyArray<T>): void {
     const result = flags.reduce<number>((acc, flag) => acc | flag, this._flags);
     this.commit(result);
   }
@@ -39,7 +38,7 @@ export class BitSet<
     return this._flags;
   }
 
-  public clear(...flags: NonEmptyArray<StatusFlag>): void {
+  public clear(...flags: NonEmptyArray<T>): void {
     const mask = flags.reduce<number>((acc, flag) => acc | flag, 0);
     this.commit(this._flags & ~mask);
   }

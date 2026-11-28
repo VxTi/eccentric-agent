@@ -7,7 +7,6 @@ import { emitMessage } from '../../events/messaging';
 import { requestUserInput } from '../../events/user-input';
 import { Result } from '../../result';
 import { MessageType } from '../../types/messages';
-import type { Agent } from '../agent';
 import type { AgentBase } from '../agent-base';
 import {
   type SomeTool,
@@ -112,7 +111,7 @@ export function makeToolSet(
   tools: SomeTool[],
   notifier: Notifier,
   signal: AbortSignal,
-  agent: Agent
+  agent: AgentBase
 ): ToolSet {
   return Object.fromEntries(
     tools.map(tool => [
@@ -126,7 +125,7 @@ function makeTool(
   tool: SomeTool,
   notifier: Notifier,
   signal: AbortSignal,
-  agent: Agent
+  agent: AgentBase
 ): Tool {
   const { description, inputSchema, outputSchema, name } = tool;
   return createTool({

@@ -53,7 +53,7 @@ async function listAllTools(
   mcpServer: string,
   agent: AgentBase
 ): Promise<McpTool[]> {
-  const mcp = getMCPServer(mcpServer, agent);
+  const mcp = getMCPServer(mcpServer, agent.mcpServers);
   const all = new Map<string, McpTool>();
 
   let cursor: string | undefined;

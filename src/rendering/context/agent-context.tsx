@@ -73,22 +73,21 @@ export function AgentProvider({
       dispatch(setMessage(message));
     };
 
-    const onReasoningEffortChange = (effort: ReasoningEffort): void => {
-      setReasoningEffort(effort);
-    };
-
     const onQueueChange = (count: number): void => {
       setQueuedMessageCount(count);
     };
 
-    const offAutoApproveChange = agent.onConfigChange(
+    agent.on(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, onQueueChange);
+    agent.on(AgentEvents.MESSAGE_DELTA, onMessage);
+
+    const offAutoApprove = agent.onConfigChange(
       ConfigKey.AUTO_APPROVE,
       setAutoApprove
     );
-
-    agent.on(AgentEvents.REASONING_EFFORT_CHANGE, onReasoningEffortChange);
-    agent.on(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, onQueueChange);
-    agent.on(AgentEvents.MESSAGE_DELTA, onMessage);
+    const offReasoningEffort = agent.onConfigChange(
+      ConfigKey.REASONING_EFFORT,
+      setReasoningEffort
+    );
 
     const offAgentMessage = eventOn(EventName.AGENT_MESSAGE, ({ detail }) =>
       dispatch(setMessage(detail))
@@ -96,10 +95,10 @@ export function AgentProvider({
 
     return () => {
       agent.off(AgentEvents.MESSAGE_DELTA, onMessage);
-      agent.off(AgentEvents.REASONING_EFFORT_CHANGE, onReasoningEffortChange);
       agent.off(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, onQueueChange);
-      offAutoApproveChange();
       offAgentMessage();
+      offAutoApprove();
+      offReasoningEffort();
     };
   }, [agent, dispatch]);
 

@@ -1,9 +1,10 @@
-import type { Agent } from './agent/agent';
-import { ConfigKey } from './agent/agent-base';
-import type { MaybePromise } from './types/types';
+import type { Agent } from '../../agent/agent';
+import type { MaybePromise } from '../../types/types';
 import { isEmptyString, isNil, isNotNil, type Nullable } from '@vxti/typed';
-import fs from 'node:fs';
+import { ConfigKey } from '../../agent/agent-base';
 import { getCommandSuggestions } from './commands';
+import { type Suggestion, type Suggestions, SuggestionType } from './types';
+import fs from 'node:fs';
 
 // Match the '@<partial path>' token immediately before the cursor. The path
 // chars include '/' so typing into a nested path keeps the suggestions open,
@@ -24,25 +25,6 @@ interface FileListCache {
 }
 
 let fileListCache: Nullable<FileListCache>;
-
-export const enum SuggestionType {
-  FILE = 'file',
-  COMMAND = 'command',
-}
-
-export interface Suggestion {
-  value: string;
-  // Description shown after a suggestion, when highlighted
-  description?: string;
-
-  disabled?: boolean;
-  disabledReason?: string;
-}
-
-export interface Suggestions {
-  type: SuggestionType;
-  values: Suggestion[];
-}
 
 export function getInputSuggestions(
   input: string,

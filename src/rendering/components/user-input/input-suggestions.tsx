@@ -20,11 +20,11 @@ import {
   useBoxMetrics,
   useInput,
 } from 'ink';
-import { processCommand } from '../../../lib/commands';
 import {
+  processCommand,
   type Suggestion,
   SuggestionType,
-} from '../../../lib/input-suggestions';
+} from '../../../lib/input/suggestions';
 import { Position, ellipsize } from '../../../lib/utils/string-utils';
 import { useInputArea } from '../../context/user-input-context';
 import { useMouse, usePointerFocus, useScroll, useAgent } from '../../hooks';

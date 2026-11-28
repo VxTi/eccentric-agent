@@ -61,7 +61,7 @@ export const callMcpTool = createTool({
     agent,
     signal,
   }) => {
-    const mcp = getMCPServer(mcpServer, agent);
+    const mcp = getMCPServer(mcpServer, agent.mcpServers);
 
     const result = await mcp.withAuth(() =>
       mcp.params.client.callTool(
@@ -84,7 +84,7 @@ export const callMcpTool = createTool({
   },
 
   requiresApproval({ input: { mcpServer, toolName }, agent }) {
-    const mcp = getMCPServer(mcpServer, agent);
+    const mcp = getMCPServer(mcpServer, agent.mcpServers);
 
     // If trusted, no approval needed
     if (isTrusted({ mcpServer, toolName })) return false;

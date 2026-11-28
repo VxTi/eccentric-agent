@@ -121,14 +121,3 @@ function InputLine({
 function CursorPrefix() {
   return <Text>❯ </Text>;
 }
-
-export function formatReferencedFiles(input: string): string {
-  const re = /@(\S+)/g;
-  let match: RegExpExecArray | null;
-  let sanitized = input;
-  while ((match = re.exec(input)) !== null && isNotNil(match[1])) {
-    const path = match[1].replace(/[.,;:!?)\]]+$/, '');
-    sanitized = sanitized.replace(match[0], `\`${path}\``);
-  }
-  return sanitized;
-}

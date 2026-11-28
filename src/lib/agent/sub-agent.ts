@@ -10,12 +10,7 @@ import {
 import * as z from 'zod';
 import { sleepFor } from '../utils/async-util';
 import { getAppropriateModel, TaskComplexity } from './inference';
-import {
-  approveToolUse,
-  subAgentTools,
-  type ToolChannelParams,
-  type SomeTool,
-} from './tools';
+import { approveToolUse, type ToolChannelParams, type SomeTool } from './tools';
 import { type NotifierChannel } from '../events/notifier';
 import { Result } from '../result';
 import {
@@ -24,6 +19,7 @@ import {
   ReasoningEffort,
   throwIfAborted,
 } from './agent-base';
+import { subAgentTools } from './tools/registry';
 
 const AGENT_MAX_LOOP_ITERATIONS = 200;
 
