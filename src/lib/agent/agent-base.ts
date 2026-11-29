@@ -140,7 +140,6 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     this._memory = new AgentMemory(cwd);
     this._systemPrompt = systemPrompt;
     this._taskList = new TaskList();
-    this._fileCache = new FileCache();
     this._context = new ContextStore(cwd);
     this._notifier = new Notifier();
     this._toolset = toolset;
@@ -403,6 +402,4 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
 
 export function throwIfAborted(signal: AbortSignal, message: string): void {
   if (signal.aborted) throw new Error(message);
-}
-ed) throw new Error(message);
 }
