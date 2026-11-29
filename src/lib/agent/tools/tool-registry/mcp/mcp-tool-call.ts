@@ -3,6 +3,7 @@ import { Result } from '../../../../result';
 import { getMCPServer } from '../../../mcp/mcp';
 import * as z from 'zod';
 import { createTool, ToolSelectionOption } from '../../tool-definition';
+import { ConfigKey } from '../../../agent-base';
 
 const inputSchema = z.object({
   mcpServer: z
@@ -84,10 +85,12 @@ export const callMcpTool = createTool({
   },
 
   requiresApproval({ input: { mcpServer, toolName }, agent }) {
-    const mcp = getMCPServer(mcpServer, agent.mcpServers);
-
     // If trusted, no approval needed
     if (isTrusted({ mcpServer, toolName })) return false;
+
+    if (agent.getConfigValue(ConfigKey.AUTO_APPROVE, false)) return false;
+
+    const mcp = getMCPServer(mcpServer, agent.mcpServers);
 
     // If no auto-approve options are present, we require approval (always)
     if (!isNonEmptyArray(mcp.params.config.autoApprove)) return true;

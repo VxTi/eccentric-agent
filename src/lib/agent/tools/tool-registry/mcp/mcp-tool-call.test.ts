@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentBase } from '../../../agent-base';
+import { ConfigKey } from '../../../agent-base';
 import type { MCP } from '../../../mcp/mcp';
 import { ToolSelectionOption } from '../../tool-definition';
 import { callMcpTool } from './mcp-tool-call';
 
-function agentWithConfig(config: Record<string, unknown>): AgentBase {
+function agentWithConfig(
+  config: Record<string, unknown>,
+  { autoApprove = false }: { autoApprove?: boolean } = {}
+): AgentBase {
   const fakeMcp = {
     params: { name: 'github', config },
   } as unknown as MCP;
-  return { mcpServers: [fakeMcp] } as unknown as AgentBase;
+  return {
+    mcpServers: [fakeMcp],
+    getConfigValue: (key: ConfigKey, fallback: unknown) =>
+      key === ConfigKey.AUTO_APPROVE ? autoApprove : fallback,
+  } as unknown as AgentBase;
 }
 
 function approvalProps(toolName: string, agent: AgentBase) {
@@ -47,6 +55,14 @@ describe('callMcpTool.requiresApproval', () => {
     expect(
       callMcpTool.requiresApproval(approvalProps('list_issues', agent))
     ).toBe(true);
+  });
+
+  it('skips approval when the agent has auto-approve enabled', () => {
+    const agent = agentWithConfig({ url: 'https://x' }, { autoApprove: true });
+
+    expect(
+      callMcpTool.requiresApproval(approvalProps('list_issues', agent))
+    ).toBe(false);
   });
 
   it('skips approval for tools trusted via always-allow', () => {
