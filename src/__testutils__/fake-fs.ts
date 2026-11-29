@@ -40,10 +40,10 @@ export const fakeFs = {
     (filePath: string) => files.has(filePath) || directories.has(filePath)
   ),
   glob: vi.fn<() => Iterable<string>>().mockReturnValue([]),
-  readFileSync: vi.fn((): string => {
-    throw new Error(
-      'Unexpected fs.readFileSync call; seed fakeFs.files instead'
-    );
+  readFileSync: vi.fn((filePath: string): string => {
+    const content = files.get(filePath);
+    if (content === undefined) throw enoent(filePath);
+    return content;
   }),
   access: vi.fn((filePath: string) =>
     files.has(filePath) || directories.has(filePath)
@@ -89,6 +89,7 @@ export const fakeFs = {
       return withFileTypes ? entries : entries.map(entry => entry.name);
     }
   ),
+  readdirSync: vi.fn((dirPath: string) => fakeFs.readdir(dirPath)),
   mkdir: vi.fn((dirPath: string) => {
     directories.add(dirPath);
     return Promise.resolve();
@@ -115,11 +116,14 @@ export function fakeNodeFsModule(actual: typeof NodeFs): unknown {
   return {
     ...actual,
     existsSync: fakeFs.existsSync,
+    readFileSync: fakeFs.readFileSync,
+    readdirSync: fakeFs.readdirSync,
     default: {
       ...actual,
       existsSync: fakeFs.existsSync,
-      promises: { ...actual.promises, glob: fakeFs.glob },
       readFileSync: fakeFs.readFileSync,
+      readdirSync: fakeFs.readdirSync,
+      promises: { ...actual.promises, glob: fakeFs.glob },
     },
   };
 }

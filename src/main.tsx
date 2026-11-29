@@ -13,7 +13,10 @@ import { createInkStdin } from './lib/mouse-input';
 import { loadEnv } from './lib/env';
 import chalk from 'chalk';
 
-loadEnv();
+const workingDirectory =
+  process.env.ECA_CWD ?? process.env.CWD ?? process.cwd();
+
+loadEnv(workingDirectory);
 
 // Ink never asks the terminal to report mouse events, so we opt in ourselves:
 // decset 1003 selects any-event tracking (motion, press and release), decset
@@ -23,12 +26,7 @@ loadEnv();
 const ENABLE_MOUSE_REPORTING = '\u001b[?1003h\u001b[?1006h';
 const DISABLE_MOUSE_REPORTING = '\u001b[?1006l\u001b[?1003l\u001b[?1000l';
 
-const workingDirectory =
-  process.env.ECA_CWD ?? process.env.CWD ?? process.cwd();
-
-marked.setOptions({
-  renderer: terminalRenderer,
-});
+marked.setOptions({ renderer: terminalRenderer });
 
 async function main(): Promise<void> {
   if (!stdin.isTTY) {
