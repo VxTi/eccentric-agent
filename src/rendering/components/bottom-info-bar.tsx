@@ -72,7 +72,7 @@ function AgentStreamingCancellationNotice() {
       <Button onMousePress={() => agent.cancelStreaming()}>
         <InputHint
           actionText="interrupt"
-          shortcut="esc"
+          shortcut="ctrl+c"
           onClick={() => agent.cancelStreaming()}
         />
       </Button>
