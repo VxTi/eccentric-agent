@@ -1,5 +1,6 @@
+import { withoutFormatting } from '@__testutils__/rendering-fixtures';
 import { type DiffMessagePart, MessagePartType } from '../lib/types/messages';
-import { DiffRenderer } from './diff-renderer';
+import { DIFF_SEPARATOR, DiffRenderer } from './diff-renderer';
 import { buildGithubDarkTheme } from './terminal-markdown-renderer/code-highlight-theme';
 import {
   generateSideBySideDiff,
@@ -36,96 +37,108 @@ describe('DiffRenderer', () => {
 
   describe('renderDiff', () => {
     it('should render a side-by-side diff correctly', () => {
-      const rendered = renderer.renderDiff(
-        part('line 1\nline 2\nline 3', 'line 1\nline A\nline 3\nline 4'),
-        WIDTH
-      );
-      expect(rendered).toMatchInlineSnapshot(`
-        "1   line 1                             | 1   line 1                            
-        2 - line 2                             | 2 + line A                            
-        3   line 3                             | 3   line 3                            
-                                               | 4 + line 4                            "
-      `);
+      withoutFormatting(() => {
+        const rendered = renderer.renderDiff(
+          part('line 1\nline 2\nline 3', 'line 1\nline A\nline 3\nline 4'),
+          WIDTH
+        );
+        expect(rendered).toMatchSnapshot();
+      });
     });
 
     it('renders an additions-only diff as a two-column grid with additions on the right', () => {
-      const rendered = renderer.renderDiff(
-        part('line 1\nline 2', 'line 1\nline 2\nline 3\nline 4'),
-        WIDTH
-      );
+      withoutFormatting(() => {
+        const rendered = renderer.renderDiff(
+          part('line 1\nline 2', 'line 1\nline 2\nline 3\nline 4'),
+          WIDTH
+        );
 
-      for (const row of rowsOf(rendered)) {
-        expect(row).toContain(' | ');
-      }
+        for (const row of rowsOf(rendered)) {
+          expect(row).toContain(DIFF_SEPARATOR);
+        }
 
-      const addedRow = rowsOf(rendered).find(row => row.includes('+ line 3'));
-      expect(addedRow).toBeDefined();
-      const [oldHalf, newHalf] = addedRow!.split(' | ');
-      expect(newHalf).toContain('+ line 3');
-      expect(oldHalf!.trim()).toBe('');
+        const addedRow = rowsOf(rendered).find(row => row.includes('+ line 3'));
+        expect(addedRow).toBeDefined();
+        const [oldHalf, newHalf] = addedRow!.split(DIFF_SEPARATOR);
+        expect(newHalf).toContain('+ line 3');
+        expect(oldHalf!.trim()).toBe('');
+      });
     });
 
     it('renders a removals-only diff as a two-column grid with removals on the left', () => {
-      const rendered = renderer.renderDiff(
-        part('line 1\nline 2\nline 3\nline 4', 'line 1\nline 2'),
-        WIDTH
-      );
+      withoutFormatting(() => {
+        const rendered = renderer.renderDiff(
+          part('line 1\nline 2\nline 3\nline 4', 'line 1\nline 2'),
+          WIDTH
+        );
 
-      for (const row of rowsOf(rendered)) {
-        expect(row).toContain(' | ');
-      }
+        for (const row of rowsOf(rendered)) {
+          expect(row).toContain(DIFF_SEPARATOR);
+        }
 
-      const removedRow = rowsOf(rendered).find(row => row.includes('- line 3'));
-      expect(removedRow).toBeDefined();
-      const [oldHalf, newHalf] = removedRow!.split(' | ');
-      expect(oldHalf).toContain('- line 3');
-      expect(newHalf!.trim()).toBe('');
+        const removedRow = rowsOf(rendered).find(row =>
+          row.includes('- line 3')
+        );
+        expect(removedRow).toBeDefined();
+        const [oldHalf, newHalf] = removedRow!.split(DIFF_SEPARATOR);
+        expect(oldHalf).toContain('- line 3');
+        expect(newHalf!.trim()).toBe('');
+      });
     });
 
     it('collapses the unchanged majority of a long file', () => {
-      const previous = Array.from({ length: 200 }, (_, i) => `line ${i + 1}`);
-      const oldContent = `${previous.join('\n')}\n`;
-      const currentContent = oldContent.replace('line 100', 'line ONE HUNDRED');
+      withoutFormatting(() => {
+        const previous = Array.from({ length: 200 }, (_, i) => `line ${i + 1}`);
+        const oldContent = `${previous.join('\n')}\n`;
+        const currentContent = oldContent.replace(
+          'line 100',
+          'line ONE HUNDRED'
+        );
 
-      const rows = rowsOf(
-        renderer.renderDiff(part(oldContent, currentContent), WIDTH)
-      );
+        const rows = rowsOf(
+          renderer.renderDiff(part(oldContent, currentContent), WIDTH)
+        );
 
-      expect(rows).toHaveLength(7);
-      expect(rows.join('\n')).toContain('line ONE HUNDRED');
-      expect(rows.join('\n')).not.toContain('line 50');
-      expect(rows.join('\n')).not.toContain('line 200');
+        expect(rows).toHaveLength(7);
+        expect(rows.join('\n')).toContain('line ONE HUNDRED');
+        expect(rows.join('\n')).not.toContain('line 50');
+        expect(rows.join('\n')).not.toContain('line 200');
+      });
     });
 
     it('uses the pre-computed rows instead of re-deriving them', () => {
-      const collapsedRows: SideBySideDiff[] = [
-        [
-          { value: '', collapsed: true },
-          { value: '', collapsed: true },
-        ],
-      ];
+      withoutFormatting(() => {
+        const collapsedRows: SideBySideDiff[] = [
+          [
+            { value: '', collapsed: true },
+            { value: '', collapsed: true },
+          ],
+        ];
 
-      const rows = rowsOf(
-        renderer.renderDiff(part('old\n', 'new\n', collapsedRows), WIDTH)
-      );
+        const rows = rowsOf(
+          renderer.renderDiff(part('old\n', 'new\n', collapsedRows), WIDTH)
+        );
 
-      expect(rows).toHaveLength(1);
-      expect(rows[0]).toContain('—');
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toContain('—');
+      });
     });
 
     it('renders CRLF content without carrying carriage returns into the grid', () => {
-      // The emitting tool normalizes CRLF before the diff ever reaches the
-      // renderer, so the renderer only ever sees Unix line endings here.
-      const rendered = renderer.renderDiff(
-        part(
-          toUnixLineEndings('one\r\ntwo\r\nthree\r\n'),
-          toUnixLineEndings('one\r\nTWO!\r\nthree\r\n')
-        ),
-        WIDTH
-      );
+      withoutFormatting(() => {
+        // The emitting tool normalizes CRLF before the diff ever reaches the
+        // renderer, so the renderer only ever sees Unix line endings here.
+        const rendered = renderer.renderDiff(
+          part(
+            toUnixLineEndings('one\r\ntwo\r\nthree\r\n'),
+            toUnixLineEndings('one\r\nTWO!\r\nthree\r\n')
+          ),
+          WIDTH
+        );
 
-      expect(rendered).not.toContain('\r');
-      expect(rendered).toContain('TWO!');
+        expect(rendered).not.toContain('\r');
+        expect(rendered).toContain('TWO!');
+      });
     });
   });
 

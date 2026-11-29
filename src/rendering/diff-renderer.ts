@@ -46,7 +46,8 @@ const DIFF_ADDED_MARKER = '+ ';
 const DIFF_NEUTRAL_MARKER = '  ';
 
 const DIFF_TRUNCATION_MARK = '...';
-const DIFF_ELLISION = '—';
+export const DIFF_ELLISION = '—';
+export const DIFF_SEPARATOR = '│';
 
 /** One changed diff row's colour pair: its background and its plain text. */
 interface DiffTint {
@@ -243,8 +244,14 @@ export class DiffRenderer {
 
   private collapsedRow(layout: DiffRowLayout): string {
     const blank = ' '.repeat(layout.numberWidth);
-    const rule = chalk.dim(DIFF_ELLISION.repeat(layout.colWidth));
-    return `${blank} ${rule} | ${blank} ${rule}`;
+    const rule = chalk.gray.dim.strikethrough(
+      DIFF_ELLISION.repeat(layout.colWidth)
+    );
+    return `${blank} ${rule} ${this.verticalSeparator()} ${blank} ${rule}`;
+  }
+
+  private verticalSeparator(): string {
+    return chalk.gray.dim(DIFF_SEPARATOR);
   }
 
   private sideBySideDiffRow(
@@ -261,7 +268,7 @@ export class DiffRenderer {
       this.diffNumber(right.lineNumberModified, layout.numberWidth),
       this.diffCell(newText, right, layout.colWidth, Position.START),
     ].join(' ');
-    return `${oldHalf} | ${newHalf}`;
+    return `${oldHalf} ${this.verticalSeparator()} ${newHalf}`;
   }
 
   private finishDiffRow(row: string): string {

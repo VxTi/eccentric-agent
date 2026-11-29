@@ -229,7 +229,7 @@ export class TerminalRenderer extends Renderer {
   }
 
   public override hr(): string {
-    const dashes = '－'.repeat(this.width);
+    const dashes = chalk.gray.dim.strikethrough('—'.repeat(this.width));
 
     return this.config.hr?.(dashes) ?? dashes;
   }

@@ -136,7 +136,7 @@ describe('renderMessageLines', () => {
     const removedRow = diffRows.find(line => line.includes('- line 6'));
     expect(removedRow).toMatch(/^ 6 - line 6/);
     const changedRow = diffRows.find(line => line.includes('+ changed'));
-    expect(changedRow).toContain(' |  6 + changed');
+    expect(changedRow).toContain('│  6 + changed');
   });
 });
 
@@ -353,7 +353,7 @@ describe('resize', () => {
 
   /** The length of the hr rule line among a parse's output lines. */
   const ruleLength = (output: string): number => {
-    const rule = output.split('\n').find(line => /^-+$/.test(stripAnsi(line)));
+    const rule = output.split('\n').find(line => /^—+$/.test(stripAnsi(line)));
     if (rule === undefined) throw new Error('no hr rule line in output');
     return stripAnsi(rule).length;
   };

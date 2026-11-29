@@ -15,6 +15,17 @@ export function withFormatting(run: () => void): void {
   }
 }
 
+/** Pins `chalk.level` to 0 so styled output renders as plain text. */
+export function withoutFormatting(run: () => void): void {
+  const originalLevel = chalk.level;
+  chalk.level = 0;
+  try {
+    run();
+  } finally {
+    chalk.level = originalLevel;
+  }
+}
+
 /** Unwraps a rendered lines block, asserting its kind. */
 export function linesOf(block: RenderableMessageBlock | undefined): string[] {
   if (block?.kind !== 'lines') throw new Error('expected a lines block');
