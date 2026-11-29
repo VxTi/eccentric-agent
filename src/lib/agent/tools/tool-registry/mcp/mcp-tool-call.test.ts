@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentBase } from '../../../agent-base';
-import { ConfigKey } from '../../../agent-base';
 import type { MCP } from '../../../mcp/mcp';
+import { type AgentBase, ConfigKey } from '../../../agent-base';
 import { ToolSelectionOption } from '../../tool-definition';
 import { callMcpTool } from './mcp-tool-call';
 

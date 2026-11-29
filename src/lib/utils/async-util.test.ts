@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sleepFor } from './async-util';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('sleepFor', () => {
   it('resolves after the requested delay', async () => {

@@ -12,7 +12,8 @@ export default defineConfig({
   test: {
     pool: 'forks',
     environment: 'node',
-    isolate: false,
+    isolate: true,
+    maxWorkers: 8,
     setupFiles: './vitest.setup.ts',
   },
 });
