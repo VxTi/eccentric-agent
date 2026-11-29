@@ -145,7 +145,7 @@ export const shell = createTool({
 
   approvalOptions({ input: { command } }) {
     return {
-      title: chalk.yellow('⚠') + chalk.whiteBright(' Permission required'),
+      title: chalk.yellow('△') + chalk.whiteBright(' Permission required'),
       options: [
         { option: ToolSelectionOption.ALLOW, text: 'Allow' },
         { option: ToolSelectionOption.DENY, text: 'Deny' },
