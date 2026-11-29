@@ -44,7 +44,7 @@ export function getCommandSuggestions(agent: Agent): Suggestion[] {
   ];
 }
 
-export function processCommand(command: string, agent: Agent) {
+export async function processCommand(command: string, agent: Agent) {
   const commands = getCommandSuggestions(agent);
   if (!commands.some(c => c.value === command)) {
     return;
@@ -126,7 +126,7 @@ export function processCommand(command: string, agent: Agent) {
     case 'system-prompt':
       emitMessage({
         type: MessageType.GENERIC,
-        content: `Here is the system prompt:\n\n${agent.systemPrompt}`,
+        content: `Here is the system prompt:\n\n${await agent.getSystemPrompt()}`,
       });
       break;
     default: {

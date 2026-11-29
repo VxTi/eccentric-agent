@@ -1,6 +1,8 @@
 import type { NonEmptyArray } from '@vxti/typed';
 import type { Message } from '../types/messages';
 
+export type EventCleanupFn = () => void;
+
 export const eventTarget = new EventTarget();
 
 export const enum EventName {

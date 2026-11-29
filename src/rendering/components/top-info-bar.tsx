@@ -42,13 +42,10 @@ function StatusFlags() {
   );
 }
 
-function useAgentStatusFlags(): number {
+function useAgentStatusFlags(): StatusFlag {
   const { agent } = useAgent();
   const subscribe = useCallback(
-    (onChange: () => void) => {
-      agent.status.on('flag-change', onChange);
-      return () => agent.status.off('flag-change', onChange);
-    },
+    (onChange: () => void) => agent.status.onFlagChange(onChange),
     [agent]
   );
 

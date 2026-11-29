@@ -18,11 +18,12 @@ import {
   TaskComplexity,
 } from './inference';
 import { approveToolUse } from './tools/core';
-import { compactionNotice } from './context-compaction';
+import { contextCompactionNotice } from './context-compaction';
 import { Result } from '../result';
 import {
   AgentBase,
   ConfigKey,
+  HookType,
   ReasoningEffort,
   throwIfAborted,
 } from './agent-base';
@@ -105,6 +106,9 @@ export class SubAgent extends AgentBase {
     this.complexity = complexity;
     this.tools = tools;
     this.primaryAgent = primaryAgent;
+    this.registerHook(HookType.SYSTEM_PROMPT_INITIALIZATION, () =>
+      this.constructSystemPrompt()
+    );
   }
 
   /**
@@ -122,7 +126,6 @@ export class SubAgent extends AgentBase {
 
     this.mirrorPrimaryApprovalConfig();
     this._toolset = this.constructToolset(this.tools);
-    this._systemPrompt = this.constructSystemPrompt();
     this._context.appendUserMessage(this.goal);
 
     this.attachSummaryInterceptor();
@@ -179,12 +182,13 @@ export class SubAgent extends AgentBase {
   }
 
   private async runModelStep(): Promise<void> {
+    const systemPrompt = await this.getSystemPrompt();
     const result = streamText({
       tools: this._toolset,
       allowSystemInMessages: true,
       model: this.modelDefinition.id,
       messages: [
-        { content: this._systemPrompt ?? '', role: 'system' },
+        { content: systemPrompt, role: 'system' },
         ...this._context.messages,
       ],
       prepareStep: ({ messages }) => ({
@@ -262,7 +266,7 @@ export class SubAgent extends AgentBase {
         this.signal
       );
       this._context.clear();
-      this._context.appendUserMessage(compactionNotice(summary));
+      this._context.appendUserMessage(contextCompactionNotice(summary));
       // The snapshot predates compaction; keep it from re-triggering on the
       // shrunken history until a fresh step reports occupancy again.
       this.lastStepUsage = undefined;

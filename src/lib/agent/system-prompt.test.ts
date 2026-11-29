@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { makeSkill, makeSkillMap } from '@__testutils__/agent-fixtures';
+import { makeSkill } from '@__testutils__/agent-fixtures';
 import { SkillInclusion } from './skills/model';
 import {
   constructSkillStateReminder,
@@ -23,10 +23,10 @@ describe('constructSystemPrompt', () => {
     const cwd = await mkdtemp(join(tmpdir(), 'eccentric-prompt-'));
 
     const prompt = await constructSystemPrompt({
-      mcpServers: new Set(),
+      mcpServers: [],
       cwd,
       gitIgnore: new Set(),
-      skills: makeSkillMap(alwaysSkill, autoSkill),
+      skills: [alwaysSkill, autoSkill],
     });
 
     expect(prompt).toContain('Content of always-skill');
@@ -36,10 +36,10 @@ describe('constructSystemPrompt', () => {
     const cwd = await mkdtemp(join(tmpdir(), 'eccentric-prompt-'));
 
     const prompt = await constructSystemPrompt({
-      mcpServers: new Set(),
+      mcpServers: [],
       cwd,
       gitIgnore: new Set(),
-      skills: makeSkillMap(alwaysSkill, autoSkill),
+      skills: [alwaysSkill, autoSkill],
     });
 
     expect(prompt).toContain('auto-skill');

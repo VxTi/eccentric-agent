@@ -1,4 +1,8 @@
-import { type Message, MessageType } from '../types/messages';
+import {
+  type EmittableMessage,
+  type Message,
+  MessageType,
+} from '../types/messages';
 import { isNonEmptyString, isNotNil } from '@vxti/typed';
 import {
   type AsyncIterableStream,
@@ -14,8 +18,14 @@ import { pushEntry, setMessages, store } from '../state';
 import { Queue } from '../utils/queue';
 import { constructSystemPrompt } from './system-prompt';
 import { makeToolSet } from './tools/core';
-import { AgentBase, AgentEvents, ConfigKey, StatusFlag } from './agent-base';
-import { compactionNotice } from './context-compaction';
+import {
+  AgentBase,
+  AgentEvents,
+  ConfigKey,
+  HookType,
+  StatusFlag,
+} from './agent-base';
+import { contextCompactionNotice } from './context-compaction';
 import { toolRegistry } from './tools/registry';
 
 export class Agent extends AgentBase {
@@ -37,12 +47,18 @@ export class Agent extends AgentBase {
       this
     );
     this.setConfigValue(ConfigKey.IGNORED_FILES, gitIgnore);
+    this.registerHook(HookType.SYSTEM_PROMPT_INITIALIZATION, () =>
+      constructSystemPrompt({
+        mcpServers: this.mcpServers,
+        cwd: this.cwd,
+        gitIgnore: this.getConfigValue(ConfigKey.IGNORED_FILES, new Set()),
+        skills: this.skills,
+      })
+    );
     appSignal.addEventListener(
       'abort',
       () => this._requestController?.abort(),
-      {
-        once: true,
-      }
+      { once: true }
     );
   }
 
@@ -83,12 +99,11 @@ export class Agent extends AgentBase {
       return;
     }
 
-    this.emit(AgentEvents.MESSAGE_DELTA, {
-      id: uuid(),
+    this.emitMessageEvent({
       type: MessageType.USER,
       content: message,
     });
-    this.recordSkillStateChanges();
+    this.updateSkillsInContext();
     this._context.appendUserMessage(message);
     store.dispatch(pushEntry(message));
     await this.processRequest();
@@ -109,20 +124,13 @@ export class Agent extends AgentBase {
       clear: [StatusFlag.ERROR_STREAMING],
     });
 
-    this._systemPrompt ??= await constructSystemPrompt({
-      mcpServers: this._mcpServers,
-      cwd: this.cwd,
-      gitIgnore: this.getConfigValue(ConfigKey.IGNORED_FILES, new Set()),
-      skills: this._skills,
-    });
-
     try {
       const result = streamText({
         allowSystemInMessages: true,
         abortSignal: controller.signal,
         model: this.model.id,
         messages: [
-          { content: this._systemPrompt, role: 'system' },
+          { content: await this.getSystemPrompt(), role: 'system' },
           ...this._context.messages,
         ],
         prepareStep: ({ messages }) => ({
@@ -136,8 +144,7 @@ export class Agent extends AgentBase {
         onError: ({ error }) => {
           if (controller.signal.aborted) return;
 
-          this.emit(AgentEvents.MESSAGE_DELTA, {
-            id: uuid(),
+          this.emitMessageEvent({
             type: MessageType.ASSISTANT,
             content: String(error),
           });
@@ -172,9 +179,8 @@ export class Agent extends AgentBase {
         return;
       }
 
-      this.emit(AgentEvents.MESSAGE_DELTA, {
+      this.emitMessageEvent({
         type: MessageType.GENERIC,
-        id: uuid(),
         failure: true,
         content: `Something went wrong whilst responding: ${String(err)}`,
       });
@@ -194,9 +200,8 @@ export class Agent extends AgentBase {
   }
 
   private finishInterruptedTurn(): void {
-    this.emit(AgentEvents.MESSAGE_DELTA, {
+    this.emitMessageEvent({
       type: MessageType.GENERIC,
-      id: uuid(),
       content: chalk.dim('Interrupted'),
     });
 
@@ -236,10 +241,9 @@ export class Agent extends AgentBase {
         signal
       );
       this.clearContext();
-      this._context.appendUserMessage(compactionNotice(summary));
-      this.emit(AgentEvents.MESSAGE_DELTA, {
+      this._context.appendUserMessage(contextCompactionNotice(summary));
+      this.emitMessageEvent({
         type: MessageType.GENERIC,
-        id: uuid(),
         content: chalk.dim(successMessage),
       });
     } catch (error: unknown) {
@@ -250,9 +254,8 @@ export class Agent extends AgentBase {
         set: [StatusFlag.COMPACTING_CONTEXT_FAILED],
       });
 
-      this.emit(AgentEvents.MESSAGE_DELTA, {
+      this.emitMessageEvent({
         type: MessageType.GENERIC,
-        id: uuid(),
         failure: true,
         content: `Context compaction failed: ${String(error)}`,
       });
@@ -264,9 +267,7 @@ export class Agent extends AgentBase {
   private async handleResponseStream(
     stream: AsyncIterableStream<TextStreamPart<ToolSet>>
   ): Promise<void> {
-    type PartId = string;
-
-    const messages = new Map<PartId, { content: string; messageId: string }>();
+    const messages = new Map<string, { content: string; messageId: string }>();
 
     let reasoning: { id: string; startedAt: number } | undefined;
 
@@ -278,7 +279,7 @@ export class Agent extends AgentBase {
         1,
         Math.round((Date.now() - reasoning.startedAt) / 1000)
       );
-      this.emit(AgentEvents.MESSAGE_DELTA, {
+      this.emitMessageEvent({
         type: MessageType.REASONING,
         id: reasoning.id,
         loading: false,
@@ -300,7 +301,7 @@ export class Agent extends AgentBase {
             messages.set(part.id, { content: updated, messageId });
 
             if (isNonEmptyString(updated)) {
-              this.emit(AgentEvents.MESSAGE_DELTA, {
+              this.emitMessageEvent({
                 type: MessageType.ASSISTANT,
                 id: messageId,
                 content: updated,
@@ -315,7 +316,7 @@ export class Agent extends AgentBase {
           case 'reasoning-start': {
             const id = uuid();
             reasoning = { id, startedAt: Date.now() };
-            this.emit(AgentEvents.MESSAGE_DELTA, {
+            this.emitMessageEvent({
               type: MessageType.REASONING,
               id,
               loading: true,
@@ -341,9 +342,8 @@ export class Agent extends AgentBase {
       finishReasoning();
       // An interrupted turn is not an error; `processRequest` reports it.
       if (this._requestController?.signal.aborted) return;
-      this.emit(AgentEvents.MESSAGE_DELTA, {
+      this.emitMessageEvent({
         type: MessageType.GENERIC,
-        id: uuid(),
         failure: true,
         content: `Something went wrong whilst responding: ${String(err)}`,
       });
@@ -387,5 +387,12 @@ export class Agent extends AgentBase {
   public setGitIgnored(ignored: Set<string>): void {
     this.setConfigValue(ConfigKey.IGNORED_FILES, ignored);
     this.invalidateSystemPrompt();
+  }
+
+  private emitMessageEvent(message: EmittableMessage): void {
+    this.emit(AgentEvents.MESSAGE_DELTA, {
+      ...message,
+      id: message.id ?? uuid(),
+    });
   }
 }

@@ -1,10 +1,12 @@
 import { type ModelMessage, type ToolSet } from 'ai';
+import { type EventCleanupFn } from '../events/events';
 import type { Message } from '../types/messages';
 import { Notifier as NotifierImpl, type Notifier } from '../events/notifier';
 import { FileCache as FileCacheImpl, type FileCache } from '../file-cache';
 import { TaskList as TaskListImpl, type TaskList } from '../tasks';
 import { EventEmitter } from 'node:events';
 import { isNil, isNotNil, type Nullable } from '@vxti/typed';
+import { type MaybePromise } from '../types/types';
 import { BitSet } from '../utils/bitset';
 import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
@@ -56,7 +58,17 @@ export const enum AgentEvents {
   CONFIG_CHANGE = 'config-change',
 }
 
-interface AgentEventMap {
+export type AgentHookFn<TOut, TIn extends any[] = []> = (...input: TIn) => TOut;
+
+export const enum HookType {
+  SYSTEM_PROMPT_INITIALIZATION = 'system-prompt-init',
+}
+
+interface HookMap {
+  [HookType.SYSTEM_PROMPT_INITIALIZATION]: AgentHookFn<MaybePromise<string>>;
+}
+
+interface EventMap {
   [AgentEvents.MESSAGE_DELTA]: [Message];
   [AgentEvents.MODEL_CHANGE]: [ModelDefinition];
   [AgentEvents.CONFIG_CHANGE]: [ConfigKey, AgentConfigMap[ConfigKey]];
@@ -64,13 +76,6 @@ interface AgentEventMap {
   [AgentEvents.SKILL_ACTIVATED]: [AgentSkill];
   [AgentEvents.SKILL_DEACTIVATED]: [AgentSkill];
   [AgentEvents.MCPS_LOADED]: [];
-}
-
-export interface AgentBaseProps {
-  signal: AbortSignal;
-  cwd: string;
-  systemPrompt?: string;
-  toolset?: ToolSet;
 }
 
 export enum ConfigKey {
@@ -88,43 +93,44 @@ export interface AgentConfigMap {
 }
 
 type AgentConfig = Partial<AgentConfigMap>;
+type AgentHooks = Partial<HookMap>;
 
-export abstract class AgentBase extends EventEmitter<AgentEventMap> {
-  protected readonly _taskList: TaskList;
-  protected readonly _fileCache: FileCache;
+export interface AgentBaseProps {
+  signal: AbortSignal;
+  cwd: string;
+  systemPrompt?: string;
+  toolset?: ToolSet;
+  hooks?: AgentHooks;
+}
+
+export abstract class AgentBase extends EventEmitter<EventMap> {
+  private _systemPrompt?: string;
+  private readonly _taskList: TaskList;
+  private readonly _fileCache: FileCache;
+  private readonly _mcpServers = new Set<MCP>();
+  private readonly _skills: StatefulSkillMap = new Map();
+  private readonly _skillsInContext = new Set<SkillName>(); // On-demand skills whose body is present in the conversation history.
+  private readonly _config: AgentConfig;
+  private readonly _hooks: AgentHooks;
+
   protected readonly _context: ContextStore;
   protected readonly _contextCompactor = new ContextCompactor();
-  protected readonly _mcpServers = new Set<MCP>();
   protected readonly _notifier: Notifier;
-  protected readonly _skills: StatefulSkillMap = new Map();
   protected readonly _signal: AbortSignal;
 
-  protected _config: AgentConfig = {
-    reasoningEffort: ReasoningEffort.MEDIUM,
-    model: DEFAULT_MODEL,
-  };
-
   protected _toolset?: ToolSet;
-  protected _systemPrompt?: string;
-
-  /** On-demand skills whose body is present in the conversation history. */
-  private readonly _skillsInContext = new Set<SkillName>();
-
-  public readonly cwd: string;
-
-  protected invalidateSystemPrompt(): void {
-    this._systemPrompt = undefined;
-  }
-
   protected _status: BitSet<StatusFlag> = new BitSet<StatusFlag>(
     StatusFlag.NONE
   );
+
+  public readonly cwd: string;
 
   protected constructor({
     signal,
     cwd,
     systemPrompt,
     toolset,
+    hooks,
   }: AgentBaseProps) {
     super();
     this._signal = signal;
@@ -135,6 +141,11 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
     this._context = new ContextStore(cwd);
     this._notifier = new NotifierImpl();
     this._toolset = toolset;
+    this._config = {
+      reasoningEffort: ReasoningEffort.MEDIUM,
+      model: DEFAULT_MODEL,
+    };
+    this._hooks = hooks ?? {};
   }
 
   public getConfigValue<K extends keyof AgentConfig>(
@@ -150,6 +161,13 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
   ): void {
     this._config[key] = value;
     this.emit(AgentEvents.CONFIG_CHANGE, key, value);
+  }
+
+  public registerHook<T extends HookType>(
+    type: T,
+    handler: AgentHooks[T]
+  ): void {
+    this._hooks[type] = handler;
   }
 
   public get taskList(): TaskList {
@@ -196,7 +214,7 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
   public onConfigChange<K extends keyof AgentConfigMap>(
     key: K,
     listener: (value: AgentConfigMap[K]) => void
-  ): () => void {
+  ): EventCleanupFn {
     const handler = (
       changedKey: ConfigKey,
       value: AgentConfigMap[ConfigKey]
@@ -294,8 +312,21 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
     this._mcpServers.add(mcpServer);
   }
 
-  public get systemPrompt(): string {
-    return this._systemPrompt ?? '';
+  public async getSystemPrompt(): Promise<string> {
+    if (isNotNil(this._systemPrompt)) return this._systemPrompt;
+
+    if (!this._hooks[HookType.SYSTEM_PROMPT_INITIALIZATION]) return '';
+
+    const updated = await this._hooks[HookType.SYSTEM_PROMPT_INITIALIZATION]();
+    this._systemPrompt = updated;
+
+    return updated;
+  }
+
+  // Invalidates the system prompt. This causes subsequent calls of `getSystemPrompt` to re-invoke
+  // the initialization hook, if it exists
+  protected invalidateSystemPrompt(): void {
+    this._systemPrompt = undefined;
   }
 
   /**
@@ -303,7 +334,7 @@ export abstract class AgentBase extends EventEmitter<AgentEventMap> {
    * e.g. ones toggled by the user between turns. Must run at a turn boundary
    * so the history stays append-only for the provider's prompt cache.
    */
-  protected recordSkillStateChanges(): void {
+  protected updateSkillsInContext(): void {
     const activated = this._skills
       .values()
       .filter(

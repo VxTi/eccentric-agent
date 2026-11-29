@@ -5,14 +5,6 @@ import {
   isNotNil,
 } from '@vxti/typed';
 import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import {
   Box,
   type DOMElement,
   measureElement,
@@ -21,13 +13,25 @@ import {
   useInput,
 } from 'ink';
 import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
+import { emitMessage } from '../../../lib/events/messaging';
+import {
   processCommand,
   type Suggestion,
   SuggestionType,
 } from '../../../lib/input/suggestions';
-import { Position, ellipsize } from '../../../lib/utils/string-utils';
+import { MessageType } from '../../../lib/types/messages';
+import { ellipsize, Position } from '../../../lib/utils/string-utils';
 import { useInputArea } from '../../context/user-input-context';
-import { useMouse, usePointerFocus, useScroll, useAgent } from '../../hooks';
+import { useAgent, useMouse, usePointerFocus, useScroll } from '../../hooks';
+import { Spinner } from '../spinner';
 
 const MAX_SUGGESTION_COUNT = 10;
 // Breathing room between the suggestion list and the right edge of the
@@ -54,6 +58,7 @@ export function InputSuggestions(): ReactNode {
     setSuggestions,
     inputRequest,
   } = useInputArea();
+  const [loading, startTransition] = useTransition();
   const containerRef = useRef<DOMElement>(null);
   const containerSize = useBoxMetrics(containerRef);
   const { agent } = useAgent();
@@ -86,7 +91,17 @@ export function InputSuggestions(): ReactNode {
         }
         case SuggestionType.COMMAND: {
           setInput({ value: '', offset: 0 });
-          processCommand(suggestion, agent);
+
+          startTransition(async () => {
+            await processCommand(suggestion, agent).catch(err => {
+              emitMessage({
+                type: MessageType.GENERIC,
+                failure: true,
+                content: `Failed to execute command '/${suggestion}':\n${String(err)}`,
+              });
+            });
+          });
+
           break;
         }
       }
@@ -120,7 +135,7 @@ export function InputSuggestions(): ReactNode {
       const suggestion = values[suggestionIndex];
       if (isNil(suggestion) || suggestion.disabled) return;
 
-      handlePickSuggestion(suggestions.type, suggestion.value);
+      void handlePickSuggestion(suggestions.type, suggestion.value);
     },
     {
       isActive: isNil(inputRequest) && isNonEmptyArray(suggestions?.values),
@@ -180,7 +195,7 @@ export function InputSuggestions(): ReactNode {
       if (isNil(suggestion) || suggestion.disabled) return;
       const picked = suggestion.value;
 
-      handlePickSuggestion(type, picked);
+      void handlePickSuggestion(type, picked);
     },
     [state, suggestions, inputRequest, handlePickSuggestion]
   );
@@ -202,6 +217,10 @@ export function InputSuggestions(): ReactNode {
   );
 
   if (!state) return;
+
+  if (loading) {
+    return <Spinner />;
+  }
 
   const { itemsAfter, offsetIndex, shown } = state;
 

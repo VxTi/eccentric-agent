@@ -1,10 +1,6 @@
 import type { LanguageModelResponseMetadata, ModelMessage } from 'ai';
 import { Agent } from '../lib/agent/agent';
-import {
-  SkillInclusion,
-  type AgentSkill,
-  type StatefulSkillMap,
-} from '../lib/agent/skills/model';
+import { SkillInclusion, type AgentSkill } from '../lib/agent/skills/model';
 
 /** A streamText result whose promises resolve immediately and carry nothing. */
 export function mockSuccessfulStream(
@@ -39,12 +35,6 @@ export function makeSkill(input: {
 /** Renders a skill as SKILL.md file content: YAML front matter plus body. */
 export function skillMarkdown(skill: AgentSkill): string {
   return `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n${skill.content}`;
-}
-
-export function makeSkillMap(
-  ...skills: (AgentSkill & { active?: boolean })[]
-): StatefulSkillMap {
-  return new Map(skills.map(skill => [skill.name, skill]));
 }
 
 type ResponseModelMessage = Extract<

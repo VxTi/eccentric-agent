@@ -29,20 +29,20 @@ describe('command suggestions', () => {
 });
 
 describe('processCommand', () => {
-  it('compacts the agent context on `compact`', () => {
+  it('compacts the agent context on `compact`', async () => {
     const agent: Agent = createAgent();
     const compact = vi.spyOn(agent, 'compact').mockResolvedValue(undefined);
 
-    processCommand('compact', agent);
+    await processCommand('compact', agent);
 
     expect(compact).toHaveBeenCalledOnce();
   });
 
-  it('ignores unknown commands', () => {
+  it('ignores unknown commands', async () => {
     const agent: Agent = createAgent();
     const compact = vi.spyOn(agent, 'compact');
 
-    processCommand('nonsense-command', agent);
+    await processCommand('nonsense-command', agent);
 
     expect(compact).not.toHaveBeenCalled();
   });

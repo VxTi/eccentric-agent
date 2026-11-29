@@ -69,7 +69,7 @@ export class ContextCompactor {
 }
 
 /** The user message that replaces the summarized history after compaction. */
-export function compactionNotice(summary: string): string {
+export function contextCompactionNotice(summary: string): string {
   return [
     '[The earlier conversation was summarized to free context window space.]',
     '',

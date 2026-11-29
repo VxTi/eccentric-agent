@@ -2,7 +2,6 @@ import {
   isAlwaysIncluded,
   type SkillName,
   type StatefulAgentSkill,
-  type StatefulSkillMap,
 } from './skills/model';
 import type { MCP } from './mcp/mcp';
 import {
@@ -43,8 +42,8 @@ Spend a tool call only when it yields information you do not already have.
   yourself — spinning up an agent costs more than it saves.`;
 
 interface StaticPromptProps {
-  mcpServers: Set<MCP>;
-  skills: StatefulSkillMap;
+  mcpServers: MCP[];
+  skills: StatefulAgentSkill[];
   cwd: string;
   gitIgnore: Set<string>;
 }
@@ -104,9 +103,9 @@ export function constructSkillStateReminder({
   return ['<system-reminder>', body, '</system-reminder>'].join('\n');
 }
 
-async function describeMcpServers(mcpServers: Set<MCP>): Promise<string> {
+async function describeMcpServers(mcpServers: MCP[]): Promise<string> {
   const descriptions = await Promise.all(
-    Array.from(mcpServers).map(async mcp => {
+    mcpServers.map(async mcp => {
       const { tools } = await mcp.withAuth(() => mcp.params.client.listTools());
       return `- ${mcp.params.name}\n    With tools:\n${tools
         .map(t => `   - ${t.name}`)
@@ -117,27 +116,21 @@ async function describeMcpServers(mcpServers: Set<MCP>): Promise<string> {
 }
 
 function constructAlwaysIncludedSkillsFragment(
-  skills: StatefulSkillMap
+  skills: StatefulAgentSkill[]
 ): string | undefined {
-  const alwaysIncludedSkills = skills
-    .values()
-    .filter(isAlwaysIncluded)
-    .toArray();
+  const alwaysIncludedSkills = skills.filter(isAlwaysIncluded);
   if (isEmptyArray(alwaysIncludedSkills)) return undefined;
 
   return renderSkillBodies(alwaysIncludedSkills);
 }
 
 function constructSkillsSystemPromptFragment(
-  skills: StatefulSkillMap
+  skills: StatefulAgentSkill[]
 ): string | undefined {
-  const onDemandSkills = skills
-    .values()
-    // Lists every on-demand skill regardless of activation state: the
-    // catalog must stay stable for prompt caching, while activation is
-    // recorded in the conversation history.
-    .filter(skill => !isAlwaysIncluded(skill))
-    .toArray();
+  // Lists every on-demand skill regardless of activation state: the
+  // catalog must stay stable for prompt caching, while activation is
+  // recorded in the conversation history.
+  const onDemandSkills = skills.filter(skill => !isAlwaysIncluded(skill));
   if (isEmptyArray(onDemandSkills)) return undefined;
 
   const skillsSummary = onDemandSkills
