@@ -5,7 +5,11 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { getGitInfo, type GitInfo } from '../../lib/utils/git';
+import {
+  getCurrentBranch,
+  getGitInfo,
+  type GitInfo,
+} from '../../lib/utils/git';
 
 export interface GitInfoContextInstance {
   gitInfo?: GitInfo;
@@ -29,6 +33,7 @@ export function GitInfoProvider({
 
   useEffect(() => {
     let cancelled = false;
+
     getGitInfo(cwd)
       .then(gitInfo => {
         if (!cancelled) setState({ gitInfo, loading: false });
@@ -36,6 +41,17 @@ export function GitInfoProvider({
       .catch(() => {
         if (!cancelled) setState({ loading: false });
       });
+
+    setTimeout(() => {
+      getCurrentBranch(cwd)
+        .then(branch => {
+          if (!cancelled) setState(prev => ({ ...prev, branch }));
+        })
+        .catch(() => {
+          if (!cancelled) setState(prev => ({ ...prev, branch: undefined }));
+        });
+    }, 5000);
+
     return () => {
       cancelled = true;
     };

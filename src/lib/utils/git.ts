@@ -16,14 +16,20 @@ export interface GitInfo {
   ignored: Set<string>; // Serialized as an array for Redux safety
 }
 
+export async function getCurrentBranch(
+  cwd: string
+): Promise<Nullable<NonEmptyString>> {
+  const execOpts = { cwd, timeout: 2000 };
+  return await execute('git branch --show-current', execOpts)
+    .then(res => toNonEmptyString(res.stdout.trim()))
+    .catch(() => undefined);
+}
+
 export async function getGitInfo(cwd: string): Promise<GitInfo> {
   const execOpts = { cwd, timeout: 2000 };
 
   const [currentBranch, repoName, gitIgnored] = await Promise.all([
-    execute('git branch --show-current', execOpts)
-      .then(res => toNonEmptyString(res.stdout.trim()))
-      .catch(() => undefined),
-
+    getCurrentBranch(cwd),
     execute('git rev-parse --show-toplevel', execOpts)
       .then(res => toNonEmptyString(path.basename(res.stdout.trim())))
       .catch(() => undefined),
