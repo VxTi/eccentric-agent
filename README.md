@@ -54,32 +54,31 @@ and the git branch you are on — details that make answers less generic.
 
 ## Getting started
 
-### Requirements
+You need **Node.js 22+** and **pnpm** (`12.23.0`+), an AI Gateway API key, and a
+terminal.
 
-- **Node.js 22 or newer** (the code relies on `fs.promises.glob`).
-- **pnpm** (`12.23.0` or higher).
-- An interactive terminal — the app refuses to start when stdin is not a TTY.
-
-### Install and run
+Copy the bundled `.env.example` to `.env` and fill in the necessary keys.
 
 ```bash
-git clone <this-repo>
+git clone https://github.com/VxTi/eccentric-agent.git
 cd eccentric-agent
 pnpm install
-pnpm start
+cp .env.example .env            # then add your keys
+pnpm start                      # run inside the project you want it to work on
 ```
 
-`pnpm start` runs `src/main.tsx` through `vite-node`, so there is no build step
-during development.
+Then just type what you want done, e.g. *"find all uses of the deprecated
+`fetch` wrapper and migrate them"*. The agent works on the folder it was
+launched in (or the one `ECA_CWD` points at — see Configuration), shows each
+step as it goes, and asks before editing files or running commands — `Ctrl+A`
+switches to Auto mode if you'd rather it didn't ask.
 
-To produce a single-file bundle instead:
+Prefer a single-file bundle instead of running from source? `pnpm run build`
+produces `dist/index.js` (ESM, Node), which you run with `node dist/index.js`.
 
-```bash
-pnpm run build            # esbuild → dist/index.js (ESM, Node, external deps)
-node dist/index.js
-```
+---
 
-### Configuration
+## Configuration
 
 Configuration lives in a `.env` file, read from `<cwd>/.env` first and falling
 back to `~/.agent/.env`. Variables already set in the environment win over the

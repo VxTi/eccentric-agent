@@ -1,4 +1,4 @@
-import { isEmptyArray, isNonEmptyString } from '@vxti/typed';
+import { isEmptyArray, isNil, isNonEmptyString } from '@vxti/typed';
 import * as z from 'zod';
 import { Result } from '../../../result';
 import { getTavilyClient } from '../../tavily';
@@ -65,6 +65,11 @@ export const webSearch = createTool({
 
   async handle({ input: { query, maxResults, timeRange, country } }) {
     const client = getTavilyClient();
+    if (isNil(client)) {
+      return Result.Error(
+        'Web search is not available - Tavily environment variable is unset'
+      );
+    }
     const response = await client.search(query, {
       maxResults,
       timeRange,
