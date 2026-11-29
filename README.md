@@ -1,74 +1,276 @@
-# Eccentric Agent CLI: Your Intelligent Command-Line Assistant
+# Eccentric Agent TUI
 
-`eccentric-agent` is a smart assistant that lives in your computer's command-line. Think of it as a helpful digital colleague that can understand your requests and use various artificial intelligence (AI) tools to get things done. It's designed to make complex tasks simpler and faster, right from your keyboard.
+A coding assistant that lives in your terminal. You open it inside a project
+folder, type what you want, and it does the work: it reads and edits files, runs
+commands, searches the web, and can split a big job across several helper agents
+that work in parallel.
 
-## What can Eccentric Agent do for you?
+Think of it as a capable colleague sitting next to you with access to your shell
+— one that asks before it touches anything, and that you can interrupt at any
+moment with `Ctrl+C`.
 
-This project helps bridge the gap between powerful AI technologies and everyday tasks. It's particularly useful for:
+---
 
-*   **Tapping into Multiple AI Brains:** Instead of being limited to one AI, `eccentric-agent` can work with different popular AI services. This means it can choose the best AI for your specific task, giving you more accurate and diverse results.
-*   **Easy-to-Use Interface:** Even though it's a command-line tool, we've made it interactive and user-friendly. You won't just be typing commands; you'll have a helpful back-and-forth conversation with the agent, making it easy to guide and get feedback.
-*   **Smart Web Research:** Need to find information online? `eccentric-agent` can intelligently browse and extract information from websites, saving you time and effort. It's like having a research assistant that can quickly pull out the key details you need.
-*   **Flexible and Customizable:** Everyone has different needs. This agent is built to be easily adapted and expanded. If you have a unique task or want to connect it to other tools, it's designed to be flexible enough to grow with you.
+## What it is, in plain terms
 
-## How to Get Started
+`Eccentric Agent` is a full-screen terminal application. There is no website and
+no browser: everything happens in the window you launched it from.
 
-While `eccentric-agent` is designed to be user-friendly, setting it up does involve some basic computer steps. If you're comfortable with following instructions, you can get it running.
+It behaves like a conversation, not like a list of commands:
 
-### What you'll need:
+- You describe an outcome ("the date formatting is wrong in the invoice screen —
+  fix it and add a test").
+- The agent looks at your project, works out what to change, and shows each step
+  as it goes.
+- File edits and shell commands ask for approval first, and edits appear in the
+  transcript as diffs. Turn on Auto mode (`Ctrl+A`) when you want it to stop
+  asking.
+- It remembers the conversation, and when that conversation outgrows the model's
+  context window it summarises the earlier parts instead of failing.
 
-*   **Node.js:** A program that helps run JavaScript applications. (Version 18 or newer is best)
-*   **pnpm:** A tool to quickly install and manage the agent's necessary components.
+It works on *whatever folder you launch it in*. That folder is the agent's world:
+the files it can see, the `git` branch it reports, and the project instructions
+it follows.
 
-### Installation Steps:
+---
 
-1.  **Get the Agent's Code:** Open your computer's terminal (like Command Prompt on Windows or Terminal on Mac) and type:
+## What it can do
 
-    ```bash
-    git clone https://github.com/your-username/eccentric-agent.git
-    cd eccentric-agent
-    ```
+| Capability                  | In practice                                                                                                                                                                                                                                                    |
+|-----------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Work with files**         | Read, create, and edit files; find files by name or glob; search content across the project or inside one file. Edits are rendered as diffs and require approval unless Auto mode is on.                                                                       |
+| **Run commands**            | Executes shell commands on request. Each is previewed and needs approval — in Auto mode a classifier decides whether a command is safe enough to skip the prompt.                                                                                              |
+| **Research the web**        | Searches the web and fetches individual pages when the answer isn't in your codebase or the model's knowledge.                                                                                                                                                 |
+| **Delegate work**           | Splits a job into independent tasks, each handled by its own sub-agent. Independent tasks run concurrently, dependent ones are chained, and each task is routed to a cheap or strong model based on how hard it is.                                            |
+| **Use MCP servers**         | Connects to [Model Context Protocol](https://modelcontextprotocol.io) servers over stdio or HTTP, turning external systems (issue trackers, IDEs, internal APIs) into tools the agent can call. OAuth login is handled interactively when a server demands it. |
+| **Follow skills**           | Loads reusable instruction sets that teach it project-specific recipes, then switches them on automatically or on demand.                                                                                                                                      |
+| **Ask instead of guessing** | When a request is genuinely ambiguous it can pop up a multiple-choice question rather than invent an answer.                                                                                                                                                   |
+| **Track long jobs**         | Keeps a visible task list for multi-step work, and queues messages you send while it is still busy.                                                                                                                                                            |
 
-    This downloads the agent's "brain" to your computer.
+It also knows the current time, your approximate location (derived from your IP),
+and the git branch you are on — details that make answers less generic.
 
-2.  **Install its Tools:**
+---
 
-    ```bash
-    pnpm install
-    ```
+## Getting started
 
-    This command tells `pnpm` to gather all the necessary software and tools the agent needs to operate.
+### Requirements
 
-### Setting Up Your AI Connections:
+- **Node.js 22 or newer** (the code relies on `fs.promises.glob`).
+- **pnpm** (`12.23.0` or higher).
+- An interactive terminal — the app refuses to start when stdin is not a TTY.
 
-`eccentric-agent` needs to know how to talk to the AI services. You will need to configure the necessary environment variables or a configuration file with your specific API keys and settings for the AI services you wish to use. Please refer to the project's documentation for detailed instructions on how to set up these connections.
-
-### Using the Agent:
-
-Once set up, you can start `eccentric-agent` by typing:
+### Install and run
 
 ```bash
+git clone <this-repo>
+cd eccentric-agent
+pnpm install
 pnpm start
 ```
 
-Then, you can begin interacting with it right in your command-line!
+`pnpm start` runs `src/main.tsx` through `vite-node`, so there is no build step
+during development.
 
-## Suggestions for Use
+To produce a single-file bundle instead:
 
-The `eccentric-agent` is a versatile tool. Here are a few ideas to get you started and help you explore its capabilities:
+```bash
+pnpm run build            # esbuild → dist/index.js (ESM, Node, external deps)
+node dist/index.js
+```
 
-*   **Information Retrieval:** Ask it to "Find the latest news on [topic]" or "Summarize the key points from [URL]".
-*   **Code Assistance:** Use it to "Explain this code snippet: [code]" or "Suggest a refactoring for [function name]".
-*   **Task Automation:** Experiment with chaining commands to automate repetitive tasks.
-*   **Creative Writing:** Ask it to "Draft a short story about [githubDark]" or "Generate ideas for a [type of content]".
-*   **Personal Productivity:** Integrate it into your workflow for quick lookups, scheduling, or note-taking.
+### Configuration
 
-Don't hesitate to experiment and discover new ways `eccentric-agent` can assist you!
+Configuration lives in a `.env` file, read from `<cwd>/.env` first and falling
+back to `~/.agent/.env`. Variables already set in the environment win over the
+file.
 
-## Want to Contribute?
+| Variable             | Required      | Purpose                                                                                                                              |
+|----------------------|---------------|--------------------------------------------------------------------------------------------------------------------------------------|
+| `AI_GATEWAY_API_KEY` | yes           | Model IDs such as `deepseek/deepseek-v4.1-flash-1017` are provider-prefixed strings that the AI SDK resolves through the AI Gateway. |
+| `TAVILY_API_KEY`     | for web tools | Backs `web_search`. Without it, every search fails.                                                                                  |
 
-If you're a developer and interested in making `eccentric-agent` even better, we welcome your contributions! Please see our [CONTRIBUTING.md](CONTRIBUTING.md) guide for how to help out.
+The working directory defaults to `process.cwd()`. Override it with `ECA_CWD`
+(or `CWD`) to point the agent at another project while keeping your shell where
+it is.
+
+---
+
+## Using it
+
+### Keyboard
+
+| Keys            | Action                                                                               |
+|-----------------|--------------------------------------------------------------------------------------|
+| `Enter`         | Send the message                                                                     |
+| `Shift+Enter`   | Insert a newline                                                                     |
+| `↑` / `↓`       | Recall previous messages (single-line input); move within the message list otherwise |
+| `Ctrl+C`        | Interrupt the current turn; press again while idle to quit                           |
+| `Ctrl+A`        | Toggle **Auto** mode                                                                 |
+| `Ctrl+E`        | Expand/collapse the error badges in the top bar                                      |
+| `Tab` / `Enter` | Accept the highlighted suggestion                                                    |
+| `Esc`           | Dismiss the suggestion list or cancel a question dialog                              |
+
+### Inline suggestions
+
+- Type `@` to fuzzy-search project files (`@src/lib` keeps narrowing). Picking a
+  file inserts its path into your message; the agent then reads it.
+- Type `/` to pick a command from the list below.
+
+### Commands
+
+| Command          | Effect                                           |
+|------------------|--------------------------------------------------|
+| `/model`         | Choose the model used for subsequent turns       |
+| `/effort`        | Set the reasoning effort (`none` … `max`)        |
+| `/clear`         | Wipe the context window and reset token counters |
+| `/system-prompt` | Print the exact system prompt currently in force |
+| `/quit`          | Exit                                             |
+| `/<skill-name>`  | Toggle a loaded skill on or off                  |
+
+Every skill discovered under `.agents/skills` also appears in the `/` list.
+
+### The status bars
+
+The top bar shows queued messages, expandable error badges, the git repo and
+branch, the active model, and the reasoning effort. The bottom bar shows context
+window occupancy as a percentage (grey, yellow at 75%, red at 90%), input tokens
+sent, response tokens produced, and whether Auto mode is on.
+
+### Agent tools
+
+The model can call any of these; most are self-explanatory.
+
+`read_file` · `create_file` · `replace_in_file` · `find_file` · `find_in_file` ·
+`grep` · `shell` · `web_search` · `web_fetch` · `delegate_task` ·
+`create_task_list` · `update_task_list` · `use_skill` · `prompt_user_options` ·
+`get_user_time` · `get_user_location` · `list_mcp_tools` ·
+`discover_mcp_tool` · `call_mcp_tool`
+
+Sub-agents spawned by `delegate_task` get the same toolset minus delegation and
+user-facing tools: they cannot fan out recursively or block on a question.
+
+---
+
+## Teaching it about your project
+
+All of the following are looked up **in the project first, then in your home
+directory**.
+
+### `AGENTS.md` — standing instructions
+
+Any of `AGENTS.md`, `AGENT.md`, `SKILL.md`, `CLAUDE.md`, `claude.md`, or
+`copilot-instructions.md` found under the working directory becomes the agent's
+system prompt. Conventions, persona, and hard rules belong in that file. The app
+appends its own operating guide after it — tool selection, efficiency rules, and
+the anti-assumption rules for tool arguments.
+
+### `.agents/mcp.json` — external tools
+
+```json
+{
+    "mcpServers": {
+        "local-tool": {
+            "command": "npx",
+            "args": [
+                "-y",
+                "some-mcp-server"
+            ],
+            "env": {
+                "TOKEN": "$SOME_TOKEN"
+            }
+        },
+        "remote-tool": {
+            "httpUrl": "https://example.com/mcp",
+            "headers": {
+                "Authorization": "Bearer $GITHUB_PAT"
+            },
+            "autoApprove": [
+                "list_issues"
+            ]
+        }
+    }
+}
+```
+
+- Use either `command` + `args` (stdio) **or** `httpUrl` (streamable HTTP).
+- `$VAR` inside `headers`, `env`, and `oauth` values is expanded from the
+  environment; a missing variable is a hard error.
+- `disabled: true` skips a server without deleting its config.
+- `autoApprove` lists remote tool names that run without a prompt. Every other
+  tool call asks for approval.
+- `oauth: { enabled, clientId, clientSecret?, scopes? }` enables the interactive
+  browser login flow for servers that require it.
+
+### `.agents/skills/` — reusable recipes
+
+A skill is markdown with YAML front matter:
+
+```markdown
+---
+name: release-notes
+description: How we write release notes for this repo.
+inclusion: auto      # or "always"
+---
+
+Step-by-step instructions the agent should follow...
+```
+
+- **Flat form:** `.agents/skills/release-notes.md`
+- **Directory form:** `.agents/skills/release-notes/SKILL.md`, where the
+  directory name must match the `name` field. Extra files in that directory are
+  enumerated as bundled resources.
+- `inclusion: always` puts the skill's body in every prompt; `auto` (the default)
+  lists only its description and lets the model pull it in when relevant.
+
+---
+
+## Developing
+
+```bash
+pnpm run sanity         # lint + types + tests
+pnpm run lint           # eslint, auto-fixes
+pnpm run check:types    # tsc --noEmit
+pnpm run test           # vitest, single run (updates snapshots)
+pnpm run check:circular # madge, circular import check
+```
+
+### Layout
+
+```
+src/
+  main.tsx                    entry point: load env, mount the Ink app
+  lib/
+    agent/                    the agent itself
+      agent.ts                one turn: stream, tools, interrupt, compaction
+      agent-base.ts           config, skills, MCP registration, status flags
+      inference.ts            model catalog, complexity tiers, structured output
+      system-prompt.ts        assembles the prompt from AGENTS.md + fragments
+      context-store.ts        conversation history and elision of stale reads
+      sub-agent.ts            delegated task agents
+      mcp/                    MCP client, transports, OAuth provider
+      skills/                 discovery, front-matter parsing, activation state
+      tools/                  tool registry (filesystem, shell, web, tasks, MCP)
+    events/                   cross-cutting pub/sub (tokens, messages, input)
+    state/                    Redux Toolkit store and slices
+    input/                    `@file` and `/command` suggestion engine
+  rendering/                  Ink components: bars, message list, markdown, mouse
+```
+
+The UI is React rendered to the terminal by [Ink](https://github.com/vadimdemedes/ink), and inference runs through the
+[AI SDK](https://ai-sdk.dev) with streaming, tool calls, and reasoning tokens.
+
+---
+
+## Notes and limits
+
+- One working directory per session; the agent does not span projects.
+- Nothing is persisted between runs — conversation history and trusted commands
+  live in memory only.
+- Web search requires `TAVILY_API_KEY`, and the context-window sizes in the model
+  catalog are best-effort figures, so the occupancy percentage is indicative
+  rather than exact.
 
 ## License
 
-This project operates under the MIT License, which means it's open for anyone to use, modify, and distribute. You can find the full details in the [LICENSE](LICENSE) file.
+No license file is present in this repository yet.
