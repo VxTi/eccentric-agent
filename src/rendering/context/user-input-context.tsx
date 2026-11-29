@@ -25,7 +25,10 @@ import {
   type UserInputRequest,
   type UserInputRequestEvent,
 } from '../../lib/events/events';
-import { getInputSuggestions } from '../../lib/input/suggestions/input-suggestions';
+import {
+  getInputSuggestions,
+  hasSuggestionQuery,
+} from '../../lib/input/suggestions/input-suggestions';
 import {
   type CursorPosition,
   getCursorPosition,
@@ -137,6 +140,11 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
   // recalled text itself lives in `input` and must not re-render through here.
   const historyIndex = useRef<number | null>(null);
   useEffect(() => {
+    if (!hasSuggestionQuery(value.slice(0, offset))) {
+      setSuggestions(undefined);
+      return;
+    }
+
     let cancelled = false;
 
     const timeout = setTimeout(() => {

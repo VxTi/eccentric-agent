@@ -1,5 +1,5 @@
 import { isEmptyString, isNonEmptyArray, isNotNil } from '@vxti/typed';
-import { type JSX, type ReactNode, useEffect, useState } from 'react';
+import { type JSX, type ReactNode, memo, useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
 import { CURSOR_BLINK_INTERVAL_MS } from '../../../lib/constants';
 import {
@@ -96,7 +96,10 @@ interface InputLineProps {
   showCursor: boolean;
 }
 
-function InputLine({
+// Memoized so a keystroke re-renders only the edited line and a cursor blink
+// only the line holding the cursor; per-character children are what makes
+// flexWrap break long lines at the right columns.
+const InputLine = memo(function InputLine({
   content,
   cursorColumn,
   isContinuation,
@@ -116,7 +119,7 @@ function InputLine({
       {isCursorAtLineEnd && <Text inverse={showCursor}> </Text>}
     </Box>
   );
-}
+});
 
 function CursorPrefix() {
   return <Text>❯ </Text>;
