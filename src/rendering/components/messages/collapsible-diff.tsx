@@ -2,7 +2,7 @@ import { isNil } from '@vxti/typed';
 import type { DiffMessagePart } from '../../../lib/types/messages';
 import { Box, Text } from 'ink';
 import { type Dispatch, type SetStateAction, useMemo, useState } from 'react';
-import { Button } from '../button';
+import { Button } from '../primitives/button';
 import { diffLines } from '../../terminal-markdown-renderer/markdown-renderer';
 
 /** Diff rows shown before the hidden tail is collapsed into a hint. */

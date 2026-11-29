@@ -20,7 +20,7 @@ interface ButtonProps {
   onPointerLeave?: (event: MouseEvent) => void;
   onMousePress?: (event: MouseEvent) => void;
   children: ReactNode;
-  ref: RefObject<ButtonState | null>;
+  ref?: RefObject<ButtonState | null>;
 }
 
 /**
@@ -61,10 +61,11 @@ export function createButtonState(): ButtonState {
  * the ref is never null once the hook ran. Reading `hovering` here re-renders
  * only the calling component; the Button itself never re-renders from it.
  */
-export function useButtonState(ref: RefObject<ButtonState | null>): {
+export function useButtonState(): {
   hovering: boolean;
+  ref: RefObject<ButtonState | null>;
 } {
-  if (isNil(ref.current)) ref.current = createButtonState();
+  const ref = useRef<ButtonState>(createButtonState());
   const state = ref.current;
   const subscribe = useCallback(
     (listener: () => void) => state.subscribe(listener),
@@ -72,7 +73,7 @@ export function useButtonState(ref: RefObject<ButtonState | null>): {
   );
   const hovering = useSyncExternalStore(subscribe, () => state.hovering);
 
-  return { hovering };
+  return { hovering, ref };
 }
 
 export function Button({
@@ -91,7 +92,7 @@ export function Button({
       const bounds = boundsRef.current;
       if (!isNotNil(bounds)) return;
 
-      const state = ref.current;
+      const state = ref?.current;
       if (
         isNil(state) &&
         isNil(onPointerEnter) &&

@@ -5,7 +5,7 @@ import {
   type DelegatedTaskResult,
   type DelegatedTaskSpec,
 } from '../../../lib/types/messages';
-import { Spinner } from '../spinner';
+import { Spinner } from '../primitives/spinner';
 import { ChatMessageContent } from './chat-message-content';
 import { type BaseProps } from './common';
 

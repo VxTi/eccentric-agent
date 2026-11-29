@@ -31,7 +31,7 @@ import { MessageType } from '../../../lib/types/messages';
 import { ellipsize, Position } from '../../../lib/utils/string-utils';
 import { useInputArea } from '../../context/user-input-context';
 import { useAgent, useMouse, usePointerFocus, useScroll } from '../../hooks';
-import { Spinner } from '../spinner';
+import { Spinner } from '../primitives/spinner';
 
 const MAX_SUGGESTION_COUNT = 10;
 // Breathing room between the suggestion list and the right edge of the

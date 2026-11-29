@@ -1,7 +1,7 @@
 import type { GenericMessage } from '../../../lib/types/messages';
 import type { BaseProps } from './common';
 import { Box, Text } from 'ink';
-import { Spinner } from '../spinner';
+import { Spinner } from '../primitives/spinner';
 import { ChatMessageContent } from './chat-message-content';
 
 export function GenericChatMessage({ message }: BaseProps<GenericMessage>) {
