@@ -1,13 +1,8 @@
-import type {
-  McpServerCommandConfig,
-  mcpServerConfigSchema,
-  McpServerHttpConfig,
-} from './models';
-import type { z } from 'zod';
+import type { McpServerCommandConfig, McpServerUrlConfig } from './models';
 
 export declare namespace mcp {
-  type Config = z.infer<typeof mcpServerConfigSchema>;
-
   type CommandConfig = McpServerCommandConfig;
-  type HttpConfig = McpServerHttpConfig;
+  type UrlConfig = McpServerUrlConfig;
+
+  type Config = CommandConfig | UrlConfig;
 }

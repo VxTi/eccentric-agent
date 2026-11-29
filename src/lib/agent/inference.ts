@@ -23,17 +23,17 @@ export interface ModelDefinition {
 // Placeholder context-window sizes — correct against provider documentation
 // before relying on the reported occupancy percentage.
 export const DEFAULT_MODEL: ModelDefinition = {
-  id: 'deepseek/deepseek-v4.1-flash-1017',
-  label: 'DeepSeek v4.1 Flash',
-  contextWindow: 1_048_576,
+  id: 'zai/glm-5.3-flash',
+  label: 'GLM 5.3 Flash',
+  contextWindow: 200_000,
 };
 
 export const MODEL_CATALOG: ModelDefinition[] = [
   DEFAULT_MODEL,
   {
-    id: 'zai/glm-5.3-flash',
-    label: 'GLM 5.3 Flash',
-    contextWindow: 200_000,
+    id: 'deepseek/deepseek-v4.1-flash-1017',
+    label: 'DeepSeek v4.1 Flash',
+    contextWindow: 1_048_576,
   },
   {
     id: 'alibaba/qwen3.8-omni-flash',
