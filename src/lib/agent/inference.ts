@@ -52,6 +52,11 @@ export const MODEL_CATALOG: ModelDefinition[] = [
     contextWindow: 200_000,
   },
   {
+    id: 'anthropic/claude-haiku-5.5',
+    label: 'Claude Haiku 5.5',
+    contextWindow: 1_000_000,
+  },
+  {
     id: 'google/gemini-3-pro',
     label: 'Gemini 3 Pro',
     contextWindow: 1_000_000,
