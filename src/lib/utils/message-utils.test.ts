@@ -6,6 +6,7 @@ import {
   MessageType,
 } from '../types/messages';
 import {
+  attachedFilesNote,
   collapseCompletedToolCalls,
   makeDiffMessagePart,
 } from './message-utils';
@@ -158,5 +159,28 @@ describe('makeDiffMessagePart', () => {
     const part = makeDiffMessagePart('notes.notalanguage', 'a', 'b');
 
     expect(part.language).toBeUndefined();
+  });
+});
+
+describe('attachedFilesNote', () => {
+  it('lists unique attached files by name only', () => {
+    expect(attachedFilesNote(['notes.md', 'src/index.ts'])).toContain(
+      'notes.md, index.ts'
+    );
+    expect(attachedFilesNote(['notes.md', 'src/index.ts'])).not.toContain(
+      'src/index.ts'
+    );
+  });
+
+  it('mentions a file listed more than once by its base-dir path only', () => {
+    const note = attachedFilesNote(['src/a.ts', 'src/a.ts', 'notes.md']);
+    expect(note).toContain('src, notes.md');
+    expect(note).not.toContain('a.ts');
+    expect(note).not.toContain('src, src');
+  });
+
+  it('is undefined without attached files', () => {
+    expect(attachedFilesNote(undefined)).toBeUndefined();
+    expect(attachedFilesNote([])).toBeUndefined();
   });
 });

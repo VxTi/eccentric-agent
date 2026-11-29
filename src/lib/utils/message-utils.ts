@@ -1,4 +1,9 @@
-import { entries, isNonEmptyString, isNotNil } from '@vxti/typed';
+import {
+  entries,
+  isNonEmptyArray,
+  isNonEmptyString,
+  isNotNil,
+} from '@vxti/typed';
 import chalk from 'chalk';
 import {
   type CollapsedToolCalls,
@@ -8,12 +13,14 @@ import {
   MessagePartType,
   MessageType,
 } from '../types/messages';
+import { type FilePath } from '../types/types';
 import {
   diffLanguageForFile,
   generateSideBySideDiff,
   lineCount,
 } from './diff-utils';
 import { capitalize } from './string-utils';
+import { basename, dirname } from 'node:path';
 
 /** Human-readable summaries for collapsed tool-call listings, keyed by the
  *  tool's internal name. Tools without an entry fall back to `name ×count`. */
@@ -141,4 +148,19 @@ export function formatReferencedFiles(input: string): string {
     sanitized = sanitized.replace(match[0], `\`${path}\``);
   }
   return sanitized;
+}
+
+export function attachedFilesNote(
+  files: FilePath[] | undefined
+): string | undefined {
+  if (!isNonEmptyArray(files)) return undefined;
+  return chalk.dim(`📎 ${describeAttachedFiles(files).join(', ')}`);
+}
+
+function describeAttachedFiles(files: FilePath[]): string[] {
+  const mentioned = new Map<FilePath, number>();
+  for (const file of files) mentioned.set(file, (mentioned.get(file) ?? 0) + 1);
+  return [...mentioned.entries()].map(([file, mentions]) =>
+    mentions > 1 ? dirname(file) : basename(file)
+  );
 }

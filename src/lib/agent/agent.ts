@@ -4,7 +4,12 @@ import {
   type Message,
   MessageType,
 } from '../types/messages';
-import { isNil, isNonEmptyString, isNotNil } from '@vxti/typed';
+import {
+  isNil,
+  isNonEmptyArray,
+  isNonEmptyString,
+  isNotNil,
+} from '@vxti/typed';
 import {
   type AsyncIterableStream,
   isLoopFinished,
@@ -119,14 +124,16 @@ export class Agent extends AgentBase {
       return;
     }
 
+    const messageId = uuid();
     this.emitMessageEvent({
       type: MessageType.USER,
+      id: messageId,
       content: message,
     });
     this.updateSkillsInContext();
     this._context.appendUserMessage(message);
     store.dispatch(pushEntry(message));
-    await this.processRequest(message, options?.referencedFiles);
+    await this.processRequest(message, messageId, options?.referencedFiles);
 
     const next = this.getNextMessageInQueue();
     if (isNotNil(next)) {
@@ -157,6 +164,7 @@ export class Agent extends AgentBase {
 
   private async processRequest(
     message: string,
+    messageId: string,
     referencedFiles?: FilePath[]
   ): Promise<void> {
     // Created before the loading flag flips so a `cancel()` racing in right
@@ -174,6 +182,17 @@ export class Agent extends AgentBase {
       isNil(referencedFiles) || referencedFiles.length === 0
         ? undefined
         : await this.retrieveExcerpts(message, referencedFiles);
+
+    // Only announced once retrieval succeeded: the user message is re-emitted
+    // under the same id, so the store updates it in place.
+    if (isNonEmptyArray(referencedFiles) && isNotNil(excerpts)) {
+      this.emitMessageEvent({
+        type: MessageType.USER,
+        id: messageId,
+        content: message,
+        attachedFiles: referencedFiles,
+      });
+    }
 
     try {
       const result = streamText({

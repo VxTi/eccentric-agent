@@ -1,9 +1,13 @@
 import { Box, Text } from 'ink';
+import { isNotNil } from '@vxti/typed';
 import type { UserMessage } from '../../../lib/types/messages';
+import { attachedFilesNote } from '../../../lib/utils/message-utils';
 import { ChatMessageContent } from './chat-message-content';
 import { type BaseProps } from './common';
 
 export function UserChatMessage({ message }: BaseProps<UserMessage>) {
+  const note = attachedFilesNote(message.attachedFiles);
+
   return (
     <Box
       flexDirection="row"
@@ -23,7 +27,10 @@ export function UserChatMessage({ message }: BaseProps<UserMessage>) {
     >
       <Text>Me</Text>
       <Text color="#777777">▶</Text>
-      <ChatMessageContent content={message.content} uid={message.id} />
+      <Box flexDirection="column">
+        <ChatMessageContent content={message.content} uid={message.id} />
+        {isNotNil(note) && <Text>{note}</Text>}
+      </Box>
     </Box>
   );
 }

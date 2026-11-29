@@ -9,6 +9,11 @@ import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
 import { type Agent } from '../agent';
 import { AgentEvents } from '../agent-base';
 import { type ContextStore } from '../context-store';
+import {
+  type Message,
+  MessageType,
+  type UserMessage,
+} from '../../types/messages';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
@@ -72,6 +77,18 @@ function messageOf(callIndex: number): ModelMessage {
 
 function partsOf(message: ModelMessage): { text?: string }[] {
   return message.content as unknown as { text?: string }[];
+}
+
+function collectEmitted(agent: Agent): Message[] {
+  const emitted: Message[] = [];
+  agent.on(AgentEvents.MESSAGE_DELTA, (message: Message) =>
+    emitted.push(message)
+  );
+  return emitted;
+}
+
+function userMessagesOf(emitted: Message[]): UserMessage[] {
+  return emitted.filter((m): m is UserMessage => m.type === MessageType.USER);
 }
 
 describe('Agent lexical RAG', () => {
@@ -147,5 +164,36 @@ describe('Agent lexical RAG', () => {
     // The earlier turn's excerpts do not ride along on the next request.
     const { messages } = payloadOf(1);
     expect(messages[1]?.content).toBe('how does the counter work');
+  });
+
+  it('marks the user message with the attached files once excerpts attach', async () => {
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
+    const agent = createAgent(fixtureDir);
+    const emitted = collectEmitted(agent);
+
+    await agent.submitMessage('how does the counter work', {
+      referencedFiles: ['notes.md'],
+    });
+
+    const userMessages = userMessagesOf(emitted);
+    expect(userMessages).toHaveLength(2);
+    expect(userMessages[0]?.attachedFiles).toBeUndefined();
+    expect(userMessages[1]?.id).toBe(userMessages[0]?.id);
+    expect(userMessages[1]?.attachedFiles).toEqual(['notes.md']);
+    expect(userMessages[1]?.content).toBe('how does the counter work');
+  });
+
+  it('leaves the user message unmarked when nothing could be attached', async () => {
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
+    const agent = createAgent(fixtureDir);
+    const emitted = collectEmitted(agent);
+
+    await agent.submitMessage('what about the counter', {
+      referencedFiles: ['missing.md'],
+    });
+
+    for (const message of userMessagesOf(emitted)) {
+      expect(message.attachedFiles).toBeUndefined();
+    }
   });
 });
