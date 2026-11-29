@@ -74,7 +74,7 @@ export const readFile = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ input: { filePath, selection }, agent: { fileCache, cwd } }) {
+  async handle({ input: { filePath, selection }, agent: { cwd } }) {
     const absolutePath = path.isAbsolute(filePath)
       ? filePath
       : path.join(cwd, filePath);
@@ -83,10 +83,7 @@ export const readFile = createTool({
       return Result.Error(`File not found: \`${absolutePath}\``);
     }
 
-    const stats = await fs.stat(absolutePath);
     const raw = await fs.readFile(absolutePath, 'utf8');
-
-    fileCache.set(absolutePath, stats.mtimeMs);
 
     const newline = detectLineEnding(raw);
     const lines = raw.split(LINE_BREAK);

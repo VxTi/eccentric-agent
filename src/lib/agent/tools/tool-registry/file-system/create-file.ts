@@ -52,7 +52,6 @@ export const createFile = createTool({
 
   handle: async ({
     input: { overwrite, createDirectories, path: filePath, content },
-    agent: { fileCache },
   }) => {
     const override = overwrite ?? false;
 
@@ -68,7 +67,6 @@ export const createFile = createTool({
     }
 
     await writeFile(filePath, content, 'utf-8');
-    await fileCache.update(filePath);
     return Result.Ok({
       data: { success: true },
       context: { filePath, newContent: content },

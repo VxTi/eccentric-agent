@@ -101,7 +101,7 @@ export const replaceInFile = createTool({
 
   handle: async ({
     input: { filePath, oldString, newString, replaceAll = false },
-    agent: { fileCache, cwd },
+    agent: { cwd },
   }) => {
     const absolutePath = path.resolve(cwd, filePath);
 
@@ -143,7 +143,6 @@ export const replaceInFile = createTool({
         return writeResult({
           filePath,
           absolutePath,
-          fileCache,
           original,
           edit: {
             ...attempt.edit,
@@ -244,7 +243,6 @@ const MATCHERS: ReadonlyArray<(context: MatchContext) => MatchAttempt> = [
 interface WriteArgs {
   filePath: string;
   absolutePath: string;
-  fileCache: { update: (path: string) => Promise<void> };
   original: string;
   edit: Edit;
 }
@@ -252,13 +250,11 @@ interface WriteArgs {
 async function writeResult({
   filePath,
   absolutePath,
-  fileCache,
   original,
   edit: { updated, ...summary },
 }: WriteArgs) {
   try {
     await writeFile(absolutePath, updated, 'utf-8');
-    await fileCache.update(absolutePath);
   } catch (cause) {
     return Result.Error(describeIoFailure('write to', absolutePath, cause));
   }
