@@ -3,6 +3,7 @@ import {
   delegateTask,
   promptUserOptions,
   replaceInFile,
+  saveMemory,
   shell,
 } from './tool-registry';
 import { subAgentTools } from './sub-agent-tools';
@@ -15,6 +16,7 @@ export const toolRegistry = [
   shell,
   replaceInFile,
   createFile,
+  saveMemory,
   ...subAgentTools,
 ];
 

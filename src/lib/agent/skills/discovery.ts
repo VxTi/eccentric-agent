@@ -10,8 +10,8 @@ import { readSkillFile } from './parser';
 
 const SKILL_FILE_NAME = 'SKILL.md';
 
-export async function discoverSkillFiles(): Promise<AgentSkill[]> {
-  const directoryPath = getSkillsRootDirPath();
+export async function discoverSkillFiles(cwd: string): Promise<AgentSkill[]> {
+  const directoryPath = getSkillsRootDirPath(cwd);
   if (isNil(directoryPath) || !existsSync(directoryPath)) {
     return [];
   }

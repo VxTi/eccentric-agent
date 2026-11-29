@@ -4,6 +4,7 @@ import {
   type StatefulAgentSkill,
 } from './skills/model';
 import type { MCP } from './mcp/mcp';
+import type { Memory } from './agent-memory';
 import {
   type Nullable,
   isNil,
@@ -44,6 +45,7 @@ Spend a tool call only when it yields information you do not already have.
 interface StaticPromptProps {
   mcpServers: MCP[];
   skills: StatefulAgentSkill[];
+  memories?: readonly Memory[];
   cwd: string;
   gitIgnore: Set<string>;
 }
@@ -63,6 +65,7 @@ export async function constructSystemPrompt({
   cwd,
   gitIgnore,
   skills,
+  memories,
 }: StaticPromptProps): Promise<string> {
   const systemPrompt = await loadAgentFile({ cwd, ignored: gitIgnore });
   const mcpServerNames = await describeMcpServers(mcpServers);
@@ -77,6 +80,7 @@ export async function constructSystemPrompt({
     OPERATING_GUIDE,
     constructSkillsSystemPromptFragment(skills),
     constructAlwaysIncludedSkillsFragment(skills),
+    constructMemoriesFragment(memories ?? []),
     `The following MCP servers are available:\n${mcpServerNames}\nUse 'list_mcp_tools' to discover tools (no 'toolName' → name+description list; with a specific 'toolName' → that tool's full input/output schema). Always fetch the schema for a specific tool before invoking it via 'call_mcp_tool'.`,
   ]).join('\n\n');
 }
@@ -113,6 +117,17 @@ async function describeMcpServers(mcpServers: MCP[]): Promise<string> {
     })
   );
   return descriptions.join('\n');
+}
+
+function constructMemoriesFragment(
+  memories: readonly Memory[]
+): string | undefined {
+  if (memories.length === 0) return undefined;
+
+  return [
+    'You have the following memories from previous conversations. Use them as background context when relevant:',
+    ...memories.map(memory => `- ${memory.title}: ${memory.summary}`),
+  ].join('\n');
 }
 
 function constructAlwaysIncludedSkillsFragment(

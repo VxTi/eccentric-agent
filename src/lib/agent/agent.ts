@@ -53,6 +53,7 @@ export class Agent extends AgentBase {
         cwd: this.cwd,
         gitIgnore: this.getConfigValue(ConfigKey.IGNORED_FILES, new Set()),
         skills: this.skills,
+        memories: this.memory.memories,
       })
     );
     appSignal.addEventListener(

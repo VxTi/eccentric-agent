@@ -25,10 +25,13 @@ export type McpTool = PromiseResult<
 
 const protocolVersion: string = '2025-11-25';
 
-export async function loadMcpConfig(signal: AbortSignal): Promise<MCP[]> {
+export async function loadMcpConfig(
+  cwd: string,
+  signal: AbortSignal
+): Promise<MCP[]> {
   const mcpList: MCP[] = [];
 
-  for (const { name, config } of await discoverMcpConfigs()) {
+  for (const { name, config } of await discoverMcpConfigs(cwd)) {
     const mcpResult = await MCP.create(name, config, signal);
     if (mcpResult.ok) {
       mcpList.push(mcpResult.data);

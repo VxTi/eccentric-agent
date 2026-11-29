@@ -1,15 +1,16 @@
 import { type ModelMessage, type ToolSet } from 'ai';
 import { type EventCleanupFn } from '../events/events';
 import type { Message } from '../types/messages';
-import { Notifier as NotifierImpl, type Notifier } from '../events/notifier';
-import { FileCache as FileCacheImpl, type FileCache } from '../file-cache';
-import { TaskList as TaskListImpl, type TaskList } from '../tasks';
+import { Notifier } from '../events/notifier';
+import { FileCache } from '../file-cache';
+import { TaskList } from '../tasks';
 import { EventEmitter } from 'node:events';
 import { isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { type MaybePromise } from '../types/types';
 import { BitSet } from '../utils/bitset';
 import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
+import { AgentMemory } from './agent-memory';
 import { DEFAULT_MODEL, type ModelDefinition } from './inference';
 import { loadMcpConfig, type MCP } from './mcp/mcp';
 import { constructSkillStateReminder } from './system-prompt';
@@ -35,6 +36,8 @@ export const enum StatusFlag {
   LOADING_MCPS = 1 << 5,
   ERROR_LOADING_MCPS = 1 << 6,
   ERROR_STREAMING = 1 << 7,
+  LOADING_MEMORIES = 1 << 8,
+  ERROR_LOADING_MEMORIES = 1 << 9,
 }
 
 export enum ReasoningEffort {
@@ -106,6 +109,7 @@ export interface AgentBaseProps {
 export abstract class AgentBase extends EventEmitter<EventMap> {
   private _systemPrompt?: string;
   private readonly _taskList: TaskList;
+  private readonly _memory: AgentMemory;
   private readonly _fileCache: FileCache;
   private readonly _mcpServers = new Set<MCP>();
   private readonly _skills: StatefulSkillMap = new Map();
@@ -135,11 +139,12 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     super();
     this._signal = signal;
     this.cwd = cwd;
+    this._memory = new AgentMemory(cwd);
     this._systemPrompt = systemPrompt;
-    this._taskList = new TaskListImpl();
-    this._fileCache = new FileCacheImpl();
+    this._taskList = new TaskList();
+    this._fileCache = new FileCache();
     this._context = new ContextStore(cwd);
-    this._notifier = new NotifierImpl();
+    this._notifier = new Notifier();
     this._toolset = toolset;
     this._config = {
       reasoningEffort: ReasoningEffort.MEDIUM,
@@ -172,6 +177,10 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
 
   public get taskList(): TaskList {
     return this._taskList;
+  }
+
+  public get memory(): AgentMemory {
+    return this._memory;
   }
 
   public get fileCache(): FileCache {
@@ -275,7 +284,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
         set: [StatusFlag.LOADING_SKILLS],
         clear: [StatusFlag.ERROR_LOADING_SKILLS],
       });
-      const skills = await discoverSkillFiles();
+      const skills = await discoverSkillFiles(this.cwd);
       skills.forEach(skill => this.loadSkill(skill));
       return true;
     } catch {
@@ -293,7 +302,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
       clear: [StatusFlag.ERROR_LOADING_MCPS],
     });
     try {
-      const servers = await loadMcpConfig(this._signal);
+      const servers = await loadMcpConfig(this.cwd, this._signal);
       servers.forEach(server => this.registerMcpServer(server));
       this._status.clear(StatusFlag.LOADING_MCPS);
       return true;
@@ -310,6 +319,25 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
 
   protected registerMcpServer(mcpServer: MCP): void {
     this._mcpServers.add(mcpServer);
+  }
+
+  public async loadMemories(): Promise<boolean> {
+    this._status.update({
+      set: [StatusFlag.LOADING_MEMORIES],
+      clear: [StatusFlag.ERROR_LOADING_MEMORIES],
+    });
+    try {
+      await this._memory.load();
+      this.invalidateSystemPrompt();
+      this._status.clear(StatusFlag.LOADING_MEMORIES);
+      return true;
+    } catch {
+      this._status.update({
+        set: [StatusFlag.ERROR_LOADING_MEMORIES],
+        clear: [StatusFlag.LOADING_MEMORIES],
+      });
+      return false;
+    }
   }
 
   public async getSystemPrompt(): Promise<string> {

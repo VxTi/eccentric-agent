@@ -66,6 +66,7 @@ export function AgentProvider({
   // the store, so this provider never creates or replaces it.
   useEffect(() => {
     void agent.loadSkills();
+    void agent.loadMemories();
 
     if (Features.MCP) void agent.loadMcpServers();
 

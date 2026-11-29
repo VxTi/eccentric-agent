@@ -151,10 +151,14 @@ function makeTool(
           })
       );
 
-      channel.notify({
-        loading: true,
-        content: tool.inputToString({ agent, input, channel }),
-      });
+      const quiet = tool.quiet === true;
+
+      if (!quiet) {
+        channel.notify({
+          loading: true,
+          content: tool.inputToString({ agent, input, channel }),
+        });
+      }
 
       const approvalResult = await approveToolUse({
         tool,
@@ -173,8 +177,15 @@ function makeTool(
         tool.handle({ agent, input, channel, signal })
       );
 
-      if (result.ok) {
+      if (!result.ok) {
+        channel.notify({
+          loading: false,
+          failure: true,
+          content: chalk.red(`\`${name}\` failed: ${result.error.trim()}`),
+        });
+      } else if (!quiet) {
         const { data: output, context = {} } = result.data;
+
         channel.notify({
           loading: false,
           content: `${basicHighlightFormatting('→')} ${tool
@@ -182,13 +193,8 @@ function makeTool(
             .trim()}`,
           parts: tool.outputToParts?.({ agent, output, channel, context }),
         });
-      } else {
-        channel.notify({
-          loading: false,
-          failure: true,
-          content: chalk.red(`\`${name}\` failed: ${result.error.trim()}`),
-        });
       }
+
       notifier.unsubscribe(toolCallId);
 
       // Exclude metadata from result to omit from model context window.

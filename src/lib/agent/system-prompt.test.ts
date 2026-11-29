@@ -48,6 +48,70 @@ describe('constructSystemPrompt', () => {
   });
 });
 
+describe('constructSystemPrompt memories fragment', () => {
+  it('includes the title and summary of a saved memory', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'eccentric-prompt-'));
+
+    const prompt = await constructSystemPrompt({
+      mcpServers: [],
+      cwd,
+      gitIgnore: new Set(),
+      skills: [],
+      memories: [
+        {
+          title: 'User prefers pnpm',
+          summary: 'Package manager is pnpm, never npm.',
+        },
+      ],
+    });
+
+    expect(prompt).toContain('User prefers pnpm');
+    expect(prompt).toContain('Package manager is pnpm, never npm.');
+  });
+
+  it('omits the memories fragment when there are no memories', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'eccentric-prompt-'));
+
+    const prompt = await constructSystemPrompt({
+      mcpServers: [],
+      cwd,
+      gitIgnore: new Set(),
+      skills: [],
+      memories: [],
+    });
+
+    expect(prompt).not.toContain('The following memories');
+  });
+
+  it('renders multiple memories as a list', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'eccentric-prompt-'));
+
+    const prompt = await constructSystemPrompt({
+      mcpServers: [],
+      cwd,
+      gitIgnore: new Set(),
+      skills: [],
+      memories: [
+        {
+          title: 'User prefers pnpm',
+          summary: 'Package manager is pnpm, never npm.',
+        },
+        {
+          title: 'Vitest over jest',
+          summary: 'All tests run through vitest.',
+        },
+      ],
+    });
+
+    expect(prompt).toContain(
+      '- User prefers pnpm: Package manager is pnpm, never npm.'
+    );
+    expect(prompt).toContain(
+      '- Vitest over jest: All tests run through vitest.'
+    );
+  });
+});
+
 describe('constructSkillStateReminder', () => {
   it('includes the name and content of an activated skill', () => {
     const reminder = constructSkillStateReminder({

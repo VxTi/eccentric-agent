@@ -11,6 +11,7 @@ const errorFlagLabels = new Map<StatusFlag, string>([
   [StatusFlag.COMPACTING_CONTEXT_FAILED, 'context compaction failed'],
   [StatusFlag.ERROR_LOADING_SKILLS, 'skill loading failed'],
   [StatusFlag.ERROR_LOADING_MCPS, 'mcp loading failed'],
+  [StatusFlag.ERROR_LOADING_MEMORIES, 'memory loading failed'],
   [StatusFlag.ERROR_STREAMING, 'streaming failed'],
 ]);
 

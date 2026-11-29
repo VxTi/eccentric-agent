@@ -11,8 +11,10 @@ export interface DiscoveredMcpConfig {
   config: mcp.Config;
 }
 
-export async function discoverMcpConfigs(): Promise<DiscoveredMcpConfig[]> {
-  const filePath = getMcpFilePath();
+export async function discoverMcpConfigs(
+  cwd: string
+): Promise<DiscoveredMcpConfig[]> {
+  const filePath = getMcpFilePath(cwd);
   if (isNil(filePath) || !fs.existsSync(filePath)) return [];
 
   const content = await fs.promises.readFile(filePath, 'utf8');
