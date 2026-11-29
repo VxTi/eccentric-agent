@@ -9,9 +9,11 @@ const CHUNK_SIZE = 40;
 const CHUNK_OVERLAP = 10;
 const MAX_CHUNKS = 5;
 const MAX_OUTPUT_LENGTH = 8000;
+const MAX_FILE_BYTES = 512 * 1024; // 512 KB
+const MAX_LINE_LENGTH = 2000;
 
 const MENTION_PATTERN = /@(\S+)/g;
-const TRAILING_PUNCTUATION = /[.,;:!?)\]]+$/;
+const TRAILING_PUNCTUATION_PATTERN = /[.,;:!?)\]]+$/;
 
 const CONTEXT_HEADER = [
   '<attached-file-context>',
@@ -19,26 +21,41 @@ const CONTEXT_HEADER = [
 ].join('\n');
 const CONTEXT_CLOSE = '\n</attached-file-context>';
 
-interface FileChunk {
+interface Chunk {
   id: string;
-  filePath: string;
+  // 1-based, end-inclusive line numbers into the owning file.
   start: number;
   end: number;
-  lines: string[];
-  text: string;
 }
 
-interface CachedChunks {
+interface IndexedFile {
+  filePath: string;
   mtimeMs: number;
-  chunks: FileChunk[];
+  lineEnding: string;
+  lines: string[];
+  chunks: Chunk[];
+  index: MiniSearch<Chunk>;
 }
 
-const CHUNK_CACHE_LIMIT = 256;
-type HashId = string;
-const chunkCache = new Map<HashId, CachedChunks>();
+interface ChunkMatch {
+  entry: IndexedFile;
+  chunk: Chunk;
+  score: number;
+}
+
+interface LineSpan {
+  entry: IndexedFile;
+  // 1-based, end-inclusive line numbers into entry's file.
+  start: number;
+  end: number;
+}
+
+const INDEXED_FILE_CACHE_LIMIT = 256;
+type CacheKey = string;
+const indexedFileCache = new Map<CacheKey, IndexedFile>();
 
 export function resetFileExcerptCache(): void {
-  chunkCache.clear();
+  indexedFileCache.clear();
 }
 
 export function extractMentionedPaths(input: string): string[] {
@@ -46,14 +63,14 @@ export function extractMentionedPaths(input: string): string[] {
   const paths: string[] = [];
 
   for (const match of input.matchAll(MENTION_PATTERN)) {
-    const token = match[1];
-    if (isNil(token)) continue;
+    const mentionToken = match[1];
+    if (isNil(mentionToken)) continue;
 
-    const mentioned = token.replace(TRAILING_PUNCTUATION, '');
-    if (mentioned.length === 0 || seen.has(mentioned)) continue;
+    const mention = mentionToken.replace(TRAILING_PUNCTUATION_PATTERN, '');
+    if (mention.length === 0 || seen.has(mention)) continue;
 
-    seen.add(mentioned);
-    paths.push(mentioned);
+    seen.add(mention);
+    paths.push(mention);
   }
 
   return paths;
@@ -64,118 +81,225 @@ export async function retrieveFileExcerpts(
   query: string,
   cwd: string
 ): Promise<string | undefined> {
-  const chunks = (await Promise.all(paths.map(p => readChunks(p, cwd)))).flat();
-  if (chunks.length === 0) return undefined;
+  const uniquePaths = Array.from(new Set(paths));
+  const queryWithoutMentions = queryWithoutMentionTokens(query, uniquePaths);
+  const indexedFiles = (
+    await Promise.all(
+      uniquePaths.map(filePath => loadIndexedFile(filePath, cwd))
+    )
+  ).filter((entry): entry is IndexedFile => isNotNil(entry));
 
-  const index = new MiniSearch<FileChunk>({ fields: ['text'] });
-  index.addAll(chunks);
+  const chunkMatches: ChunkMatch[] = [];
 
-  const chunkById = new Map(chunks.map(chunk => [chunk.id, chunk]));
-  const selected: FileChunk[] = [];
-  const results = index.search(query) as readonly {
-    id: string;
-    score: number;
-  }[];
+  indexedFiles.forEach(entry => {
+    const chunkById = new Map(entry.chunks.map(chunk => [chunk.id, chunk]));
 
-  for (const result of results) {
-    if (result.score <= 0) continue;
+    entry.index.search(queryWithoutMentions).forEach(result => {
+      const chunk = chunkById.get(result.id as string);
+      if (result.score <= 0 || isNil(chunk)) return;
 
-    const chunk = chunkById.get(result.id);
-    if (isNil(chunk)) continue;
+      chunkMatches.push({ entry, chunk, score: result.score });
+    });
+  });
 
-    selected.push(chunk);
-    if (selected.length === MAX_CHUNKS) break;
-  }
+  chunkMatches.sort((a, b) => b.score - a.score);
+  const topMatches = chunkMatches.slice(0, MAX_CHUNKS);
+  if (isEmptyArray(topMatches)) return undefined;
 
-  if (isEmptyArray(selected)) return undefined;
-
-  return formatFileAttachments(selected);
+  return formatExcerpts(mergeAdjacentLineSpans(topMatches));
 }
 
-async function readChunks(filePath: string, cwd: string): Promise<FileChunk[]> {
+function queryWithoutMentionTokens(query: string, paths: string[]): string {
+  let queryWithoutMentions = query;
+
+  paths.forEach(mention => {
+    queryWithoutMentions = queryWithoutMentions
+      .replaceAll(`\`${mention}\``, ' ')
+      .replaceAll(mention, ' ');
+  });
+  return queryWithoutMentions.trim().length === 0
+    ? query
+    : queryWithoutMentions;
+}
+
+async function loadIndexedFile(
+  filePath: string,
+  cwd: string
+): Promise<IndexedFile | undefined> {
   const absolute = path.resolve(cwd, filePath);
+  const key = toCacheKey(cwd, absolute);
   try {
     const stats = await fs.stat(absolute);
-    const cached = chunkCache.get(cacheKey(cwd, absolute));
-    if (isNotNil(cached) && cached.mtimeMs === stats.mtimeMs) {
-      return cached.chunks;
+    const cached = indexedFileCache.get(key);
+    if (isNotNil(cached) && cached.mtimeMs === stats.mtimeMs) return cached;
+    if (stats.size > MAX_FILE_BYTES) {
+      return cacheIndexedFile(
+        key,
+        emptyIndexedFile(cwd, absolute, stats.mtimeMs)
+      );
     }
     const content = await fs.readFile(absolute, 'utf8');
-    const chunks = chunksOf(path.relative(cwd, absolute), content);
-    storeChunks(cwd, absolute, { mtimeMs: stats.mtimeMs, chunks });
-    return chunks;
+    if (isBinaryLike(content)) {
+      return cacheIndexedFile(
+        key,
+        emptyIndexedFile(cwd, absolute, stats.mtimeMs)
+      );
+    }
+    return cacheIndexedFile(
+      key,
+      buildIndexedFile(cwd, absolute, content, stats.mtimeMs)
+    );
   } catch {
     // Unreadable, missing, or deleted-since-cached files are silently skipped.
-    chunkCache.delete(cacheKey(cwd, absolute));
-    return [];
+    indexedFileCache.delete(key);
+    return undefined;
   }
 }
 
-function cacheKey(cwd: string, absolute: string): HashId {
+function toCacheKey(cwd: string, absolute: string): CacheKey {
   return `${cwd}\u0000${absolute}`;
 }
 
-function storeChunks(cwd: string, absolute: string, entry: CachedChunks): void {
+function cacheIndexedFile(key: CacheKey, entry: IndexedFile): IndexedFile {
   if (
-    chunkCache.size >= CHUNK_CACHE_LIMIT &&
-    !chunkCache.has(cacheKey(cwd, absolute))
+    indexedFileCache.size >= INDEXED_FILE_CACHE_LIMIT &&
+    !indexedFileCache.has(key)
   ) {
-    const oldest = chunkCache.keys().next().value;
-    if (isNotNil(oldest)) chunkCache.delete(oldest);
+    // Map iterates in insertion order, so the first key is the oldest entry.
+    const oldest = indexedFileCache.keys().next().value;
+    if (isNotNil(oldest)) indexedFileCache.delete(oldest);
   }
-  chunkCache.set(cacheKey(cwd, absolute), entry);
+  indexedFileCache.set(key, entry);
+  return entry;
 }
 
-function chunksOf(filePath: string, content: string): FileChunk[] {
-  const eol = detectLineEnding(content);
+function buildIndexedFile(
+  cwd: string,
+  absolute: string,
+  content: string,
+  mtimeMs: number
+): IndexedFile {
+  const filePath = path.relative(cwd, absolute);
+  const lineEnding = detectLineEnding(content);
   const lines = content.split(LINE_BREAK);
-  const chunks: FileChunk[] = [];
+  const chunks = computeChunkLineRanges(filePath, lines.length);
+  const index = new MiniSearch<Chunk>({
+    fields: ['text'],
+    storeFields: [],
+    extractField: (chunk, fieldName) =>
+      fieldName === 'text'
+        ? chunkText(lines, chunk, lineEnding)
+        : chunk[fieldName as keyof Chunk],
+  });
+  index.addAll(chunks);
+  return { filePath, mtimeMs, lineEnding, lines, chunks, index };
+}
 
-  for (
-    let start = 0;
-    start < lines.length;
-    start += CHUNK_SIZE - CHUNK_OVERLAP
-  ) {
-    const end = Math.min(start + CHUNK_SIZE, lines.length);
-    const chunkLines = lines.slice(start, end);
+function emptyIndexedFile(
+  cwd: string,
+  absolute: string,
+  mtimeMs: number
+): IndexedFile {
+  return {
+    filePath: path.relative(cwd, absolute),
+    mtimeMs,
+    lineEnding: LINE_BREAK.source,
+    lines: [],
+    chunks: [],
+    index: new MiniSearch<Chunk>({ fields: ['text'], storeFields: [] }),
+  };
+}
+
+function computeChunkLineRanges(filePath: string, lineCount: number): Chunk[] {
+  const chunks: Chunk[] = [];
+
+  for (let start = 0; start < lineCount; start += CHUNK_SIZE - CHUNK_OVERLAP) {
+    const end = Math.min(start + CHUNK_SIZE, lineCount);
     chunks.push({
       id: `${filePath}:${start + 1}-${end}`,
-      filePath,
       start: start + 1,
       end,
-      lines: chunkLines,
-      text: chunkLines.join(eol),
     });
-    if (end === lines.length) break;
+    if (end === lineCount) break;
   }
 
   return chunks;
 }
 
-function formatFileAttachments(chunks: FileChunk[]): string {
-  let output = CONTEXT_HEADER;
+function chunkText(lines: string[], chunk: Chunk, lineEnding: string): string {
+  return lines.slice(chunk.start - 1, chunk.end).join(lineEnding);
+}
 
-  for (const chunk of chunks) {
-    const block = `\n\n${formatFileChunk(chunk)}`;
+function isBinaryLike(content: string): boolean {
+  // NUL bytes and very long lines come from binary or minified files,
+  // whose excerpts would be unusable in a prompt.
+  return content.includes('\0') || hasOverlongLine(content);
+}
+
+function hasOverlongLine(content: string): boolean {
+  let start = 0;
+  while (start < content.length) {
+    const lineEnd = content.indexOf('\n', start);
+    const end = lineEnd === -1 ? content.length : lineEnd;
+    if (end - start > MAX_LINE_LENGTH) return true;
+    if (lineEnd === -1) break;
+    start = lineEnd + 1;
+  }
+  return false;
+}
+
+function mergeAdjacentLineSpans(chunkMatches: ChunkMatch[]): LineSpan[] {
+  const chunksByFile = new Map<IndexedFile, Chunk[]>();
+  for (const match of chunkMatches) {
+    const chunks = chunksByFile.get(match.entry);
+    if (isNil(chunks)) chunksByFile.set(match.entry, [match.chunk]);
+    else chunks.push(match.chunk);
+  }
+
+  const spans: LineSpan[] = [];
+  for (const [entry, chunks] of chunksByFile) {
+    chunks.sort((a, b) => a.start - b.start);
+    let currentSpan: LineSpan | undefined;
+    for (const chunk of chunks) {
+      if (isNotNil(currentSpan) && chunk.start <= currentSpan.end + 1) {
+        currentSpan.end = Math.max(currentSpan.end, chunk.end);
+      } else {
+        currentSpan = { entry, start: chunk.start, end: chunk.end };
+        spans.push(currentSpan);
+      }
+    }
+  }
+  return spans;
+}
+
+function formatExcerpts(spans: LineSpan[]): string | undefined {
+  let output = CONTEXT_HEADER;
+  let hasAttachedExcerpt = false;
+
+  for (const span of spans) {
+    const excerptBlock = `\n\n${formatSpan(span)}`;
     if (
-      output.length + block.length + CONTEXT_CLOSE.length >
+      output.length + excerptBlock.length + CONTEXT_CLOSE.length >
       MAX_OUTPUT_LENGTH
     ) {
       break;
     }
-    output += block;
+    output += excerptBlock;
+    hasAttachedExcerpt = true;
   }
 
-  return `${output}${CONTEXT_CLOSE}`;
+  return hasAttachedExcerpt ? `${output}${CONTEXT_CLOSE}` : undefined;
 }
 
-function formatFileChunk(chunk: FileChunk): string {
-  const width = String(chunk.end).length;
-  const numbered = chunk.lines
+function formatSpan(span: LineSpan): string {
+  const lineNumberWidth = String(span.end).length;
+  const numberedLines = span.entry.lines
+    .slice(span.start - 1, span.end)
     .map(
-      (line, index) => `${String(chunk.start + index).padStart(width)}\t${line}`
+      (line, index) =>
+        `${String(span.start + index).padStart(lineNumberWidth)}\t${line}`
     )
     .join('\n');
 
-  return `${chunk.filePath} (lines ${chunk.start}-${chunk.end}):\n${numbered}`;
+  return `${span.entry.filePath} (lines ${span.start}-${span.end}):\n${numberedLines}`;
 }
