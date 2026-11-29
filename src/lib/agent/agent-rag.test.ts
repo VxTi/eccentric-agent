@@ -1,16 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
 import type { ModelMessage } from 'ai';
 import * as ai from 'ai';
 import {
   createAgent,
   mockSuccessfulStream,
 } from '@__testutils__/agent-fixtures';
+import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
 import { type Agent } from './agent';
 import { AgentEvents } from './agent-base';
 import { type ContextStore } from './context-store';
+
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsModule(actual);
+});
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
+
+vi.mock('fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
 
 const streamTextMock = vi.spyOn(ai, 'streamText');
 const discoverSkillFilesMock = vi.hoisted(() => vi.fn());
@@ -24,20 +40,19 @@ vi.mock('./system-prompt', () => ({
   constructSkillStateReminder: vi.fn(() => null),
 }));
 
-let tmpDir: string;
+const fixtureDir = '/agent-rag-test';
 
-beforeEach(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eccentric-rag-test-'));
-  await fs.writeFile(
-    path.join(tmpDir, 'notes.md'),
+beforeEach(() => {
+  resetFakeFs();
+  fakeFs.files.set(
+    `${fixtureDir}/notes.md`,
     'wombat husbandry notes\nthe counter increments each day'
   );
 });
 
-afterEach(async () => {
+afterEach(() => {
   streamTextMock.mockReset();
   discoverSkillFilesMock.mockReset();
-  await fs.rm(tmpDir, { recursive: true, force: true });
 });
 
 function contextOf(agent: Agent): ContextStore {
@@ -62,7 +77,7 @@ function partsOf(message: ModelMessage): { text?: string }[] {
 describe('Agent lexical RAG', () => {
   it('attaches retrieved excerpts to the message sent to the model', async () => {
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
-    const agent = createAgent(tmpDir);
+    const agent = createAgent(fixtureDir);
 
     await agent.submitMessage('how does the counter work', {
       referencedFiles: ['notes.md'],
@@ -78,7 +93,7 @@ describe('Agent lexical RAG', () => {
 
   it('keeps the stored context free of the attached excerpts', async () => {
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
-    const agent = createAgent(tmpDir);
+    const agent = createAgent(fixtureDir);
 
     await agent.submitMessage('how does the counter work', {
       referencedFiles: ['notes.md'],
@@ -92,7 +107,7 @@ describe('Agent lexical RAG', () => {
 
   it('sends a plain message when the referenced file cannot be read', async () => {
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
-    const agent = createAgent(tmpDir);
+    const agent = createAgent(fixtureDir);
 
     await agent.submitMessage('what about the counter', {
       referencedFiles: ['missing.md'],
@@ -103,7 +118,7 @@ describe('Agent lexical RAG', () => {
   });
 
   it('computes excerpts for a queued message when the queue drains it', async () => {
-    const agent = createAgent(tmpDir);
+    const agent = createAgent(fixtureDir);
     const queueSizes: number[] = [];
     agent.on(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, (count: number) =>
       queueSizes.push(count)

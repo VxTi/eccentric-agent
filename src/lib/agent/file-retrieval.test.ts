@@ -1,17 +1,39 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
 import { extractMentionedPaths, retrieveFileExcerpts } from './file-retrieval';
 
-let tmpDir: string;
-
-beforeEach(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'eccentric-test-'));
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsModule(actual);
 });
 
-afterEach(async () => {
-  await fs.rm(tmpDir, { recursive: true, force: true });
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
+
+vi.mock('fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
+
+const fixtureDir = '/file-retrieval-test';
+
+beforeEach(() => {
+  resetFakeFs();
+  fakeFs.files.set(`${fixtureDir}/real.txt`, 'wombat husbandry basics\n');
+  fakeFs.files.set(
+    `${fixtureDir}/a.txt`,
+    'completely unrelated ordinary words\n'
+  );
+  fakeFs.files.set(
+    `${fixtureDir}/guide.txt`,
+    'alpha intro\nbeta details\ngamma summary'
+  );
+  fakeFs.files.set(`${fixtureDir}/sub/deep.txt`, 'quokka habitat notes');
 });
 
 describe('extractMentionedPaths', () => {
@@ -45,12 +67,12 @@ describe('retrieveFileExcerpts', () => {
       (_, i) => `line ${i + 1} protocol note`
     );
     lines[54] = 'line 55 protocol note zanzibar zanzibar zanzibar';
-    await fs.writeFile(path.join(tmpDir, 'notes.md'), `${lines.join('\n')}\n`);
+    fakeFs.files.set(`${fixtureDir}/notes.md`, `${lines.join('\n')}\n`);
 
     const excerpt = await retrieveFileExcerpts(
       ['notes.md'],
       'zanzibar protocol',
-      tmpDir
+      fixtureDir
     );
 
     expect(excerpt).toContain('notes.md (lines 31-70):');
@@ -60,15 +82,10 @@ describe('retrieveFileExcerpts', () => {
   });
 
   it('silently skips files that cannot be read', async () => {
-    await fs.writeFile(
-      path.join(tmpDir, 'real.txt'),
-      'wombat husbandry basics\n'
-    );
-
     const excerpt = await retrieveFileExcerpts(
       ['missing.txt', 'real.txt'],
       'wombat husbandry',
-      tmpDir
+      fixtureDir
     );
 
     expect(excerpt).toContain('real.txt');
@@ -76,23 +93,17 @@ describe('retrieveFileExcerpts', () => {
   });
 
   it('returns undefined when no chunk matches the query', async () => {
-    await fs.writeFile(
-      path.join(tmpDir, 'a.txt'),
-      'completely unrelated ordinary words\n'
-    );
-
     expect(
-      await retrieveFileExcerpts(['a.txt'], 'zzzqqqxyzzy', tmpDir)
+      await retrieveFileExcerpts(['a.txt'], 'zzzqqqxyzzy', fixtureDir)
     ).toBeUndefined();
   });
 
   it('wraps the output in the attached-file-context block', async () => {
-    await fs.writeFile(
-      path.join(tmpDir, 'guide.txt'),
-      'alpha intro\nbeta details\ngamma summary'
+    const excerpt = await retrieveFileExcerpts(
+      ['guide.txt'],
+      'gamma',
+      fixtureDir
     );
-
-    const excerpt = await retrieveFileExcerpts(['guide.txt'], 'gamma', tmpDir);
 
     expect(excerpt).toBeDefined();
     expect(excerpt!.startsWith('<attached-file-context>\n')).toBe(true);
@@ -101,12 +112,11 @@ describe('retrieveFileExcerpts', () => {
   });
 
   it('numbers chunk lines with the real file line numbers', async () => {
-    await fs.writeFile(
-      path.join(tmpDir, 'guide.txt'),
-      'alpha intro\nbeta details\ngamma summary'
+    const excerpt = await retrieveFileExcerpts(
+      ['guide.txt'],
+      'gamma',
+      fixtureDir
     );
-
-    const excerpt = await retrieveFileExcerpts(['guide.txt'], 'gamma', tmpDir);
 
     expect(excerpt).toContain('guide.txt (lines 1-3):');
     expect(excerpt).toContain('2\tbeta details');
@@ -114,19 +124,13 @@ describe('retrieveFileExcerpts', () => {
   });
 
   it('resolves paths against cwd and reports them relative to cwd', async () => {
-    await fs.mkdir(path.join(tmpDir, 'sub'));
-    await fs.writeFile(
-      path.join(tmpDir, 'sub', 'deep.txt'),
-      'quokka habitat notes'
-    );
-
     const excerpt = await retrieveFileExcerpts(
       ['sub/deep.txt'],
       'quokka habitat',
-      tmpDir
+      fixtureDir
     );
 
     expect(excerpt).toContain('sub/deep.txt (lines 1-1):');
-    expect(excerpt).not.toContain(tmpDir);
+    expect(excerpt).not.toContain(fixtureDir);
   });
 });
