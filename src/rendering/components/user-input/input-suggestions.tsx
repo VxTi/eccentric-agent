@@ -29,7 +29,7 @@ import { Position, ellipsize } from '../../../lib/utils/string-utils';
 import { useInputArea } from '../../context/user-input-context';
 import { useMouse, usePointerFocus, useScroll, useAgent } from '../../hooks';
 
-const MAX_SUGGESTION_COUNT = 14;
+const MAX_SUGGESTION_COUNT = 10;
 // Breathing room between the suggestion list and the right edge of the
 // container, subtracted when sizing the command/description columns.
 const EDGE_MARGIN = 6;

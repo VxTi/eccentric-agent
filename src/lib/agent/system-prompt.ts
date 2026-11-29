@@ -65,7 +65,7 @@ export async function constructSystemPrompt({
   gitIgnore,
   skills,
 }: StaticPromptProps): Promise<string> {
-  const systemPrompt = await loadSystemPrompt({ cwd, ignored: gitIgnore });
+  const systemPrompt = await loadAgentFile({ cwd, ignored: gitIgnore });
   const mcpServerNames = await describeMcpServers(mcpServers);
 
   return compact([
@@ -156,10 +156,15 @@ function renderSkillBodies(skills: StatefulAgentSkill[]): string {
     .join('\n\n---\n\n');
 }
 
-async function loadSystemPrompt(globOptions: {
+interface AgentFileSearchOptions {
   cwd: string;
   ignored: Set<string>;
-}): Promise<string> {
+}
+
+async function loadAgentFile({
+  cwd,
+  ignored,
+}: AgentFileSearchOptions): Promise<string> {
   const supportedFileNames: string[] = [
     'AGENTS',
     'AGENT',
@@ -170,8 +175,8 @@ async function loadSystemPrompt(globOptions: {
   ];
   const agentFile = await Array.fromAsync(
     fs.promises.glob(`**/{${supportedFileNames.join(',')}}.md`, {
-      cwd: globOptions.cwd,
-      exclude: Array.from(globOptions.ignored),
+      cwd,
+      exclude: Array.from(ignored),
     })
   );
   const firstFile = first(agentFile);

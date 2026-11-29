@@ -38,7 +38,7 @@ const defaultOptions: TerminalMarked.RendererOptions = {
   code: chalk.yellow,
   blockquote: chalk.gray.italic,
   html: chalk.gray,
-  hr: chalk.reset,
+  hr: chalk.dim.strikethrough,
   listitem: chalk.reset,
   table: chalk.reset,
   paragraph: chalk.reset,
@@ -229,7 +229,7 @@ export class TerminalRenderer extends Renderer {
   }
 
   public override hr(): string {
-    const dashes = '-'.repeat(this.width);
+    const dashes = '－'.repeat(this.width);
 
     return this.config.hr?.(dashes) ?? dashes;
   }

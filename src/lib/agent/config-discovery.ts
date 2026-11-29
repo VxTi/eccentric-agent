@@ -3,11 +3,11 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const rootDirname = '.agents';
+const rootDirNames = ['.agents', '.claude'];
 
 function resolveAgentsPath(itemName: string): string | undefined {
-  const candidates = [process.cwd(), os.homedir()].map(base =>
-    path.join(base, rootDirname, itemName)
+  const candidates = [process.cwd(), os.homedir()].flatMap(base =>
+    rootDirNames.map(rootDirname => path.join(base, rootDirname, itemName))
   );
 
   const existing = candidates.find(candidate => existsSync(candidate));
