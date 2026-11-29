@@ -131,7 +131,9 @@ async function loadIndexedFile(
   try {
     const stats = await fs.stat(absolute);
     const cached = indexedFileCache.get(key);
-    if (isNotNil(cached) && cached.mtimeMs === stats.mtimeMs) return cached;
+    if (isNotNil(cached) && cached.mtimeMs === stats.mtimeMs) {
+      return cacheIndexedFile(key, cached);
+    }
     if (stats.size > MAX_FILE_BYTES) {
       return cacheIndexedFile(
         key,
@@ -165,10 +167,14 @@ function cacheIndexedFile(key: CacheKey, entry: IndexedFile): IndexedFile {
     indexedFileCache.size >= INDEXED_FILE_CACHE_LIMIT &&
     !indexedFileCache.has(key)
   ) {
-    // Map iterates in insertion order, so the first key is the oldest entry.
+    // Map iterates in insertion order, so the first key is the least recently
+    // used entry; reinserting on access keeps hot entries alive.
     const oldest = indexedFileCache.keys().next().value;
     if (isNotNil(oldest)) indexedFileCache.delete(oldest);
   }
+  // Map.set keeps an existing key's original position, so delete first to
+  // move the entry to the back; the first key is then the least recently used.
+  indexedFileCache.delete(key);
   indexedFileCache.set(key, entry);
   return entry;
 }

@@ -382,4 +382,27 @@ describe('excerpt cache', () => {
 
     expect(fakeFs.readFile.mock.calls.length).toBe(readsAfterWarmup + 1);
   });
+
+  it('keeps a recently used entry over an untouched older one', async () => {
+    const names = Array.from({ length: 256 }, (_, i) => `evict-${i}.txt`);
+    names.forEach((name, i) =>
+      writeContentFile(name, `eviction marker ${i}\n`)
+    );
+
+    await primeFileExcerptCache(names, 'eviction marker', fixtureDir);
+    const readsAfterWarmup = fakeFs.readFile.mock.calls.length;
+
+    await retrieveFileExcerpts(['evict-0.txt'], 'eviction marker', fixtureDir);
+
+    writeContentFile('evict-256.txt', 'eviction marker 256\n');
+    await retrieveFileExcerpts(
+      ['evict-256.txt'],
+      'eviction marker',
+      fixtureDir
+    );
+    expect(fakeFs.readFile.mock.calls.length).toBe(readsAfterWarmup + 1);
+
+    await retrieveFileExcerpts(['evict-0.txt'], 'eviction marker', fixtureDir);
+    expect(fakeFs.readFile.mock.calls.length).toBe(readsAfterWarmup + 1);
+  });
 });
