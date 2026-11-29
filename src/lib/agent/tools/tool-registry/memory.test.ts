@@ -1,10 +1,8 @@
 import type { NotifierChannel } from '../../../../lib/events/notifier';
 import type { ToolChannelParams } from '../tool-definition';
-import { createAgent } from '@__testutils__/agent-fixtures';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAgent } from '@__testutils__/agent-fixtures';
+import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
 import { saveMemory } from './memory';
 
 const configDiscovery = vi.hoisted(() => ({
@@ -28,6 +26,18 @@ vi.mock('../../config-discovery', async () => {
   };
 });
 
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsModule(actual);
+});
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
+
 type HandleResult = Awaited<ReturnType<typeof saveMemory.handle>>;
 
 const channel = {
@@ -35,9 +45,7 @@ const channel = {
   addInterceptor: () => {},
 } as unknown as NotifierChannel<ToolChannelParams>;
 
-async function makeTmpCwd(): Promise<string> {
-  return mkdtemp(join(tmpdir(), 'eccentric-memory-tool-'));
-}
+const fakeCwd = '/memory-tool-test';
 
 function run(
   agent: Parameters<typeof saveMemory.handle>[0]['agent'],
@@ -53,15 +61,14 @@ function run(
   );
 }
 
-describe('save_memory', () => {
-  beforeEach(() => {
-    configDiscovery.baseDir = undefined;
-  });
+beforeEach(() => {
+  resetFakeFs();
+  configDiscovery.baseDir = fakeCwd;
+});
 
+describe('save_memory', () => {
   it('stores the memory on the agent and returns it', async () => {
-    const cwd = await makeTmpCwd();
-    configDiscovery.baseDir = cwd;
-    const agent = createAgent(cwd);
+    const agent = createAgent(fakeCwd);
     const result = await run(agent, { title: 'X', summary: 'Y' });
 
     expect(result.ok).toBe(true);
@@ -71,9 +78,7 @@ describe('save_memory', () => {
   });
 
   it('accumulates sequential saves in order', async () => {
-    const cwd = await makeTmpCwd();
-    configDiscovery.baseDir = cwd;
-    const agent = createAgent(cwd);
+    const agent = createAgent(fakeCwd);
     await run(agent, { title: 'first', summary: 'one' });
     await run(agent, { title: 'second', summary: 'two' });
 
@@ -84,9 +89,7 @@ describe('save_memory', () => {
   });
 
   it('mentions the title in its output string', async () => {
-    const cwd = await makeTmpCwd();
-    configDiscovery.baseDir = cwd;
-    const agent = createAgent(cwd);
+    const agent = createAgent(fakeCwd);
     const result = await run(agent, { title: 'alpha', summary: 'sum' });
 
     if (!result.ok) throw new Error('expected a successful handle result');
@@ -101,9 +104,7 @@ describe('save_memory', () => {
   });
 
   it('does not invalidate the cached system prompt', async () => {
-    const cwd = await makeTmpCwd();
-    configDiscovery.baseDir = cwd;
-    const promptAgent = createAgent(cwd);
+    const promptAgent = createAgent(fakeCwd);
     const before = await promptAgent.getSystemPrompt();
 
     await promptAgent.memory.save({ title: 'T', summary: 'S' });
@@ -114,35 +115,27 @@ describe('save_memory', () => {
 });
 
 describe('save_memory across sessions', () => {
-  beforeEach(() => {
-    configDiscovery.baseDir = undefined;
-  });
-
   it('persists the memory to MEMORY.md on disk', async () => {
-    const cwd = await makeTmpCwd();
-    configDiscovery.baseDir = cwd;
-    const agent = createAgent(cwd);
+    const agent = createAgent(fakeCwd);
 
     await run(agent, {
       title: 'Prefers pnpm',
       summary: 'Uses pnpm, never npm.',
     });
 
-    const content = await readFile(join(cwd, 'MEMORY.md'), 'utf-8');
+    const content = fakeFs.files.get(`${fakeCwd}/MEMORY.md`);
     expect(content).toContain('Prefers pnpm');
     expect(content).toContain('Uses pnpm, never npm.');
   });
 
   it('a new agent on the same config dir loads the memory and renders it in the system prompt', async () => {
-    const cwd = await makeTmpCwd();
-    configDiscovery.baseDir = cwd;
-    const agent = createAgent(cwd);
+    const agent = createAgent(fakeCwd);
     await run(agent, {
       title: 'Prefers pnpm',
       summary: 'Uses pnpm, never npm.',
     });
 
-    const agent2 = createAgent(cwd);
+    const agent2 = createAgent(fakeCwd);
     await agent2.loadMemories();
     expect(agent2.memory.memories).toContainEqual({
       title: 'Prefers pnpm',
@@ -155,14 +148,12 @@ describe('save_memory across sessions', () => {
   });
 
   it('appends a second save by the same agent to the file', async () => {
-    const cwd = await makeTmpCwd();
-    configDiscovery.baseDir = cwd;
-    const agent = createAgent(cwd);
+    const agent = createAgent(fakeCwd);
 
     await run(agent, { title: 'first', summary: 'one' });
     await run(agent, { title: 'second', summary: 'two' });
 
-    const content = await readFile(join(cwd, 'MEMORY.md'), 'utf-8');
+    const content = fakeFs.files.get(`${fakeCwd}/MEMORY.md`);
     expect(content).toContain('first');
     expect(content).toContain('second');
   });

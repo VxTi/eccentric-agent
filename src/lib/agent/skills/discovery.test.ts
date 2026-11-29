@@ -1,35 +1,41 @@
-import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeSkill, skillMarkdown } from '@__testutils__/agent-fixtures';
+import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
 
 const skillsRootRef: { current?: string } = {};
 
 const testCwd = '/project';
+const skillsRoot = '/skills-test';
 
 vi.mock('../config-discovery', () => ({
   getSkillsRootDirPath: (cwd: string) =>
     cwd === testCwd ? skillsRootRef.current : undefined,
 }));
 
-import { discoverSkillFiles } from './discovery';
-
-let skillsRoot: string;
-
-beforeEach(async () => {
-  skillsRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'eccentric-skills-'));
-  skillsRootRef.current = skillsRoot;
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsModule(actual);
 });
 
-afterEach(async () => {
-  skillsRootRef.current = undefined;
-  await fs.rm(skillsRoot, { recursive: true, force: true });
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
+
+import { discoverSkillFiles } from './discovery';
+
+beforeEach(() => {
+  resetFakeFs();
+  fakeFs.directories.add(skillsRoot);
+  skillsRootRef.current = skillsRoot;
 });
 
 describe('discoverSkillFiles', () => {
   it('discovers flat file-format skills', async () => {
-    await fs.writeFile(
+    fakeFs.files.set(
       path.join(skillsRoot, 'flat-skill.md'),
       skillMarkdown(
         makeSkill({
@@ -48,8 +54,8 @@ describe('discoverSkillFiles', () => {
 
   it('discovers directory-format skills via their SKILL.md', async () => {
     const skillDir = path.join(skillsRoot, 'dir-skill');
-    await fs.mkdir(skillDir);
-    await fs.writeFile(
+    await fakeFs.mkdir(skillDir);
+    fakeFs.files.set(
       path.join(skillDir, 'SKILL.md'),
       skillMarkdown(
         makeSkill({
@@ -70,9 +76,9 @@ describe('discoverSkillFiles', () => {
 
   it('exposes the root path and bundled files of directory-format skills', async () => {
     const skillDir = path.join(skillsRoot, 'dir-skill');
-    await fs.mkdir(path.join(skillDir, 'scripts'), { recursive: true });
-    await fs.mkdir(path.join(skillDir, 'references'), { recursive: true });
-    await fs.writeFile(
+    await fakeFs.mkdir(path.join(skillDir, 'scripts'));
+    await fakeFs.mkdir(path.join(skillDir, 'references'));
+    fakeFs.files.set(
       path.join(skillDir, 'SKILL.md'),
       skillMarkdown(
         makeSkill({
@@ -82,8 +88,8 @@ describe('discoverSkillFiles', () => {
         })
       )
     );
-    await fs.writeFile(path.join(skillDir, 'scripts', 'run.sh'), 'run');
-    await fs.writeFile(path.join(skillDir, 'references', 'guide.md'), 'Guide.');
+    fakeFs.files.set(path.join(skillDir, 'scripts', 'run.sh'), 'run');
+    fakeFs.files.set(path.join(skillDir, 'references', 'guide.md'), 'Guide.');
 
     const [skill] = await discoverSkillFiles(testCwd);
 
@@ -95,7 +101,7 @@ describe('discoverSkillFiles', () => {
   });
 
   it('exposes no root path or bundled files for flat file-format skills', async () => {
-    await fs.writeFile(
+    fakeFs.files.set(
       path.join(skillsRoot, 'flat-skill.md'),
       skillMarkdown(
         makeSkill({
@@ -113,7 +119,7 @@ describe('discoverSkillFiles', () => {
   });
 
   it('discovers flat and directory-format skills side by side', async () => {
-    await fs.writeFile(
+    fakeFs.files.set(
       path.join(skillsRoot, 'flat-skill.md'),
       skillMarkdown(
         makeSkill({
@@ -124,8 +130,8 @@ describe('discoverSkillFiles', () => {
       )
     );
     const skillDir = path.join(skillsRoot, 'dir-skill');
-    await fs.mkdir(skillDir);
-    await fs.writeFile(
+    await fakeFs.mkdir(skillDir);
+    fakeFs.files.set(
       path.join(skillDir, 'SKILL.md'),
       skillMarkdown(
         makeSkill({
@@ -146,8 +152,8 @@ describe('discoverSkillFiles', () => {
 
   it('ignores directories without a SKILL.md', async () => {
     const skillDir = path.join(skillsRoot, 'not-a-skill');
-    await fs.mkdir(skillDir);
-    await fs.writeFile(path.join(skillDir, 'README.md'), 'Not a skill.');
+    await fakeFs.mkdir(skillDir);
+    fakeFs.files.set(path.join(skillDir, 'README.md'), 'Not a skill.');
 
     const skills = await discoverSkillFiles(testCwd);
 
@@ -156,8 +162,8 @@ describe('discoverSkillFiles', () => {
 
   it('ignores directory skills whose name does not match their directory', async () => {
     const skillDir = path.join(skillsRoot, 'wrong-dir');
-    await fs.mkdir(skillDir);
-    await fs.writeFile(
+    await fakeFs.mkdir(skillDir);
+    fakeFs.files.set(
       path.join(skillDir, 'SKILL.md'),
       skillMarkdown(
         makeSkill({

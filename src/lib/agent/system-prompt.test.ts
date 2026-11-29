@@ -1,13 +1,27 @@
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeSkill } from '@__testutils__/agent-fixtures';
 import { SkillInclusion } from './skills/model';
 import {
   constructSkillStateReminder,
   constructSystemPrompt,
 } from './system-prompt';
+
+const fsMock = vi.hoisted(() => ({
+  glob: vi.fn<() => Iterable<string>>(),
+  readFileSync: vi.fn(),
+}));
+
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...actual,
+    default: {
+      ...actual,
+      promises: { ...actual.promises, glob: fsMock.glob },
+      readFileSync: fsMock.readFileSync,
+    },
+  };
+});
 
 const alwaysSkill = makeSkill({
   name: 'always-skill',
@@ -18,13 +32,19 @@ const autoSkill = makeSkill({
   inclusion: SkillInclusion.AUTO,
 });
 
+const fakeCwd = '/nonexistent/eccentric-system-prompt-test';
+
+beforeEach(() => {
+  fsMock.glob.mockReset();
+  fsMock.readFileSync.mockReset();
+  fsMock.glob.mockReturnValue([]);
+});
+
 describe('constructSystemPrompt', () => {
   it('embeds the full content of always-included skills', async () => {
-    const cwd = await mkdtemp(join(tmpdir(), 'eccentric-prompt-'));
-
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd,
+      cwd: fakeCwd,
       gitIgnore: new Set(),
       skills: [alwaysSkill, autoSkill],
     });
@@ -33,11 +53,9 @@ describe('constructSystemPrompt', () => {
   });
 
   it('lists on-demand skills by name and description without their content', async () => {
-    const cwd = await mkdtemp(join(tmpdir(), 'eccentric-prompt-'));
-
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd,
+      cwd: fakeCwd,
       gitIgnore: new Set(),
       skills: [alwaysSkill, autoSkill],
     });
@@ -46,15 +64,31 @@ describe('constructSystemPrompt', () => {
     expect(prompt).toContain('Description of auto-skill');
     expect(prompt).not.toContain('Content of auto-skill');
   });
+
+  it('embeds the content of a discovered agent file', async () => {
+    fsMock.glob.mockReturnValue(['AGENTS.md']);
+    fsMock.readFileSync.mockReturnValue('# Project instructions');
+
+    const prompt = await constructSystemPrompt({
+      mcpServers: [],
+      cwd: fakeCwd,
+      gitIgnore: new Set(),
+      skills: [],
+    });
+
+    expect(fsMock.glob).toHaveBeenCalledWith(
+      expect.stringContaining('AGENTS'),
+      expect.objectContaining({ cwd: fakeCwd })
+    );
+    expect(prompt).toContain('# Project instructions');
+  });
 });
 
 describe('constructSystemPrompt memories fragment', () => {
   it('includes the title and summary of a saved memory', async () => {
-    const cwd = await mkdtemp(join(tmpdir(), 'eccentric-prompt-'));
-
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd,
+      cwd: fakeCwd,
       gitIgnore: new Set(),
       skills: [],
       memories: [
@@ -70,11 +104,9 @@ describe('constructSystemPrompt memories fragment', () => {
   });
 
   it('omits the memories fragment when there are no memories', async () => {
-    const cwd = await mkdtemp(join(tmpdir(), 'eccentric-prompt-'));
-
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd,
+      cwd: fakeCwd,
       gitIgnore: new Set(),
       skills: [],
       memories: [],
@@ -84,11 +116,9 @@ describe('constructSystemPrompt memories fragment', () => {
   });
 
   it('renders multiple memories as a list', async () => {
-    const cwd = await mkdtemp(join(tmpdir(), 'eccentric-prompt-'));
-
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd,
+      cwd: fakeCwd,
       gitIgnore: new Set(),
       skills: [],
       memories: [

@@ -1,34 +1,44 @@
 import { hasArrayLengthAtLeast } from '@vxti/typed';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NotifierChannel } from '../../../../events/notifier';
 import { type ToolChannelParams } from '../../tool-definition';
 import { type AgentBase } from '../../../agent-base';
 import { parseNumberedLines } from '@__testutils__/numbered-text';
 import { createAgent } from '@__testutils__/agent-fixtures';
+import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
 import { readFile } from './read-file';
 import { replaceInFile } from './replace-in-file';
 
 const FIXTURE_LINES = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`);
 
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsModule(actual);
+});
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
+
+vi.mock('fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
+
 const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
 const signal = new AbortController().signal;
 
-let agent: AgentBase;
-let tmpDir: string;
-let filePath: string;
+const fixtureDir = '/read-file-test';
+const filePath = `${fixtureDir}/fixture.txt`;
+const agent: AgentBase = createAgent(fixtureDir);
 
-beforeAll(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'read-file-test-'));
-  filePath = path.join(tmpDir, 'fixture.txt');
-  await fs.writeFile(filePath, `${FIXTURE_LINES.join('\n')}\n`, 'utf-8');
-  agent = createAgent(tmpDir);
-});
-
-afterAll(async () => {
-  await fs.rm(tmpDir, { recursive: true, force: true });
+beforeEach(() => {
+  resetFakeFs();
+  fakeFs.files.set(filePath, `${FIXTURE_LINES.join('\n')}\n`);
 });
 
 describe('read_file', () => {
@@ -135,7 +145,7 @@ describe('read_file', () => {
     expect(replaceResult.data.data.startLine).toBe(labeledLine);
     expect(replaceResult.data.data.matchKind).toBe('exact');
 
-    const updated = await fs.readFile(filePath, 'utf-8');
+    const updated = await fakeFs.readFile(filePath);
     const updatedLines = updated.split('\n');
 
     expect(seenContent).toBe('line 4');
