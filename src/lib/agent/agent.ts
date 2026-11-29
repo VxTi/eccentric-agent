@@ -53,6 +53,17 @@ export class Agent extends AgentBase {
   }
 
   /**
+   * Compacts the context window on demand, regardless of occupancy: the
+   * conversation is summarized and the history replaced by that summary.
+   */
+  public compact(): Promise<void> {
+    return this.compactContext(
+      this._signal,
+      'Context compacted — earlier conversation summarized.'
+    );
+  }
+
+  /**
    * Interrupts the in-flight turn, if any. The partial response is discarded
    * and the agent returns to idle, ready for the next message.
    */
@@ -204,8 +215,19 @@ export class Agent extends AgentBase {
       )
     )
       return;
+    this.status.clear(StatusFlag.STREAMING);
+    await this.compactContext(
+      signal,
+      'Context window nearing capacity — earlier conversation summarized.'
+    );
+  }
+
+  private async compactContext(
+    signal: AbortSignal,
+    successMessage: string
+  ): Promise<void> {
     this.status.update({
-      clear: [StatusFlag.STREAMING, StatusFlag.COMPACTING_CONTEXT_FAILED],
+      clear: [StatusFlag.COMPACTING_CONTEXT_FAILED],
       set: [StatusFlag.COMPACTING_CONTEXT],
     });
     try {
@@ -218,9 +240,7 @@ export class Agent extends AgentBase {
       this.emit(AgentEvents.MESSAGE_DELTA, {
         type: MessageType.GENERIC,
         id: uuid(),
-        content: chalk.dim(
-          'Context window nearing capacity — earlier conversation summarized.'
-        ),
+        content: chalk.dim(successMessage),
       });
     } catch (error: unknown) {
       if (signal.aborted) return;

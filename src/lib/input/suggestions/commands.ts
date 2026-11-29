@@ -16,6 +16,10 @@ import { ellipsize, Position } from '../../utils/string-utils';
 
 const SUPPORTED_COMMANDS = [
   { value: 'clear', description: 'Clears the context window' },
+  {
+    value: 'compact',
+    description: 'Summarizes the conversation to free context window space',
+  },
   { value: 'effort', description: 'Cycles the reasoning effort level' },
   { value: 'quit', description: 'Exits the agent' },
   { value: 'model', description: 'Selects the model used for inference' },
@@ -56,6 +60,9 @@ export function processCommand(command: string, agent: Agent) {
       emitContextUsageEvent({ input: 0, output: 0 });
       break;
     }
+    case 'compact':
+      void agent.compact();
+      break;
     case 'effort': {
       const EFFORT_LEVELS = Object.values(ReasoningEffort);
 
