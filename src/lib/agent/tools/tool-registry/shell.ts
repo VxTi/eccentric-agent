@@ -1,5 +1,6 @@
 import { isNonEmptyArray, isNonEmptyString, isNotNil } from '@vxti/typed';
 import { experimental_decide } from 'ai';
+import chalk from 'chalk';
 import { exec } from 'child_process';
 import * as z from 'zod';
 import { Result } from '../../../result';
@@ -143,14 +144,17 @@ export const shell = createTool({
   },
 
   approvalOptions({ input: { command } }) {
-    return [
-      { option: ToolSelectionOption.ALLOW, text: 'Allow' },
-      { option: ToolSelectionOption.DENY, text: 'Deny' },
-      {
-        option: ToolSelectionOption.ALWAYS_ALLOW,
-        text: `Trust '${ellipsize(command, 64, Position.END)}'`,
-      },
-    ] as const;
+    return {
+      title: chalk.yellow('⚠') + chalk.whiteBright(' Permission required'),
+      options: [
+        { option: ToolSelectionOption.ALLOW, text: 'Allow' },
+        { option: ToolSelectionOption.DENY, text: 'Deny' },
+        {
+          option: ToolSelectionOption.ALWAYS_ALLOW,
+          text: `Trust '${ellipsize(command, 64, Position.END)}'`,
+        },
+      ],
+    };
   },
 
   formatArguments: ({ command }) => `\`\`\`shell\n${command}\n\`\`\``,

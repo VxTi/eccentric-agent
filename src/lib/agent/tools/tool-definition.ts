@@ -19,11 +19,19 @@ export interface ApprovalOption {
   text: string;
 }
 
-export const DEFAULT_APPROVAL_OPTIONS: ApprovalOption[] = [
-  { option: ToolSelectionOption.ALLOW, text: 'Approve' },
-  { option: ToolSelectionOption.ALWAYS_ALLOW, text: 'Always approve' },
-  { option: ToolSelectionOption.DENY, text: 'Deny' },
-];
+export interface ApprovalRequest {
+  title?: string;
+  description?: string;
+  options: NonEmptyArray<ApprovalOption>;
+}
+
+export const DEFAULT_APPROVAL_OPTIONS: ApprovalRequest = {
+  options: [
+    { option: ToolSelectionOption.ALLOW, text: 'Approve' },
+    { option: ToolSelectionOption.ALWAYS_ALLOW, text: 'Always approve' },
+    { option: ToolSelectionOption.DENY, text: 'Deny' },
+  ],
+};
 
 export type ToolCallResult<TData, TContext> = Result<
   { data: TData; context?: TContext },
@@ -32,7 +40,7 @@ export type ToolCallResult<TData, TContext> = Result<
 
 export type ToolChannelParams = Omit<GenericMessage, 'id' | 'type'>;
 
-export type SomeTool = IToolDefinition<unknown, object>;
+export type SomeTool = IToolDefinition;
 
 export interface IToolDefinition<
   TIn = unknown,
@@ -58,7 +66,7 @@ export interface IToolDefinition<
     input: TIn;
     channel: NotifierChannel<ToolChannelParams>;
     agent: AgentBase;
-  }): MaybePromise<NonEmptyArray<ApprovalOption>>;
+  }): MaybePromise<ApprovalRequest>;
 
   formatArguments(input: TIn): string;
 
@@ -137,9 +145,7 @@ export function createTool<
   return {
     ...props,
     formatArguments: props.formatArguments ?? defaultArgFormatter,
-    approvalOptions:
-      props.approvalOptions ??
-      (() => DEFAULT_APPROVAL_OPTIONS as NonEmptyArray<ApprovalOption>),
+    approvalOptions: props.approvalOptions ?? (() => DEFAULT_APPROVAL_OPTIONS),
     requiresApproval: props.requiresApproval ?? (() => false),
     onOptionSelect: props.onOptionSelect ?? (() => ToolSelectionOption.ALLOW),
   };

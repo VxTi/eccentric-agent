@@ -99,20 +99,22 @@ export const callMcpTool = createTool({
   },
 
   approvalOptions: ({ input: { mcpServer, toolName } }) => {
-    return [
-      {
-        option: ToolSelectionOption.ALLOW,
-        text: 'Approve',
-      },
-      {
-        option: ToolSelectionOption.DENY,
-        text: 'Deny',
-      },
-      {
-        option: ToolSelectionOption.ALWAYS_ALLOW,
-        text: `Trust \`${toolName}\` in \`${mcpServer}\``,
-      },
-    ];
+    return {
+      options: [
+        {
+          option: ToolSelectionOption.ALLOW,
+          text: 'Approve',
+        },
+        {
+          option: ToolSelectionOption.DENY,
+          text: 'Deny',
+        },
+        {
+          option: ToolSelectionOption.ALWAYS_ALLOW,
+          text: `Trust \`${toolName}\` in \`${mcpServer}\``,
+        },
+      ],
+    };
   },
 
   onOptionSelect({ input: { toolName, mcpServer }, option }) {

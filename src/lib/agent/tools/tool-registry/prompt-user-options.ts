@@ -85,7 +85,7 @@ export const promptUserOptions = createTool({
     if (!duplicatesRes.ok) return duplicatesRes;
 
     const chosen = await requestUserInput({
-      title: 'Your attention is needed',
+      title: '⚠ Your attention is needed',
       description: question,
       options,
       allowMultiple: selectMultiple,

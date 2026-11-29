@@ -57,11 +57,13 @@ export async function approveToolUse({
     return { approved: true };
   }
 
-  const approvalOptions = await tool.approvalOptions({ agent, input, channel });
+  const approvalRequest = await tool.approvalOptions({ agent, input, channel });
   const inputRequestResult = await requestUserInput({
-    title: 'Approval required',
-    description: `Tool \`${tool.name}\` requires approval:\n\n${tool.formatArguments(input)}`,
-    options: approvalOptions.map(opt => ({
+    title: approvalRequest.title ?? 'Approval required',
+    description:
+      approvalRequest.description ??
+      `Tool \`${tool.name}\` requires approval:\n\n${tool.formatArguments(input)}`,
+    options: approvalRequest.options.map(opt => ({
       label: opt.text,
       value: opt.option,
     })),
