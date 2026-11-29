@@ -88,8 +88,8 @@ function AutoApproveButton() {
     <Button ref={ref} onMousePress={toggleAutoApprove}>
       <Box gap={1}>
         <Text
-          dimColor={!hovering}
-          color={autoApprove ? 'yellowBright' : 'white'}
+          dimColor={!hovering && !autoApprove}
+          color={autoApprove ? '#FFA500' : 'white'}
         >
           ⏭ auto
         </Text>

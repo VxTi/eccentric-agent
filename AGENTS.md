@@ -106,19 +106,17 @@ explicitly:
   constraints, and expected result.
 - **Task decomposition**: Use `create_task_list` to break complex requests
   into discrete, verifiable steps.
-- **Task decomposition**: Use `create_task_list` to break complex requests
-  into discrete, verifiable steps.
 - **Progress tracking**: Use `update_task_list` to mark items in-progress and
   completed in real time — not in batches at the end.
 - **Clarification**: When intent is unclear, use `prompt_user_options` to
   surface the ambiguity rather than guessing.
 - **Reporting**: On completion, the agent states what changed, what was
-  verified, and what was not.
+  verified, and what was not, without too much fluff. Keep the summary short and to the point.
 - **Precision & anti-assumption rules**: Treat every tool call as a contract. Verify or ask for every required
   parameter; never infer or guess. Report missing/ambiguous arguments and await clarification. If a tool call
   returns unexpected results, report to the user instead of retrying with new parameters.
 
---- Coding guidelines
+## Coding guidelines
 
 If a task demands you to write code, try to recycle as many utility functions as possible.
 Instead of writing `if (<something> === undefined)`, use `if (isNotNil(...))` instead.
@@ -126,3 +124,4 @@ Also, use as little comments as possible. Code should be self-explanatory. Comme
 only ever serve as a last resort if the task is not trivial.
 If the task could be written in nested ternaries, DON'T. Make use of utility functions instead.
 Make code as readable as possible, without unnecessary comments.
+Utility functions must use simple and concise terminology, don't overcomplicate them.
