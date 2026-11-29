@@ -25,6 +25,7 @@ import {
   type UserInputRequest,
   type UserInputRequestEvent,
 } from '../../lib/events/events';
+import { extractMentionedPaths } from '../../lib/agent/file-retrieval';
 import {
   getInputSuggestions,
   hasSuggestionQuery,
@@ -175,7 +176,8 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const handleSubmitMessage = () => {
-    submitMessage(formatReferencedFiles(value));
+    const referencedFiles = extractMentionedPaths(value);
+    submitMessage(formatReferencedFiles(value), { referencedFiles });
     historyIndex.current = null;
     setInput({ value: '', offset: 0 });
   };

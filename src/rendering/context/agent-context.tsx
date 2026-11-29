@@ -6,7 +6,7 @@ import {
   useMemo,
   useState,
 } from 'react';
-import type { Agent } from '../../lib/agent/agent';
+import type { Agent, SubmitMessageOptions } from '../../lib/agent/agent';
 import {
   AgentEvents,
   ConfigKey,
@@ -21,7 +21,7 @@ import { getGitInfo } from '../../lib/utils/git';
 
 export interface AgentContextInstance {
   agent: Agent;
-  submitMessage: (input: string) => void;
+  submitMessage: (input: string, options?: SubmitMessageOptions) => void;
   messages: Message[];
   reasoningEffort: ReasoningEffort;
   autoApprove: boolean;
@@ -104,10 +104,10 @@ export function AgentProvider({
   }, [agent, dispatch]);
 
   const submitMessage = useCallback(
-    (input: string) => {
+    (input: string, options?: SubmitMessageOptions) => {
       if (!isNonEmptyString(input, true)) return;
 
-      void agent.submitMessage(input);
+      void agent.submitMessage(input, options);
     },
     [agent]
   );

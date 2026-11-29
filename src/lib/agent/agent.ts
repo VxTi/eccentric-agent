@@ -3,10 +3,11 @@ import {
   type Message,
   MessageType,
 } from '../types/messages';
-import { isNonEmptyString, isNotNil } from '@vxti/typed';
+import { isNil, isNonEmptyString, isNotNil } from '@vxti/typed';
 import {
   type AsyncIterableStream,
   isLoopFinished,
+  type ModelMessage,
   streamText,
   type TextStreamPart,
   type ToolSet,
@@ -26,12 +27,22 @@ import {
   StatusFlag,
 } from './agent-base';
 import { contextCompactionNotice } from './context-compaction';
+import { retrieveFileExcerpts } from './file-retrieval';
 import { toolRegistry } from './tools/registry';
+
+export interface SubmitMessageOptions {
+  referencedFiles?: readonly string[];
+}
+
+interface QueuedMessage extends SubmitMessageOptions {
+  message: string;
+}
 
 export class Agent extends AgentBase {
   // Per-turn abort signal: lets the UI interrupt the active request without
   // tearing down the process, which the app-lifetime signal does.
-  private readonly _messageQueue: Queue<string> = new Queue<string>();
+  private readonly _messageQueue: Queue<QueuedMessage> =
+    new Queue<QueuedMessage>();
   private _requestController?: AbortController;
   public readonly sessionId: string;
 
@@ -96,11 +107,14 @@ export class Agent extends AgentBase {
     return this.status.has(StatusFlag.STREAMING);
   }
 
-  public async submitMessage(message: string): Promise<void> {
+  public async submitMessage(
+    message: string,
+    options?: SubmitMessageOptions
+  ): Promise<void> {
     // A turn is already running: queue the message and let the active turn
     // drain it once it finishes, preserving submission order.
     if (this.streaming) {
-      this.queueMessage(message);
+      this.queueMessage(message, options?.referencedFiles);
       return;
     }
 
@@ -111,15 +125,39 @@ export class Agent extends AgentBase {
     this.updateSkillsInContext();
     this._context.appendUserMessage(message);
     store.dispatch(pushEntry(message));
-    await this.processRequest();
+    await this.processRequest(message, options?.referencedFiles);
 
     const next = this.getNextMessageInQueue();
-    if (isNonEmptyString(next)) {
-      await this.submitMessage(next);
+    if (isNotNil(next)) {
+      await this.submitMessage(next.message, {
+        referencedFiles: next.referencedFiles,
+      });
     }
   }
 
-  private async processRequest(): Promise<void> {
+  // Retrieval only ever decorates the request being sent; failures are surfaced
+  // as a message rather than aborting the turn, since the caller submits with
+  // `void` and an unhandled rejection would take down the TUI.
+  private async retrieveExcerpts(
+    message: string,
+    referencedFiles: readonly string[]
+  ): Promise<string | undefined> {
+    try {
+      return await retrieveFileExcerpts(referencedFiles, message, this.cwd);
+    } catch (err: unknown) {
+      this.emitMessageEvent({
+        type: MessageType.GENERIC,
+        failure: true,
+        content: `Could not attach referenced files: ${String(err)}`,
+      });
+      return undefined;
+    }
+  }
+
+  private async processRequest(
+    message: string,
+    referencedFiles?: readonly string[]
+  ): Promise<void> {
     // Created before the loading flag flips so a `cancel()` racing in right
     // after the status change still finds a controller to abort.
     const controller = new AbortController();
@@ -129,6 +167,13 @@ export class Agent extends AgentBase {
       clear: [StatusFlag.ERROR_STREAMING],
     });
 
+    // Retrieved after the streaming flag is set: file reads can take long
+    // enough for a second submission to arrive, and that must queue.
+    const excerpts =
+      isNil(referencedFiles) || referencedFiles.length === 0
+        ? undefined
+        : await this.retrieveExcerpts(message, referencedFiles);
+
     try {
       const result = streamText({
         allowSystemInMessages: true,
@@ -136,7 +181,9 @@ export class Agent extends AgentBase {
         model: this.model.id,
         messages: [
           { content: await this.getSystemPrompt(), role: 'system' },
-          ...this._context.messages,
+          ...(isNil(excerpts)
+            ? this._context.messages
+            : attachExcerpts(this._context.messages, excerpts)),
         ],
         prepareStep: ({ messages }) => ({
           messages: this._context.materialize(messages),
@@ -360,27 +407,30 @@ export class Agent extends AgentBase {
     }
   }
 
-  public get messageQueue(): Queue<string> {
+  public get messageQueue(): Queue<QueuedMessage> {
     return this._messageQueue;
   }
 
-  public queueMessage(message: string): void {
-    this._messageQueue.enqueue(message);
+  public queueMessage(
+    message: string,
+    referencedFiles?: readonly string[]
+  ): void {
+    this._messageQueue.enqueue({ message, referencedFiles });
     this.emit(
       AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE,
       this._messageQueue.remaining()
     );
   }
 
-  protected getNextMessageInQueue(): string | undefined {
-    const message = this._messageQueue.dequeue();
-    if (isNotNil(message)) {
+  protected getNextMessageInQueue(): QueuedMessage | undefined {
+    const next = this._messageQueue.dequeue();
+    if (isNotNil(next)) {
       this.emit(
         AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE,
         this._messageQueue.remaining()
       );
     }
-    return message;
+    return next;
   }
 
   public clearMessageQueue() {
@@ -400,4 +450,27 @@ export class Agent extends AgentBase {
       id: message.id ?? uuid(),
     });
   }
+}
+
+// The excerpts live on the request payload only: the stored context keeps the
+// plain single-part message, so they never reach history or the UI.
+function attachExcerpts(
+  messages: readonly ModelMessage[],
+  excerpts: string
+): ModelMessage[] {
+  const last = messages.at(-1);
+  if (isNil(last) || last.role !== 'user' || typeof last.content !== 'string') {
+    return messages.slice();
+  }
+
+  return [
+    ...messages.slice(0, -1),
+    {
+      ...last,
+      content: [
+        { type: 'text', text: last.content },
+        { type: 'text', text: excerpts },
+      ],
+    },
+  ];
 }
