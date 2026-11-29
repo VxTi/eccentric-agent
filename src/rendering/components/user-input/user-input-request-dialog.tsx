@@ -5,6 +5,7 @@ import {
 } from '@vxti/typed';
 import { Box, Text, useInput, useWindowSize } from 'ink';
 import { type ReactNode, useMemo, useState } from 'react';
+import { BACKGROUND_COLOR } from '../../../lib/constants';
 import {
   emitEvent,
   EventName,
@@ -162,11 +163,14 @@ export function UserInputRequestDialog({
       flexDirection="column"
       flexShrink={0}
       paddingBottom={2}
+      paddingTop={1}
+      paddingX={1}
+      backgroundColor="#111111"
       borderLeft={false}
       borderRight={false}
-      borderBottom={false}
       borderStyle="round"
       borderColor="gray"
+      borderBackgroundColor={BACKGROUND_COLOR}
       borderDimColor
     >
       <Box flexDirection="column">

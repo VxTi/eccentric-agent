@@ -1,8 +1,9 @@
 import { Box, type DOMElement, useWindowSize } from 'ink';
 import { type ReactNode, useRef } from 'react';
+import { BACKGROUND_COLOR } from '../../lib/constants';
 import { TopInfoBar } from './top-info-bar';
 import { BottomInfoBar } from './bottom-info-bar';
-import { ScrollList } from './scroll-list';
+import { ScrollList } from './primitives/scroll-list';
 import { InputFieldContainer } from './user-input/input-field';
 
 export function App(): ReactNode {
@@ -14,6 +15,7 @@ export function App(): ReactNode {
       height={rows}
       width={columns}
       alignItems="center"
+      backgroundColor={BACKGROUND_COLOR}
     >
       <Box
         flexGrow={1}

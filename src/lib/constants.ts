@@ -127,3 +127,5 @@ If the answer can be explained in fewer words, choose to do so.
 export const MAX_TASK_CONTINUATION_ITERATIONS = 10;
 
 export const CURSOR_BLINK_INTERVAL_MS = 500;
+
+export const BACKGROUND_COLOR = '#000000';

@@ -1,7 +1,10 @@
 import { isEmptyString, isNonEmptyArray, isNotNil } from '@vxti/typed';
 import { type JSX, type ReactNode, memo, useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
-import { CURSOR_BLINK_INTERVAL_MS } from '../../../lib/constants';
+import {
+  BACKGROUND_COLOR,
+  CURSOR_BLINK_INTERVAL_MS,
+} from '../../../lib/constants';
 import {
   useInputArea,
   UserInputProvider,
@@ -39,7 +42,12 @@ export function InputField(): JSX.Element {
       flexShrink={0}
       overflow="hidden"
     >
-      <Box borderColor="gray" borderStyle="round" flexDirection="column">
+      <Box
+        borderColor="gray"
+        borderStyle="round"
+        flexDirection="column"
+        borderBackgroundColor={BACKGROUND_COLOR}
+      >
         <InputText />
       </Box>
       <InputSuggestions />
