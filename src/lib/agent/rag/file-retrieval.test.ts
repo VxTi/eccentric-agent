@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
-import { extractMentionedPaths, retrieveFileExcerpts } from './file-retrieval';
+import {
+  extractMentionedPaths,
+  resetFileExcerptCache,
+  retrieveFileExcerpts,
+} from './file-retrieval';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
@@ -24,6 +28,7 @@ const fixtureDir = '/file-retrieval-test';
 
 beforeEach(() => {
   resetFakeFs();
+  resetFileExcerptCache();
   fakeFs.files.set(`${fixtureDir}/real.txt`, 'wombat husbandry basics\n');
   fakeFs.files.set(
     `${fixtureDir}/a.txt`,
@@ -132,5 +137,52 @@ describe('retrieveFileExcerpts', () => {
 
     expect(excerpt).toContain('sub/deep.txt (lines 1-1):');
     expect(excerpt).not.toContain(fixtureDir);
+  });
+});
+
+describe('excerpt cache', () => {
+  it('reuses the cached chunks when the file is unchanged between calls', async () => {
+    await retrieveFileExcerpts(['guide.txt'], 'gamma', fixtureDir);
+    const readsAfterFirst = fakeFs.readFile.mock.calls.length;
+
+    await retrieveFileExcerpts(['guide.txt'], 'gamma', fixtureDir);
+
+    expect(fakeFs.readFile.mock.calls.length).toBe(readsAfterFirst);
+  });
+
+  it('re-reads a file after it changed on disk', async () => {
+    await retrieveFileExcerpts(['guide.txt'], 'gamma', fixtureDir);
+    await fakeFs.writeFile(
+      `${fixtureDir}/guide.txt`,
+      'alpha intro\nbeta details\ngamma summary\ndelta epilogue'
+    );
+
+    const excerpt = await retrieveFileExcerpts(
+      ['guide.txt'],
+      'delta epilogue',
+      fixtureDir
+    );
+
+    expect(excerpt).toContain('delta epilogue');
+  });
+
+  it('re-reads a file that was deleted and recreated', async () => {
+    await retrieveFileExcerpts(['guide.txt'], 'gamma', fixtureDir);
+    fakeFs.files.delete(`${fixtureDir}/guide.txt`);
+    expect(
+      await retrieveFileExcerpts(['guide.txt'], 'gamma', fixtureDir)
+    ).toBeUndefined();
+    await fakeFs.writeFile(
+      `${fixtureDir}/guide.txt`,
+      'alpha intro\nbeta details\ngamma summary\nzeta finale'
+    );
+
+    const excerpt = await retrieveFileExcerpts(
+      ['guide.txt'],
+      'zeta finale',
+      fixtureDir
+    );
+
+    expect(excerpt).toContain('zeta finale');
   });
 });

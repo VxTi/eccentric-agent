@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { isNil } from '@vxti/typed';
+import { isEmptyArray, isNil, isNotNil } from '@vxti/typed';
 import MiniSearch from 'minisearch';
 import { type FilePath } from '../../types/types';
 import { detectLineEnding, LINE_BREAK } from '../../utils/string-utils';
@@ -15,17 +15,30 @@ const TRAILING_PUNCTUATION = /[.,;:!?)\]]+$/;
 
 const CONTEXT_HEADER = [
   '<attached-file-context>',
-  "Auto-attached excerpts from files referenced in the request, selected by keyword relevance. This block is not part of the user's written message. Excerpts are a point-in-time snapshot; re-read the file for current contents or for anything not shown.",
+  "Auto-attached excerpts from files referenced in the request, selected by keyword relevance. This block is not part of the user's written message. Excerpts are a point-in-time snapshot: rely on them for what they show, and re-read the file only when you need content they do not cover or you have reason to believe it changed since.",
 ].join('\n');
 const CONTEXT_CLOSE = '\n</attached-file-context>';
 
-interface Chunk {
+interface FileChunk {
   id: string;
   filePath: string;
   start: number;
   end: number;
   lines: string[];
   text: string;
+}
+
+interface CachedChunks {
+  mtimeMs: number;
+  chunks: FileChunk[];
+}
+
+const CHUNK_CACHE_LIMIT = 256;
+type HashId = string;
+const chunkCache = new Map<HashId, CachedChunks>();
+
+export function resetFileExcerptCache(): void {
+  chunkCache.clear();
 }
 
 export function extractMentionedPaths(input: string): string[] {
@@ -54,11 +67,11 @@ export async function retrieveFileExcerpts(
   const chunks = (await Promise.all(paths.map(p => readChunks(p, cwd)))).flat();
   if (chunks.length === 0) return undefined;
 
-  const index = new MiniSearch<Chunk>({ fields: ['text'] });
+  const index = new MiniSearch<FileChunk>({ fields: ['text'] });
   index.addAll(chunks);
 
   const chunkById = new Map(chunks.map(chunk => [chunk.id, chunk]));
-  const selected: Chunk[] = [];
+  const selected: FileChunk[] = [];
   const results = index.search(query) as readonly {
     id: string;
     score: number;
@@ -74,26 +87,49 @@ export async function retrieveFileExcerpts(
     if (selected.length === MAX_CHUNKS) break;
   }
 
-  if (selected.length === 0) return undefined;
+  if (isEmptyArray(selected)) return undefined;
 
-  return formatExcerpts(selected);
+  return formatFileAttachments(selected);
 }
 
-async function readChunks(filePath: string, cwd: string): Promise<Chunk[]> {
+async function readChunks(filePath: string, cwd: string): Promise<FileChunk[]> {
   const absolute = path.resolve(cwd, filePath);
   try {
+    const stats = await fs.stat(absolute);
+    const cached = chunkCache.get(cacheKey(cwd, absolute));
+    if (isNotNil(cached) && cached.mtimeMs === stats.mtimeMs) {
+      return cached.chunks;
+    }
     const content = await fs.readFile(absolute, 'utf8');
-    return chunksOf(path.relative(cwd, absolute), content);
+    const chunks = chunksOf(path.relative(cwd, absolute), content);
+    storeChunks(cwd, absolute, { mtimeMs: stats.mtimeMs, chunks });
+    return chunks;
   } catch {
-    // Unreadable or missing files are silently skipped.
+    // Unreadable, missing, or deleted-since-cached files are silently skipped.
+    chunkCache.delete(cacheKey(cwd, absolute));
     return [];
   }
 }
 
-function chunksOf(filePath: string, content: string): Chunk[] {
+function cacheKey(cwd: string, absolute: string): HashId {
+  return `${cwd}\u0000${absolute}`;
+}
+
+function storeChunks(cwd: string, absolute: string, entry: CachedChunks): void {
+  if (
+    chunkCache.size >= CHUNK_CACHE_LIMIT &&
+    !chunkCache.has(cacheKey(cwd, absolute))
+  ) {
+    const oldest = chunkCache.keys().next().value;
+    if (isNotNil(oldest)) chunkCache.delete(oldest);
+  }
+  chunkCache.set(cacheKey(cwd, absolute), entry);
+}
+
+function chunksOf(filePath: string, content: string): FileChunk[] {
   const eol = detectLineEnding(content);
   const lines = content.split(LINE_BREAK);
-  const chunks: Chunk[] = [];
+  const chunks: FileChunk[] = [];
 
   for (
     let start = 0;
@@ -116,11 +152,11 @@ function chunksOf(filePath: string, content: string): Chunk[] {
   return chunks;
 }
 
-function formatExcerpts(chunks: readonly Chunk[]): string {
+function formatFileAttachments(chunks: FileChunk[]): string {
   let output = CONTEXT_HEADER;
 
   for (const chunk of chunks) {
-    const block = `\n\n${formatChunk(chunk)}`;
+    const block = `\n\n${formatFileChunk(chunk)}`;
     if (
       output.length + block.length + CONTEXT_CLOSE.length >
       MAX_OUTPUT_LENGTH
@@ -133,7 +169,7 @@ function formatExcerpts(chunks: readonly Chunk[]): string {
   return `${output}${CONTEXT_CLOSE}`;
 }
 
-function formatChunk(chunk: Chunk): string {
+function formatFileChunk(chunk: FileChunk): string {
   const width = String(chunk.end).length;
   const numbered = chunk.lines
     .map(
