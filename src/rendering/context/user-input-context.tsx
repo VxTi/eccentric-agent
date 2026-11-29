@@ -25,7 +25,7 @@ import {
   type UserInputRequest,
   type UserInputRequestEvent,
 } from '../../lib/events/events';
-import { extractMentionedPaths } from '../../lib/agent/file-retrieval';
+import { extractMentionedPaths } from '../../lib/agent/rag/file-retrieval';
 import {
   getInputSuggestions,
   hasSuggestionQuery,

@@ -1,3 +1,4 @@
+import type { FilePath } from '../types/types';
 import {
   type EmittableMessage,
   type Message,
@@ -27,11 +28,11 @@ import {
   StatusFlag,
 } from './agent-base';
 import { contextCompactionNotice } from './context-compaction';
-import { retrieveFileExcerpts } from './file-retrieval';
+import { retrieveFileExcerpts } from './rag/file-retrieval';
 import { toolRegistry } from './tools/registry';
 
 export interface SubmitMessageOptions {
-  referencedFiles?: readonly string[];
+  referencedFiles?: FilePath[];
 }
 
 interface QueuedMessage extends SubmitMessageOptions {
@@ -140,7 +141,7 @@ export class Agent extends AgentBase {
   // `void` and an unhandled rejection would take down the TUI.
   private async retrieveExcerpts(
     message: string,
-    referencedFiles: readonly string[]
+    referencedFiles: FilePath[]
   ): Promise<string | undefined> {
     try {
       return await retrieveFileExcerpts(referencedFiles, message, this.cwd);
@@ -156,7 +157,7 @@ export class Agent extends AgentBase {
 
   private async processRequest(
     message: string,
-    referencedFiles?: readonly string[]
+    referencedFiles?: FilePath[]
   ): Promise<void> {
     // Created before the loading flag flips so a `cancel()` racing in right
     // after the status change still finds a controller to abort.
@@ -411,10 +412,7 @@ export class Agent extends AgentBase {
     return this._messageQueue;
   }
 
-  public queueMessage(
-    message: string,
-    referencedFiles?: readonly string[]
-  ): void {
+  public queueMessage(message: string, referencedFiles?: FilePath[]): void {
     this._messageQueue.enqueue({ message, referencedFiles });
     this.emit(
       AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE,

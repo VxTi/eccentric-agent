@@ -6,9 +6,9 @@ import {
   mockSuccessfulStream,
 } from '@__testutils__/agent-fixtures';
 import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
-import { type Agent } from './agent';
-import { AgentEvents } from './agent-base';
-import { type ContextStore } from './context-store';
+import { type Agent } from '../agent';
+import { AgentEvents } from '../agent-base';
+import { type ContextStore } from '../context-store';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();

@@ -2,7 +2,8 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { isNil } from '@vxti/typed';
 import MiniSearch from 'minisearch';
-import { detectLineEnding, LINE_BREAK } from '../utils/string-utils';
+import { type FilePath } from '../../types/types';
+import { detectLineEnding, LINE_BREAK } from '../../utils/string-utils';
 
 const CHUNK_SIZE = 40;
 const CHUNK_OVERLAP = 10;
@@ -46,7 +47,7 @@ export function extractMentionedPaths(input: string): string[] {
 }
 
 export async function retrieveFileExcerpts(
-  paths: readonly string[],
+  paths: FilePath[],
   query: string,
   cwd: string
 ): Promise<string | undefined> {

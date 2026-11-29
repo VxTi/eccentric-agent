@@ -1,5 +1,7 @@
 type MaybePromise<T> = T | Promise<T>;
 
+export type FilePath = string & {};
+
 export type UniqueArray<T, U extends any[] = []> = T extends [
   infer First,
   ...infer Rest,

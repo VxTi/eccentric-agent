@@ -1,16 +1,42 @@
 import type { ModelMessage } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AgentEvents } from './agent-base';
-import { SkillInclusion } from './skills/model';
+import * as ai from 'ai';
+import {
+  type GenericMessage,
+  type Message,
+  MessageType,
+} from '../types/messages';
 import {
   mockSuccessfulStream,
   createAgent,
   makeSkill,
   useSkillResponse,
 } from '@__testutils__/agent-fixtures';
-import * as ai from 'ai';
+import { type Agent } from './agent';
+import { AgentEvents, StatusFlag } from './agent-base';
+import type { ContextStore } from './context-store';
+import { SkillInclusion } from './skills/model';
 
 const streamTextMock = vi.spyOn(ai, 'streamText');
+const generateTextMock = vi.hoisted(() => vi.fn());
+const discoverSkillFilesMock = vi.hoisted(() => vi.fn());
+
+vi.mock('./inference', async importOriginal => ({
+  ...(await importOriginal<typeof import('./inference')>()),
+  generateText: generateTextMock,
+}));
+
+vi.mock('./skills/discovery', () => ({
+  discoverSkillFiles: discoverSkillFilesMock,
+}));
+
+let promptCounter = 0;
+vi.mock('./system-prompt', async importOriginal => ({
+  ...(await importOriginal<typeof import('./system-prompt')>()),
+  constructSystemPrompt: vi.fn(() =>
+    Promise.resolve(`system prompt #${++promptCounter}`)
+  ),
+}));
 
 function systemPromptOfCall(callIndex: number): string {
   const [request] = streamTextMock.mock.calls[callIndex] as [
@@ -29,25 +55,77 @@ function userTextsOfCall(callIndex: number): string[] {
     .filter((content): content is string => typeof content === 'string');
 }
 
-export function countUserTextsContaining(
-  callIndex: number,
-  text: string
-): number {
+function countUserTextsContaining(callIndex: number, text: string): number {
   return userTextsOfCall(callIndex).filter(content => content.includes(text))
     .length;
 }
 
-let promptCounter = 0;
-vi.mock('./system-prompt', async importOriginal => ({
-  ...(await importOriginal<typeof import('./system-prompt')>()),
-  constructSystemPrompt: vi.fn(() =>
-    Promise.resolve(`system prompt #${++promptCounter}`)
-  ),
-}));
+function contextOf(agent: Agent): ContextStore {
+  return (agent as unknown as { _context: ContextStore })._context;
+}
 
 afterEach(() => {
   streamTextMock.mockReset();
+  generateTextMock.mockReset();
+  discoverSkillFilesMock.mockReset();
   promptCounter = 0;
+});
+
+describe('Agent.compact', () => {
+  it('replaces the conversation history with a single compaction notice carrying the summary', async () => {
+    generateTextMock.mockResolvedValue({ summary: 'The user wants a pony.' });
+    const agent = createAgent();
+    contextOf(agent).appendUserMessage('hello');
+
+    await agent.compact();
+
+    const messages = contextOf(agent).messages;
+    const [notice] = messages;
+    expect(messages).toHaveLength(1);
+    expect(notice?.role).toBe('user');
+    expect(notice?.content).toContain('The user wants a pony.');
+  });
+
+  it('sets and clears the compacting status flag around the summarization', async () => {
+    generateTextMock.mockResolvedValue({ summary: 'summary' });
+    const agent = createAgent();
+
+    const pending = agent.compact();
+    expect(agent.status.has(StatusFlag.COMPACTING_CONTEXT)).toBe(true);
+    await pending;
+
+    expect(agent.status.has(StatusFlag.COMPACTING_CONTEXT)).toBe(false);
+  });
+
+  it('reports the failure and flags it when summarization rejects', async () => {
+    generateTextMock.mockRejectedValue(new Error('summarizer down'));
+    const agent = createAgent();
+    const deltas: Message[] = [];
+    agent.on(AgentEvents.MESSAGE_DELTA, message => deltas.push(message));
+
+    await agent.compact();
+
+    expect(agent.status.has(StatusFlag.COMPACTING_CONTEXT_FAILED)).toBe(true);
+    expect(agent.status.has(StatusFlag.COMPACTING_CONTEXT)).toBe(false);
+    const failure = deltas.find(
+      (message): message is GenericMessage =>
+        message.type === MessageType.GENERIC && message.failure === true
+    );
+    expect(failure?.content).toContain('Context compaction failed');
+  });
+
+  it('notifies the user that the conversation was summarized', async () => {
+    generateTextMock.mockResolvedValue({ summary: 'summary' });
+    const agent = createAgent();
+    const deltas: Message[] = [];
+    agent.on(AgentEvents.MESSAGE_DELTA, message => deltas.push(message));
+
+    await agent.compact();
+
+    expect(deltas.some(message => message.content.includes('summarized'))).toBe(
+      true
+    );
+  });
 });
 
 describe('AgentBase.loadSkill', () => {
@@ -62,6 +140,21 @@ describe('AgentBase.loadSkill', () => {
 
     expect(agent.findSkill('builtin')?.active).toBe(true);
     expect(agent.findSkill('ondemand')?.active).toBe(false);
+  });
+});
+
+describe('AgentBase.loadSkills', () => {
+  it('sets the error flag without leaving the loading flag stuck', async () => {
+    discoverSkillFilesMock.mockRejectedValue(
+      new Error('skill discovery failed')
+    );
+    const agent = createAgent();
+
+    const loaded = await agent.loadSkills();
+
+    expect(loaded).toBe(false);
+    expect(agent.status.has(StatusFlag.ERROR_LOADING_SKILLS)).toBe(true);
+    expect(agent.status.has(StatusFlag.LOADING_SKILLS)).toBe(false);
   });
 });
 
@@ -114,6 +207,44 @@ describe('AgentBase.deactivateSkill', () => {
     const agent = createAgent();
 
     expect(() => agent.deactivateSkill('missing')).toThrow('missing');
+  });
+});
+
+describe('Agent streaming status', () => {
+  it('clears a previous streaming error when a new turn starts', async () => {
+    streamTextMock.mockRejectedValueOnce(new Error('provider down'));
+    streamTextMock.mockImplementationOnce(() => mockSuccessfulStream());
+    const agent = createAgent();
+
+    await agent.submitMessage('first');
+    expect(agent.status.has(StatusFlag.ERROR_STREAMING)).toBe(true);
+
+    await agent.submitMessage('second');
+
+    expect(agent.status.has(StatusFlag.ERROR_STREAMING)).toBe(false);
+    expect(agent.status.has(StatusFlag.STREAMING)).toBe(false);
+  });
+
+  it('does not report an error when the turn is cancelled', async () => {
+    streamTextMock.mockRejectedValueOnce(new Error('aborted'));
+    const agent = createAgent();
+
+    const turn = agent.submitMessage('hello');
+    agent.cancelStreaming();
+    await turn;
+
+    expect(agent.status.has(StatusFlag.ERROR_STREAMING)).toBe(false);
+    expect(agent.status.has(StatusFlag.STREAMING)).toBe(false);
+  });
+
+  it('reports an error when a turn fails without cancellation', async () => {
+    streamTextMock.mockRejectedValueOnce(new Error('provider down'));
+    const agent = createAgent();
+
+    await agent.submitMessage('hello');
+
+    expect(agent.status.has(StatusFlag.ERROR_STREAMING)).toBe(true);
+    expect(agent.status.has(StatusFlag.STREAMING)).toBe(false);
   });
 });
 
