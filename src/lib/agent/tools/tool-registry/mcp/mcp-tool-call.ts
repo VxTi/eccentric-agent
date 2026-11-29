@@ -78,7 +78,7 @@ export const callMcpTool = createTool({
       data: {
         mcpServer,
         toolName,
-        result: JSON.stringify(result),
+        result: JSON.stringify(result.content),
       },
     });
   },
@@ -92,8 +92,7 @@ export const callMcpTool = createTool({
     // If no auto-approve options are present, we require approval (always)
     if (!isNonEmptyArray(mcp.params.config.autoApprove)) return true;
 
-    // Same here
-    return mcp.params.config.autoApprove.includes(toolName);
+    return !mcp.params.config.autoApprove.includes(toolName);
   },
 
   approvalOptions: ({ input: { mcpServer, toolName } }) => {

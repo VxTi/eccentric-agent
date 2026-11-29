@@ -26,16 +26,21 @@ export async function discoverMcpConfigs(): Promise<DiscoveredMcpConfig[]> {
   return selectEnabledConfigs(parsed.data.mcpServers);
 }
 
+interface McpInitFailure {
+  name: string;
+  reason: string;
+}
+
 function selectEnabledConfigs(
   servers: Record<string, unknown>
 ): DiscoveredMcpConfig[] {
-  const failed: string[] = [];
+  const failed: McpInitFailure[] = [];
 
   const configs = Object.entries(servers)
     .map(([name, value]): DiscoveredMcpConfig | undefined => {
       const parsed = mcpServerConfigSchema.safeParse(value);
       if (!parsed.success) {
-        failed.push(name);
+        failed.push({ name, reason: parsed.error.message });
         return undefined;
       }
 
@@ -51,12 +56,12 @@ function selectEnabledConfigs(
   return configs;
 }
 
-function emitFailedConfigs(failed: string[]): void {
+function emitFailedConfigs(failed: McpInitFailure[]): void {
   if (failed.length === 0) return;
 
   emitMessage({
     type: MessageType.GENERIC,
     failure: true,
-    content: `Failed to initialize the following MCPs:\n${failed.map(f => `- ${f}`).join('\n')}`,
+    content: `Failed to initialize the following MCPs:\n${failed.map(f => `- ${f.name}: ${f.reason}`).join('\n')}`,
   });
 }
