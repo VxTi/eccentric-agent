@@ -241,7 +241,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
       // with a follow-up message; only once the agent is idle does it quit.
       if (key.ctrl && inputChar === 'c') {
         if (agent.streaming) {
-          agent.cancel();
+          agent.cancelStreaming();
           return;
         }
 

@@ -72,7 +72,7 @@ export function UserInputRequestDialog({
   // and the agent's in-flight turn is interrupted.
   const cancelInputRequest = () => {
     emitEvent(EventName.INPUT_RESPONSE, [{ cancelled: true }], channelId);
-    agent.cancel();
+    agent.cancelStreaming();
     resetInputRequestState();
   };
 

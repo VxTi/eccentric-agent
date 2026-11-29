@@ -58,7 +58,7 @@ describe('Agent streaming status', () => {
     const agent = createAgent();
 
     const turn = agent.submitMessage('hello');
-    agent.cancel();
+    agent.cancelStreaming();
     await turn;
 
     expect(agent.status.has(StatusFlag.ERROR_STREAMING)).toBe(false);

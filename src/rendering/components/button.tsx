@@ -38,7 +38,7 @@ export function Button({
       const outcome = resolveButtonEvent(
         event,
         measureElement(bounds),
-        scrollOffset.current
+        scrollOffset
       );
 
       if (outcome === 'hover' && !hoverStateRef.current) {
@@ -87,7 +87,7 @@ export function updateHoverState(
 export function resolveButtonEvent(
   event: MouseEvent,
   bounds: Bounds,
-  contentOffsetY: number
+  contentOffsetY: number = 0
 ): ButtonEventOutcome {
   const over = isWithinBounds(event.x, event.y + contentOffsetY, bounds);
 

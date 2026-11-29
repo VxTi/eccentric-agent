@@ -1,14 +1,15 @@
 import { Box, Text } from 'ink';
 import { type ReactNode, useEffect, useState } from 'react';
-import { AgentEvents, ConfigKey } from '../../lib/agent/agent-base';
+import { ConfigKey, StatusFlag } from '../../lib/agent/agent-base';
 import {
   type ContextUsageEvent,
   EventName,
   eventOn,
   type ResponseTokensEvent,
 } from '../../lib/events/events';
-import { useAgent } from '../hooks/use-agent';
 import { formatTokenCount } from '../../lib/text-formatting';
+import { useAgent } from '../hooks/use-agent';
+import { Button } from './button';
 
 interface Occupancy {
   input: number;
@@ -35,7 +36,77 @@ function contextOccupancyColor(percentage: number): string {
  *   agent (primary and sub-agents). Reset by `/clear`.
  */
 export function BottomInfoBar(): ReactNode {
-  const { autoApprove, agent } = useAgent();
+  return (
+    <Box
+      flexDirection="row"
+      flexShrink={0}
+      width="100%"
+      paddingX={1}
+      justifyContent="space-between"
+    >
+      <Box flexDirection="row" gap={1}>
+        <AgentStreamingCancellationNotice />
+        <AutoApproveButton />
+      </Box>
+      <ContextOccupancyInfo />
+    </Box>
+  );
+}
+
+function AgentStreamingCancellationNotice() {
+  const { agent } = useAgent();
+  const [streaming, setStreaming] = useState(false);
+  useEffect(() => {
+    agent.status.onFlagChange(() => {
+      const enabled = agent.status.has(StatusFlag.STREAMING);
+      setStreaming(enabled);
+    });
+  }, [agent.status]);
+
+  if (!streaming) return;
+
+  return (
+    <Button onMousePress={() => agent.cancelStreaming()}>
+      <Text color="white">esc</Text>
+      <Text color="gray">interrupt</Text>
+    </Button>
+  );
+}
+
+function AutoApproveButton() {
+  const { autoApprove, toggleAutoApprove } = useAgent();
+  const [hovering, setHovering] = useState(false);
+
+  return (
+    <Button
+      onMousePress={toggleAutoApprove}
+      onPointerEnter={() => setHovering(true)}
+      onPointerLeave={() => setHovering(false)}
+    >
+      <Box gap={1}>
+        <Text
+          color={
+            autoApprove
+              ? hovering
+                ? 'yellowBright'
+                : 'yellow'
+              : hovering
+                ? 'white'
+                : 'gray'
+          }
+        >
+          ⏭ auto
+        </Text>
+        <Text color="gray" dimColor={!hovering}>
+          (ctrl+a)
+        </Text>
+      </Box>
+    </Button>
+  );
+}
+
+function ContextOccupancyInfo() {
+  const { agent } = useAgent();
 
   const [contextWindow, setContextWindow] = useState(agent.model.contextWindow);
   const [occupancy, setOccupancy] = useState<Occupancy>(ZERO);
@@ -54,15 +125,14 @@ export function BottomInfoBar(): ReactNode {
         setOccupancy({ input, output });
       }
     );
-    const handleConfigChange = (key: ConfigKey) => {
-      if (key === ConfigKey.MODEL) setContextWindow(agent.model.contextWindow);
-    };
-    agent.on(AgentEvents.CONFIG_CHANGE, handleConfigChange);
+    const unsubscribeModelChange = agent.onConfigChange(ConfigKey.MODEL, () =>
+      setContextWindow(agent.model.contextWindow)
+    );
 
     return () => {
       unsubscribeRes();
       unsubscribeContextUsage();
-      agent.off(AgentEvents.CONFIG_CHANGE, handleConfigChange);
+      unsubscribeModelChange();
     };
   }, [agent]);
 
@@ -71,24 +141,13 @@ export function BottomInfoBar(): ReactNode {
   );
 
   return (
-    <Box
-      flexDirection="row"
-      flexShrink={0}
-      gap={2}
-      width="100%"
-      flexWrap="wrap"
-      justifyContent="flex-start"
-    >
+    <Box flexDirection="row" gap={2}>
       <Text color={contextOccupancyColor(occupancyPercentage)}>
         {`${occupancyPercentage}%`}
       </Text>
       <Sep />
       <Text color="gray">
         {`↑ ${formatTokenCount(occupancy.input)} ↓ ${formatTokenCount(responseTokens)}`}
-      </Text>
-      <Sep />
-      <Text color={autoApprove ? 'yellow' : 'gray'}>
-        ⏭ auto <Text dimColor>(ctrl+a)</Text>
       </Text>
     </Box>
   );

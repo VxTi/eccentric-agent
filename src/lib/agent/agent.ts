@@ -83,8 +83,9 @@ export class Agent extends AgentBase {
    * Interrupts the in-flight turn, if any. The partial response is discarded
    * and the agent returns to idle, ready for the next message.
    */
-  public cancel(): void {
+  public cancelStreaming(): void {
     this._requestController?.abort();
+    this.status.clear(StatusFlag.STREAMING);
   }
 
   public get streaming(): boolean {
