@@ -33,13 +33,16 @@ export class Agent extends AgentBase {
   // tearing down the process, which the app-lifetime signal does.
   private readonly _messageQueue: Queue<string> = new Queue<string>();
   private _requestController?: AbortController;
+  public readonly sessionId: string;
 
   public constructor(
     appSignal: AbortSignal,
     cwd: string,
-    gitIgnore: Set<string> = new Set()
+    gitIgnore: Set<string> = new Set(),
+    sessionId?: string
   ) {
     super({ signal: appSignal, cwd, toolset: {} });
+    this.sessionId = sessionId ?? uuid();
     this._toolset = makeToolSet(
       toolRegistry,
       this._notifier,

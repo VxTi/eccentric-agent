@@ -104,7 +104,7 @@ export function Button({
       const outcome = resolveButtonEvent(
         event,
         measureElement(bounds),
-        scrollOffset
+        scrollOffset?.current ?? 0
       );
 
       const wasHovered = hoverStateRef.current;
