@@ -9,7 +9,8 @@ import {
 } from '../../lib/events/events';
 import { formatTokenCount } from '../../lib/text-formatting';
 import { useAgent } from '../hooks/use-agent';
-import { Button } from './button';
+import { InputHint } from './input-hint';
+import { Button, useButtonState } from './primitives/button';
 
 interface Occupancy {
   input: number;
@@ -56,6 +57,7 @@ export function BottomInfoBar(): ReactNode {
 function AgentStreamingCancellationNotice() {
   const { agent } = useAgent();
   const [streaming, setStreaming] = useState(false);
+
   useEffect(() => {
     agent.status.onFlagChange(() => {
       const enabled = agent.status.has(StatusFlag.STREAMING);
@@ -66,34 +68,28 @@ function AgentStreamingCancellationNotice() {
   if (!streaming) return;
 
   return (
-    <Button onMousePress={() => agent.cancelStreaming()}>
-      <Text color="white">esc</Text>
-      <Text color="gray">interrupt</Text>
-    </Button>
+    <>
+      <Button onMousePress={() => agent.cancelStreaming()}>
+        <InputHint
+          actionText="interrupt"
+          shortcut="esc"
+          onClick={() => agent.cancelStreaming()}
+        />
+      </Button>
+      <Sep />
+    </>
   );
 }
 
 function AutoApproveButton() {
   const { autoApprove, toggleAutoApprove } = useAgent();
-  const [hovering, setHovering] = useState(false);
-
+  const { ref, hovering } = useButtonState();
   return (
-    <Button
-      onMousePress={toggleAutoApprove}
-      onPointerEnter={() => setHovering(true)}
-      onPointerLeave={() => setHovering(false)}
-    >
+    <Button ref={ref} onMousePress={toggleAutoApprove}>
       <Box gap={1}>
         <Text
-          color={
-            autoApprove
-              ? hovering
-                ? 'yellowBright'
-                : 'yellow'
-              : hovering
-                ? 'white'
-                : 'gray'
-          }
+          dimColor={!hovering}
+          color={autoApprove ? 'yellowBright' : 'white'}
         >
           ⏭ auto
         </Text>
@@ -141,7 +137,7 @@ function ContextOccupancyInfo() {
   );
 
   return (
-    <Box flexDirection="row" gap={2}>
+    <Box flexDirection="row" gap={1}>
       <Text color={contextOccupancyColor(occupancyPercentage)}>
         {`${occupancyPercentage}%`}
       </Text>

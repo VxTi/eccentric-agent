@@ -1,24 +1,29 @@
 import { Box, Text } from 'ink';
-import { useState } from 'react';
-import { Button } from './primitives/button';
+import { Button, useButtonState } from './primitives/button';
 
 interface InputHintProps {
   shortcut: string;
+  shortcutColor?: string;
   actionText: string;
+  actionColor?: string;
   onClick: () => void;
 }
 
-export function InputHint({ shortcut, actionText, onClick }: InputHintProps) {
-  const [hovering, setHovering] = useState(false);
+export function InputHint({
+  shortcut,
+  actionText,
+  onClick,
+  shortcutColor,
+  actionColor,
+}: InputHintProps) {
+  const { ref, hovering } = useButtonState();
   return (
-    <Button
-      onMousePress={onClick}
-      onPointerEnter={() => setHovering(true)}
-      onPointerLeave={() => setHovering(false)}
-    >
+    <Button ref={ref} onMousePress={onClick}>
       <Box gap={1}>
-        <Text color={hovering ? 'whiteBright' : 'white'}>{shortcut}</Text>
-        <Text color="gray" dimColor={!hovering}>
+        <Text dimColor={!hovering} color={shortcutColor ?? 'whiteBright'}>
+          {shortcut}
+        </Text>
+        <Text color={actionColor ?? 'gray'} dimColor={!hovering}>
           {actionText}
         </Text>
       </Box>
