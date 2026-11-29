@@ -8,7 +8,7 @@ import {
   clearMessages,
 } from './agent-slice';
 import { setController, exit } from './app';
-import { TaskStatus } from '../tasks';
+import { TaskStatus } from '../agent/tasks';
 import { type Message, MessageType } from '../types/messages';
 
 describe('Redux Store and Slices', () => {

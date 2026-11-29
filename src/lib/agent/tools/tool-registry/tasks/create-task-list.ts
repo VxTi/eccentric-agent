@@ -1,6 +1,6 @@
 import * as z from 'zod';
 import { Result } from '../../../../result';
-import { describeTaskProgress, type Task, TaskStatus } from '../../../../tasks';
+import { describeTaskProgress, type Task, TaskStatus } from '../../../tasks';
 import { createTool } from '../../tool-definition';
 
 const CreateTaskSchema = z.object({

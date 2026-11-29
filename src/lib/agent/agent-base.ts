@@ -1,12 +1,11 @@
-import { type ModelMessage, type ToolSet } from 'ai';
-import { type EventCleanupFn } from '../events/events';
+import type { ModelMessage, ToolSet } from 'ai';
+import type { EventCleanupFn } from '../events/events';
 import type { Message } from '../types/messages';
+import type { MaybePromise } from '../types/types';
 import { Notifier } from '../events/notifier';
-import { FileCache } from '../file-cache';
-import { TaskList } from '../tasks';
+import { TaskList } from './tasks';
 import { EventEmitter } from 'node:events';
 import { isNil, isNotNil, type Nullable } from '@vxti/typed';
-import { type MaybePromise } from '../types/types';
 import { BitSet } from '../utils/bitset';
 import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
@@ -110,7 +109,6 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   private _systemPrompt?: string;
   private readonly _taskList: TaskList;
   private readonly _memory: AgentMemory;
-  private readonly _fileCache: FileCache;
   private readonly _mcpServers = new Set<MCP>();
   private readonly _skills: StatefulSkillMap = new Map();
   private readonly _skillsInContext = new Set<SkillName>(); // On-demand skills whose body is present in the conversation history.
@@ -181,10 +179,6 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
 
   public get memory(): AgentMemory {
     return this._memory;
-  }
-
-  public get fileCache(): FileCache {
-    return this._fileCache;
   }
 
   public get model(): ModelDefinition {
@@ -409,4 +403,6 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
 
 export function throwIfAborted(signal: AbortSignal, message: string): void {
   if (signal.aborted) throw new Error(message);
+}
+ed) throw new Error(message);
 }
