@@ -109,7 +109,7 @@ export const findInFile = createTool({
     }
     const formattedMatches = matches
       .map(match => `${match.line}: \`${match.lineContent}\``)
-      .join('\n\n');
+      .join('\n');
     return `Found ${matches.length} match${matches.length === 1 ? 's' : 'es'} for pattern \`${pattern}\` in \`${filePath}\`:\n\`\`\`\n${formattedMatches}\n\`\`\``;
   },
 });
