@@ -109,16 +109,17 @@ export const promptUserOptions = createTool({
           selectedLabel: match.label,
         })),
       },
+      context: { question },
     });
   },
 
   inputToString: ({ input: { question } }) => `Asking user \`${question}\``,
-  outputToString({ output: { selectedOptions } }) {
+  outputToString({ output: { selectedOptions }, context: { question } }) {
     const selected = selectedOptions
       .map(opt => `${opt.selectedLabel}`)
       .join(', ');
 
-    return `User selected option \`${selected}\``;
+    return `${question}:\n\`${selected}\``;
   },
 });
 
