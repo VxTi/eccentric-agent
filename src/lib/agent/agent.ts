@@ -14,6 +14,7 @@ import {
   type AsyncIterableStream,
   isLoopFinished,
   type ModelMessage,
+  smoothStream,
   streamText,
   type TextStreamPart,
   type ToolSet,
@@ -200,6 +201,10 @@ export class Agent extends AgentBase {
         allowSystemInMessages: true,
         abortSignal: controller.signal,
         model: this.model.id,
+        experimental_transform: smoothStream({
+          chunking: 'line',
+          delayInMs: 10,
+        }),
         messages: [
           { content: await this.getSystemPrompt(), role: 'system' },
           ...(isNil(excerpts)
