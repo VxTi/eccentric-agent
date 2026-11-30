@@ -64,6 +64,12 @@ function contextOf(agent: Agent): ContextStore {
   return (agent as unknown as { _context: ContextStore })._context;
 }
 
+function stubMcpRegistryLoad(agent: Agent): void {
+  (agent as unknown as { _mcpRegistry: unknown })._mcpRegistry = {
+    load: vi.fn().mockResolvedValue(undefined),
+  };
+}
+
 afterEach(() => {
   streamTextMock.mockReset();
   generateTextMock.mockReset();
@@ -275,6 +281,21 @@ describe('Agent system prompt invalidation', () => {
 
     expect(systemPromptOfCall(0)).toBe('system prompt #1');
     expect(systemPromptOfCall(1)).toBe('system prompt #1');
+  });
+
+  it('invalidates the cached system prompt when MCP servers finish loading', async () => {
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
+    const agent = createAgent();
+    stubMcpRegistryLoad(agent);
+
+    await agent.submitMessage('first turn');
+    expect(systemPromptOfCall(0)).toBe('system prompt #1');
+
+    await agent.loadMcpServers();
+
+    expect(await agent.getSystemPrompt()).toBe('system prompt #2');
+    expect(agent.status.has(StatusFlag.LOADING_MCPS)).toBe(false);
+    expect(agent.status.has(StatusFlag.ERROR_LOADING_MCPS)).toBe(false);
   });
 });
 

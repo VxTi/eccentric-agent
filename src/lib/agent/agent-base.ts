@@ -297,6 +297,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     try {
       await this._mcpRegistry.load(this.cwd, this._signal);
       this._status.clear(StatusFlag.LOADING_MCPS);
+      this.invalidateSystemPrompt();
       return true;
     } catch {
       this._status.update({
