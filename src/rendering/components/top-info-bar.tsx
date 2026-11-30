@@ -6,6 +6,7 @@ import { useKeyPress } from '../context/user-input-context';
 import { useAgent, useGitInfo } from '../hooks';
 import { QueuedMessages } from './queued-messages';
 import { ReasoningIndicator } from './reasoning-indicator';
+import { ellipsize, Position } from '../../lib/utils/string-utils';
 
 const reasoningEffortChars = ['○', '◔', '◑', '◕', '●'];
 
@@ -112,7 +113,7 @@ function GitInfo() {
       <Text dimColor color="gray">
         •
       </Text>
-      <Text>{currentBranch}</Text>
+      <Text>{ellipsize(currentBranch, 50, Position.END)}</Text>
     </Box>
   );
 }
