@@ -20,12 +20,14 @@ export interface ModelDefinition {
   contextWindow: number;
 }
 
+const ONE_MILLION = 1_048_576;
+
 // Placeholder context-window sizes — correct against provider documentation
 // before relying on the reported occupancy percentage.
 export const DEFAULT_MODEL: ModelDefinition = {
   id: 'zai/glm-5.3-flash',
   label: 'GLM 5.3 Flash',
-  contextWindow: 200_000,
+  contextWindow: ONE_MILLION,
 };
 
 export const MODEL_CATALOG: ModelDefinition[] = [
@@ -33,23 +35,23 @@ export const MODEL_CATALOG: ModelDefinition[] = [
   {
     id: 'deepseek/deepseek-v4.1-flash-1017',
     label: 'DeepSeek v4.1 Flash',
-    contextWindow: 1_048_576,
+    contextWindow: ONE_MILLION,
   },
   {
     id: 'alibaba/qwen3.8-omni-flash',
     label: 'Qwen 3.8 Omni Flash',
-    contextWindow: 1_000_000,
+    contextWindow: ONE_MILLION,
   },
   { id: 'openai/gpt-5.1', label: 'GPT-5.1', contextWindow: 400_000 },
   {
     id: 'openai/gpt-6-luna-fast',
     label: 'GPT-6 Luna Fast',
-    contextWindow: 1_050_000,
+    contextWindow: ONE_MILLION,
   },
   {
     id: 'anthropic/claude-opus-4.6',
     label: 'Claude Opus 4.6',
-    contextWindow: 200_000,
+    contextWindow: ONE_MILLION,
   },
   {
     id: 'anthropic/claude-haiku-5.5',
@@ -59,13 +61,13 @@ export const MODEL_CATALOG: ModelDefinition[] = [
   {
     id: 'google/gemini-3-pro',
     label: 'Gemini 3 Pro',
-    contextWindow: 1_000_000,
+    contextWindow: ONE_MILLION,
   },
   { id: 'xai/grok-4', label: 'Grok 4', contextWindow: 256_000 },
   {
     id: 'deepseek/deepseek-v3.2',
     label: 'DeepSeek v3.2',
-    contextWindow: 128_000,
+    contextWindow: 163_000,
   },
 ];
 
