@@ -52,6 +52,7 @@ function isCollapsableTool(tool: string | undefined) {
     case 'prompt_user_options':
     case 'replace_in_file':
     case 'delegate_task':
+    case 'create_task_list':
       return false;
     default:
       return true;

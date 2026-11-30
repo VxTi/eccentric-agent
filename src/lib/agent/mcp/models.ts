@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { requiredEnv } from '../../env';
 
 const sharedMcpConfig = z.object({
   autoApprove: z.optional(z.array(z.string())),
@@ -7,18 +6,12 @@ const sharedMcpConfig = z.object({
   oauth: z.optional(
     z.object({
       enabled: z.boolean(),
-      clientId: z.string().transform(resolveEnv),
-      clientSecret: z.optional(z.string().transform(resolveEnv)),
+      clientId: z.string(),
+      clientSecret: z.optional(z.string()),
       scopes: z.optional(z.array(z.string())),
     })
   ),
 });
-
-function resolveEnv(value: string): string {
-  return value.replace(/\$(\w+)\b/, (_, secretId: string) =>
-    requiredEnv(secretId)
-  );
-}
 
 const commandConfig = z.object({
   ...sharedMcpConfig.shape,
@@ -36,7 +29,7 @@ const urlConfig = z.object({
   ...sharedMcpConfig.shape,
   url: z.string(),
   transport: z.optional(z.enum(McpUrlTransport)).default(McpUrlTransport.HTTP),
-  headers: z.optional(z.record(z.string(), z.string().transform(resolveEnv))),
+  headers: z.optional(z.record(z.string(), z.string())),
 });
 
 export const mcpServerConfigSchema = z.union([commandConfig, urlConfig]);

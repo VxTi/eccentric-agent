@@ -1,0 +1,107 @@
+import path from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+import { MessageType } from '../../types/messages';
+import type { mcp } from './types';
+
+const testCwd = '/project';
+const mcpFilePath = path.join(testCwd, '.agents', 'mcp.json');
+const missingEnvVar = 'ECA_PROBE_MISSING_SECRET';
+const presentEnvVar = 'ECA_PROBE_PRESENT_SECRET';
+
+const mcpFilePathRef: { current?: string } = {};
+const emitMessageMock = vi.fn<(message: unknown) => void>();
+
+vi.mock('../config-discovery', () => ({
+  getMcpFilePath: (cwd: string) =>
+    cwd === testCwd ? mcpFilePathRef.current : undefined,
+}));
+
+vi.mock('../../events/messaging', () => ({
+  emitMessage: (message: unknown) => emitMessageMock(message),
+}));
+
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsModule(actual);
+});
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
+
+import { discoverMcpConfigs } from './discovery';
+
+function writeMcpConfig(servers: Record<string, unknown>): void {
+  fakeFs.files.set(mcpFilePath, JSON.stringify({ mcpServers: servers }));
+}
+
+beforeEach(() => {
+  resetFakeFs();
+  delete process.env[missingEnvVar];
+  delete process.env[presentEnvVar];
+  emitMessageMock.mockClear();
+  mcpFilePathRef.current = mcpFilePath;
+});
+
+describe('discoverMcpConfigs', () => {
+  it('skips env resolution for disabled servers', async () => {
+    writeMcpConfig({
+      jetbrains: {
+        url: 'http://127.0.0.1:64542/stream',
+        headers: { Authorization: `Bearer $${missingEnvVar}` },
+        disabled: true,
+      },
+      weather: { url: 'https://weather.example.com/mcp' },
+    });
+
+    const configs = await discoverMcpConfigs(testCwd);
+
+    expect(configs.map(config => config.name)).toEqual(['weather']);
+    expect(emitMessageMock).not.toHaveBeenCalled();
+  });
+
+  it('reports a failing server and still loads the remaining ones', async () => {
+    writeMcpConfig({
+      broken: {
+        url: 'https://broken.example.com/mcp',
+        headers: { Authorization: `Bearer $${missingEnvVar}` },
+      },
+      weather: { url: 'https://weather.example.com/mcp' },
+    });
+
+    const configs = await discoverMcpConfigs(testCwd);
+
+    expect(configs.map(config => config.name)).toEqual(['weather']);
+    const failureMessage = emitMessageMock.mock.calls
+      .map(([message]) => message as { content: string })
+      .find(message => message.content.includes('broken'));
+    expect(failureMessage).toMatchObject({
+      type: MessageType.GENERIC,
+      failure: true,
+    });
+  });
+
+  it('resolves env placeholders in headers and oauth credentials', async () => {
+    process.env[presentEnvVar] = 'probe-secret';
+    writeMcpConfig({
+      weather: {
+        url: 'https://weather.example.com/mcp',
+        headers: { Authorization: `Bearer $${presentEnvVar}` },
+        oauth: { enabled: true, clientId: `$${presentEnvVar}` },
+      },
+    });
+
+    const [config] = await discoverMcpConfigs(testCwd);
+    const urlConfig = config!.config as mcp.UrlConfig;
+
+    expect(urlConfig.headers).toEqual({ Authorization: 'Bearer probe-secret' });
+    expect(urlConfig.oauth).toEqual({
+      enabled: true,
+      clientId: 'probe-secret',
+    });
+  });
+});

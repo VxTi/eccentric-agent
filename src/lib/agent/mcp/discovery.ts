@@ -1,8 +1,11 @@
 import type { mcp } from './types';
 import { isNil } from '@vxti/typed';
-import * as fs from 'node:fs';
+import { mapValues } from 'lodash-es';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { emitMessage } from '../../events/messaging';
 import { MessageType } from '../../types/messages';
+import { requiredEnv } from '../../env';
 import { getMcpFilePath } from '../config-discovery';
 import { mcpConfigSchema, mcpServerConfigSchema } from './models';
 
@@ -15,9 +18,9 @@ export async function discoverMcpConfigs(
   cwd: string
 ): Promise<DiscoveredMcpConfig[]> {
   const filePath = getMcpFilePath(cwd);
-  if (isNil(filePath) || !fs.existsSync(filePath)) return [];
+  if (isNil(filePath) || !existsSync(filePath)) return [];
 
-  const content = await fs.promises.readFile(filePath, 'utf8');
+  const content = await readFile(filePath, 'utf8');
   const json: unknown = JSON.parse(content);
   const parsed = mcpConfigSchema.safeParse(json);
 
@@ -40,22 +43,80 @@ function selectEnabledConfigs(
 
   const configs = Object.entries(servers)
     .map(([name, value]): DiscoveredMcpConfig | undefined => {
-      const parsed = mcpServerConfigSchema.safeParse(value);
-      if (!parsed.success) {
-        failed.push({ name, reason: parsed.error.message });
-        return undefined;
-      }
-
-      return { name, config: parsed.data };
+      // Disabled servers are skipped before parsing so their env vars are
+      // never resolved — a missing var in a disabled entry must not fail
+      // the file.
+      if (isExplicitlyDisabled(value)) return undefined;
+      return parseServerConfig(name, value, failed);
     })
-    .filter(
-      (entry): entry is DiscoveredMcpConfig =>
-        !isNil(entry) && !entry.config.disabled
-    );
+    .filter((entry): entry is DiscoveredMcpConfig => !isNil(entry));
 
   emitFailedConfigs(failed);
 
   return configs;
+}
+
+function parseServerConfig(
+  name: string,
+  value: unknown,
+  failed: McpInitFailure[]
+): DiscoveredMcpConfig | undefined {
+  const parsed = mcpServerConfigSchema.safeParse(value);
+  if (!parsed.success) {
+    failed.push({ name, reason: parsed.error.message });
+    return undefined;
+  }
+
+  try {
+    return { name, config: resolveConfigEnv(parsed.data) };
+  } catch (err) {
+    failed.push({ name, reason: failureReason(err) });
+    return undefined;
+  }
+}
+
+function resolveConfigEnv(config: mcp.Config): mcp.Config {
+  if ('command' in config) return config;
+
+  return {
+    ...config,
+    headers: isNil(config.headers)
+      ? undefined
+      : mapValues(config.headers, resolveEnv),
+    oauth: resolveOauthEnv(config.oauth),
+  };
+}
+
+function resolveOauthEnv(
+  oauth: mcp.UrlConfig['oauth']
+): mcp.UrlConfig['oauth'] {
+  if (isNil(oauth)) return undefined;
+
+  return {
+    ...oauth,
+    clientId: resolveEnv(oauth.clientId),
+    clientSecret: isNil(oauth.clientSecret)
+      ? undefined
+      : resolveEnv(oauth.clientSecret),
+  };
+}
+
+function resolveEnv(value: string): string {
+  return value.replace(/\$(\w+)\b/, (_, secretId: string) =>
+    requiredEnv(secretId)
+  );
+}
+
+function isExplicitlyDisabled(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { disabled?: unknown }).disabled === true
+  );
+}
+
+function failureReason(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 function emitFailedConfigs(failed: McpInitFailure[]): void {

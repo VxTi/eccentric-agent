@@ -83,4 +83,19 @@ describe('mcpServerConfigSchema', () => {
       false
     );
   });
+
+  it('leaves env placeholders unresolved', () => {
+    const parsed = mcpServerConfigSchema.parse({
+      url: 'https://example.com/mcp',
+      headers: { Authorization: 'Bearer $MY_SECRET' },
+      oauth: { enabled: true, clientId: '$MY_ID' },
+    });
+
+    expect(parsed).toEqual({
+      url: 'https://example.com/mcp',
+      transport: 'http',
+      headers: { Authorization: 'Bearer $MY_SECRET' },
+      oauth: { enabled: true, clientId: '$MY_ID' },
+    });
+  });
 });
