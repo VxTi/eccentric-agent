@@ -1,6 +1,6 @@
 import { isEmptyString, isNil, isNotNil, isNonEmptyArray } from '@vxti/typed';
-import { readFile, writeFile } from 'fs/promises';
-import { escapeRegExp, range, sumBy } from 'lodash-es';
+import { readFile, realpath, writeFile } from 'fs/promises';
+import { escapeRegExp, last, range, sumBy } from 'lodash-es';
 import path from 'node:path';
 import * as z from 'zod';
 import { Result } from '../../../../result';
@@ -52,14 +52,20 @@ const outputSchema = z.object({
 
 type MatchKind = z.infer<typeof outputSchema>['matchKind'];
 
-const MAX_SHOWN_LINES = 5;
-const MAX_LISTED_LINES = 5;
+const MAX_DIFF_PREVIEW_LINES = 5;
+const MAX_LISTED_MATCH_LINES = 5;
 /** Share of the compared characters that must survive unedited for a fuzzy match. */
 const FUZZY_SIMILARITY_THRESHOLD = 0.9;
 /** Below this many non-whitespace characters, a fuzzy match is too likely to be a false positive. */
 const FUZZY_MIN_CONTENT_LENGTH = 10;
-/** Rough cap on character comparisons, keeping a fuzzy search on a large file under a second. */
-const FUZZY_MAX_COMPARISONS = 400_000_000;
+/**
+ * Bounds on the work one fuzzy search may do. The comparison cap alone is not
+ * enough: every window also costs bookkeeping that the comparison count cannot
+ * see, so a file of short lines can run out of time with comparisons still to
+ * spare, which is why the window count gets its own cap.
+ */
+const FUZZY_MAX_COMPARISONS = 120_000_000;
+const FUZZY_MAX_WINDOWS = 200_000;
 const PERCENT = 100;
 /** Punctuation that may be surrounded by any amount of whitespace in a token match. */
 const TOKEN_DELIMITERS = '()[]{}<>:=,;';
@@ -67,6 +73,15 @@ const LEADING_INDENTATION = /^[ \t]*/;
 const DELIMITER_SPLIT = new RegExp(`([${escapeRegExp(TOKEN_DELIMITERS)}])`);
 /** Errnos that mean the path holds no file, whichever call reported them. */
 const MISSING_FILE_ERRNOS: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR']);
+/** Marking a line as claimed by a kept run in the coverage array. */
+const COVERED = 1;
+
+/**
+ * Tail of the queue of in-flight edits per file, keyed by canonical path so
+ * concurrent calls targeting the same file (including via symlinks or relative
+ * path variants) run their read-modify-write cycles one after another.
+ */
+const fileLocks = new Map<string, Promise<void>>();
 
 export const replaceInFile = createTool({
   internalName: 'replace_in_file',
@@ -101,61 +116,41 @@ export const replaceInFile = createTool({
 
   handle: async ({
     input: { filePath, oldString, newString, replaceAll = false },
+    signal,
     agent: { cwd },
   }) => {
-    const absolutePath = path.resolve(cwd, filePath);
-
-    // No preflight existence check: the read is the check, so a file removed in
-    // between the two calls can never be edited as though it were still there.
-    let original: string;
-    try {
-      original = await readFile(absolutePath, 'utf-8');
-    } catch (cause) {
-      return Result.Error(describeIoFailure('read', absolutePath, cause));
-    }
-
     if (isEmptyString(oldString)) {
       return Result.Error('`oldString` is empty.');
     }
 
-    // The model cannot know which line endings the file on disk uses, so all
-    // matching happens in `\n` and the file's own endings are restored on write.
-    const context: MatchContext = {
-      content: toUnixLineEndings(original),
-      oldString: toUnixLineEndings(oldString),
-      newString: toUnixLineEndings(newString),
-      replaceAll,
-      filePath,
-    };
-    if (context.oldString === context.newString) {
+    if (toUnixLineEndings(oldString) === toUnixLineEndings(newString)) {
       return Result.Error(
         '`oldString` and `newString` are identical; nothing to replace.'
       );
     }
 
-    for (const matcher of MATCHERS) {
-      const attempt = matcher(context);
-      if (attempt.status === 'rejected') return Result.Error(attempt.error);
-      if (attempt.status === 'applied') {
-        if (attempt.edit.updated === context.content) {
-          return Result.Error(unchanged(filePath, attempt.edit));
-        }
-        return writeResult({
+    const absolutePath = path.resolve(cwd, filePath);
+    const lockKey = await resolveLockKey(absolutePath);
+
+    try {
+      return await withFileLock(lockKey, signal, () =>
+        editUnderLock({
           filePath,
           absolutePath,
-          original,
-          edit: {
-            ...attempt.edit,
-            updated: convertLineEndings(
-              attempt.edit.updated,
-              detectLineEnding(original)
-            ),
-          },
-        });
+          oldString,
+          newString,
+          replaceAll,
+          signal,
+        })
+      );
+    } catch (cause) {
+      if (cause instanceof EditAbortedError) {
+        return Result.Error(
+          `Edit to \`${filePath}\` was aborted before completion.`
+        );
       }
+      throw cause;
     }
-
-    return Result.Error(notFound(filePath, replaceAll));
   },
 
   formatArguments({ filePath, oldString, newString, replaceAll }) {
@@ -163,7 +158,7 @@ export const replaceInFile = createTool({
     return (
       `Editing \`${path.basename(filePath)}\`${scope}:\n\n` +
       '```\n' +
-      `${ellipsize(oldString)}\n...\n${ellipsize(newString)}\n` +
+      `${ellipsizeLines(oldString)}\n...\n${ellipsizeLines(newString)}\n` +
       '```'
     );
   },
@@ -176,21 +171,83 @@ export const replaceInFile = createTool({
     const fileName = path.basename(filePath);
     const notes = [
       occurrences > 1 ? `Replaced ${occurrences} occurrences.` : undefined,
-      matchKindNote(matchKind, similarity),
+      describeMatchKind(matchKind, similarity),
     ].filter(isNotNil);
     const noteBlock = notes.map(note => `\n\n${note}`).join('');
     return `Edited \`${fileName}\`${noteBlock}`;
   },
 
   outputToParts({ output: { filePath }, context: { previous, current } }) {
-    // Normalize at emit time so row values never carry '\r' into the renderer.
     const before = toUnixLineEndings(previous);
     const after = toUnixLineEndings(current);
     return [makeDiffMessagePart(filePath, before, after)];
   },
 });
 
-function matchKindNote(
+interface EditRequest {
+  filePath: string;
+  absolutePath: string;
+  oldString: string;
+  newString: string;
+  replaceAll: boolean;
+  signal: AbortSignal;
+}
+
+/** Reads the file, so the read is part of the locked section and sees earlier committed edits. */
+async function editUnderLock({
+  filePath,
+  absolutePath,
+  oldString,
+  newString,
+  replaceAll,
+  signal,
+}: EditRequest) {
+  let original: string;
+  try {
+    original = await readFile(absolutePath, 'utf-8');
+  } catch (cause) {
+    return Result.Error(describeIoFailure('read', absolutePath, cause));
+  }
+
+  const content = toUnixLineEndings(original);
+  const oldStringUnix = toUnixLineEndings(oldString);
+  const context: MatchContext = {
+    content,
+    oldString: oldStringUnix,
+    newString: toUnixLineEndings(newString),
+    replaceAll,
+    filePath,
+    file: splitFileLines(content),
+    oldLines: unanchoredLines(oldStringUnix).map(line => line.trim()),
+  };
+
+  for (const matcher of MATCHERS) {
+    const attempt = matcher(context);
+    if (attempt.status === 'rejected') return Result.Error(attempt.error);
+    if (attempt.status === 'applied') {
+      if (attempt.edit.updated === context.content) {
+        return Result.Error(describeUnchanged(filePath, attempt.edit));
+      }
+      return writeResult({
+        filePath,
+        absolutePath,
+        original,
+        signal,
+        edit: {
+          ...attempt.edit,
+          updated: convertLineEndings(
+            attempt.edit.updated,
+            detectLineEnding(original)
+          ),
+        },
+      });
+    }
+  }
+
+  return Result.Error(describeNotFound(filePath, replaceAll));
+}
+
+function describeMatchKind(
   matchKind: MatchKind,
   similarity: number | undefined
 ): string | undefined {
@@ -216,6 +273,8 @@ interface MatchContext {
   newString: string;
   replaceAll: boolean;
   filePath: string;
+  file: FileLines;
+  oldLines: string[];
 }
 
 interface Edit {
@@ -235,15 +294,16 @@ const UNMATCHED: MatchAttempt = { status: 'unmatched' };
 
 const MATCHERS: ReadonlyArray<(context: MatchContext) => MatchAttempt> = [
   matchExact,
-  matchWhitespaceLenient,
+  matchIgnoringIndentation,
   matchTokens,
   matchFuzzy,
 ];
 
-interface WriteArgs {
+interface WriteRequest {
   filePath: string;
   absolutePath: string;
   original: string;
+  signal: AbortSignal;
   edit: Edit;
 }
 
@@ -251,12 +311,21 @@ async function writeResult({
   filePath,
   absolutePath,
   original,
+  signal,
   edit: { updated, ...summary },
-}: WriteArgs) {
+}: WriteRequest) {
+  // The signal is not passed to `writeFile`: doing so could truncate the file
+  // mid-write. This is the last point at which nothing has been written.
+  if (signal.aborted) {
+    return Result.Error(
+      `Edit to \`${filePath}\` was aborted before writing; nothing was written.`
+    );
+  }
+
   try {
     await writeFile(absolutePath, updated, 'utf-8');
   } catch (cause) {
-    return Result.Error(describeIoFailure('write to', absolutePath, cause));
+    return Result.Error(describeIoFailure('write', absolutePath, cause));
   }
 
   return Result.Ok({
@@ -273,6 +342,22 @@ function rejected(error: string): MatchAttempt {
   return { status: 'rejected', error };
 }
 
+function guardUnique({
+  count,
+  replaceAll,
+  describeTooMany,
+  apply,
+}: {
+  count: number;
+  replaceAll: boolean;
+  describeTooMany: () => string;
+  apply: () => Edit;
+}): MatchAttempt {
+  if (count === 0) return UNMATCHED;
+  if (count > 1 && !replaceAll) return rejected(describeTooMany());
+  return applied(apply());
+}
+
 function matchExact({
   content,
   oldString,
@@ -282,23 +367,22 @@ function matchExact({
 }: MatchContext): MatchAttempt {
   const occurrences = countOccurrences(content, oldString);
 
-  if (occurrences === 0) return UNMATCHED;
-  if (occurrences > 1 && !replaceAll) {
-    return rejected(
-      tooManyMatches(
+  return guardUnique({
+    count: occurrences,
+    replaceAll,
+    describeTooMany: () =>
+      describeTooManyMatches(
         filePath,
         '',
         occurrences,
         matchLineNumbers(content, oldString)
-      )
-    );
-  }
-
-  return applied({
-    updated: content.split(oldString).join(newString),
-    startLine: lineNumberAt(content, content.indexOf(oldString)),
-    occurrences,
-    matchKind: 'exact',
+      ),
+    apply: () => ({
+      updated: content.split(oldString).join(newString),
+      startLine: lineNumberAt(content, content.indexOf(oldString)),
+      occurrences,
+      matchKind: 'exact',
+    }),
   });
 }
 
@@ -306,16 +390,13 @@ function matchExact({
  * Whole-line fallback: every line of `oldString` must equal a consecutive run
  * of file lines up to leading/trailing whitespace.
  */
-function matchWhitespaceLenient({
-  content,
-  oldString,
+function matchIgnoringIndentation({
+  file,
+  oldLines,
   newString,
   replaceAll,
   filePath,
 }: MatchContext): MatchAttempt {
-  const file = splitFileLines(content);
-  const oldLines = contentLines(oldString).map(line => line.trim());
-
   if (oldLines.every(line => isEmptyString(line))) {
     return rejected('`oldString` contains no content to match.');
   }
@@ -325,27 +406,27 @@ function matchWhitespaceLenient({
     windowStarts(file.lines, width).filter(start =>
       oldLines.every((line, i) => file.lines[start + i]?.trim() === line)
     ),
-    width
+    start => start,
+    width,
+    file.lines.length
   );
 
-  const [firstStart] = starts;
-  if (isNil(firstStart)) return UNMATCHED;
-  if (starts.length > 1 && !replaceAll) {
-    return rejected(
-      tooManyMatches(
+  return guardUnique({
+    count: starts.length,
+    replaceAll,
+    describeTooMany: () =>
+      describeTooManyMatches(
         filePath,
         ' (ignoring indentation)',
         starts.length,
         starts.map(start => start + 1)
-      )
-    );
-  }
-
-  return applied({
-    updated: replaceWindows({ file, starts, width, newString }),
-    startLine: firstStart + 1,
-    occurrences: starts.length,
-    matchKind: 'whitespace',
+      ),
+    apply: () => ({
+      updated: replaceWindows({ file, starts, width, newString }),
+      startLine: starts[0]! + 1,
+      occurrences: starts.length,
+      matchKind: 'whitespace',
+    }),
   });
 }
 
@@ -365,34 +446,35 @@ function matchTokens({
   if (isNil(pattern)) return UNMATCHED;
 
   const matches = [...content.matchAll(pattern)];
-  const [firstMatch] = matches;
-  if (isNil(firstMatch)) return UNMATCHED;
-  if (matches.length > 1 && !replaceAll) {
-    return rejected(
-      tooManyMatches(
+
+  return guardUnique({
+    count: matches.length,
+    replaceAll,
+    describeTooMany: () =>
+      describeTooManyMatches(
         filePath,
         ' (ignoring whitespace)',
         matches.length,
         matches.map(match => lineNumberAt(content, match.index))
-      )
-    );
-  }
+      ),
+    apply: () => {
+      const newLines = linesOf(newString);
+      let updated = content;
+      for (const match of [...matches].reverse()) {
+        const [matchedText, indentation = ''] = match;
+        updated =
+          updated.slice(0, match.index) +
+          reindent(newLines, indentation).join('\n') +
+          updated.slice(match.index + matchedText.length);
+      }
 
-  const newLines = replacementLines(newString);
-  let updated = content;
-  for (const match of [...matches].reverse()) {
-    const [matchedText, indentation = ''] = match;
-    updated =
-      updated.slice(0, match.index) +
-      reindent(newLines, indentation).join('\n') +
-      updated.slice(match.index + matchedText.length);
-  }
-
-  return applied({
-    updated,
-    startLine: lineNumberAt(content, firstMatch.index),
-    occurrences: matches.length,
-    matchKind: 'token',
+      return {
+        updated,
+        startLine: lineNumberAt(content, matches[0]!.index),
+        occurrences: matches.length,
+        matchKind: 'token',
+      };
+    },
   });
 }
 
@@ -426,24 +508,23 @@ function isDelimiter(token: string): boolean {
  * {@link FUZZY_SIMILARITY_THRESHOLD} of it by edit distance.
  */
 function matchFuzzy({
-  content,
-  oldString,
+  file,
+  oldLines,
   newString,
   replaceAll,
   filePath,
 }: MatchContext): MatchAttempt {
   if (replaceAll) return UNMATCHED;
 
-  const file = splitFileLines(content);
-  const oldLines = contentLines(oldString).map(line => line.trim());
   const width = oldLines.length;
 
-  const contentLength = sumBy(oldLines, line => line.replace(/\s/g, '').length);
-  const comparisons =
-    file.lines.length * sumBy(oldLines, line => line.length ** 2);
   if (
-    contentLength < FUZZY_MIN_CONTENT_LENGTH ||
-    comparisons > FUZZY_MAX_COMPARISONS
+    !isWithinFuzzyBudget({
+      contentLength: sumBy(oldLines, line => line.replace(/\s/g, '').length),
+      comparisons:
+        file.lines.length * sumBy(oldLines, line => line.length ** 2),
+      windows: file.lines.length,
+    })
   ) {
     return UNMATCHED;
   }
@@ -457,36 +538,65 @@ function matchFuzzy({
       ),
     }))
     .filter(hasSimilarity)
-    .sort((a, b) => b.similarity - a.similarity);
-
-  const distinct: typeof candidates = [];
-  for (const candidate of candidates) {
-    const overlapsKept = distinct.some(
-      kept => Math.abs(kept.start - candidate.start) < width
+    .sort((a, b) =>
+      b.similarity === a.similarity
+        ? a.start - b.start
+        : b.similarity - a.similarity
     );
-    if (!overlapsKept) distinct.push(candidate);
-  }
 
-  const [best, secondBest] = distinct;
-  if (isNil(best)) return UNMATCHED;
-  if (isNotNil(secondBest)) {
-    const lineNumbers = distinct
-      .map(candidate => candidate.start + 1)
-      .sort((a, b) => a - b);
-    return rejected(
-      `\`oldString\` was not found exactly in \`${filePath}\` and resembles` +
-        ` ${lineNumbers.length} places (lines ${listLines(lineNumbers)}).` +
+  const distinct = nonOverlapping(
+    candidates,
+    candidate => candidate.start,
+    width,
+    file.lines.length
+  );
+
+  return guardUnique({
+    count: distinct.length,
+    replaceAll: false,
+    describeTooMany: () => {
+      const lineNumbers = distinct
+        .map(candidate => candidate.start + 1)
+        .sort((a, b) => a - b);
+      return (
+        `\`oldString\` was not found exactly in \`${filePath}\` and resembles` +
+        ` ${lineNumbers.length} places (lines ${formatLineNumbers(lineNumbers)}).` +
         ' Re-read the file and retry with its current content.'
-    );
-  }
-
-  return applied({
-    updated: replaceWindows({ file, starts: [best.start], width, newString }),
-    startLine: best.start + 1,
-    occurrences: 1,
-    matchKind: 'fuzzy',
-    similarity: best.similarity,
+      );
+    },
+    apply: () => {
+      const best = distinct[0]!;
+      return {
+        updated: replaceWindows({
+          file,
+          starts: [best.start],
+          width,
+          newString,
+        }),
+        startLine: best.start + 1,
+        occurrences: 1,
+        matchKind: 'fuzzy',
+        similarity: best.similarity,
+      };
+    },
   });
+}
+
+interface FuzzyBudget {
+  contentLength: number;
+  comparisons: number;
+  windows: number;
+}
+
+/** Whether a fuzzy search is small enough to be worth running at all. */
+function isWithinFuzzyBudget({
+  contentLength,
+  comparisons,
+  windows,
+}: FuzzyBudget): boolean {
+  if (contentLength < FUZZY_MIN_CONTENT_LENGTH) return false;
+  if (comparisons > FUZZY_MAX_COMPARISONS) return false;
+  return windows <= FUZZY_MAX_WINDOWS;
 }
 
 function hasSimilarity<T extends { similarity: number | undefined }>(
@@ -512,6 +622,8 @@ function windowSimilarity(
   const comparedLength = sumBy(pairs, ({ fileLine, oldLine }) =>
     Math.max(fileLine.length, oldLine.length)
   );
+  if (comparedLength === 0) return undefined;
+
   const editBudget = (1 - FUZZY_SIMILARITY_THRESHOLD) * comparedLength;
 
   const lengthGap = sumBy(pairs, ({ fileLine, oldLine }) =>
@@ -539,18 +651,21 @@ function splitFileLines(content: string): FileLines {
   return { lines, hadTrailingNewline };
 }
 
-/** Lines of `text`, minus the empty edge lines that only anchor it at line boundaries. */
-function contentLines(text: string): string[] {
+/** Lines of `text`; a trailing line break adds no line of its own. */
+function linesOf(text: string): string[] {
   const lines = text.split('\n');
-  if (lines[0] === '') lines.shift();
-  if (lines.at(-1) === '') lines.pop();
+  if (last(lines) === '') lines.pop();
   return lines;
 }
 
-/** Lines of `newString`; a trailing line break adds no line of its own. */
-function replacementLines(newString: string): string[] {
-  const lines = newString.split('\n');
-  if (lines.at(-1) === '') lines.pop();
+/**
+ * Lines of `oldString`, additionally minus a leading empty line: it only
+ * anchors the text at a line boundary, so `\nfoo` must still match a line
+ * `foo` at the start of the file.
+ */
+function unanchoredLines(oldString: string): string[] {
+  const lines = linesOf(oldString);
+  if (lines[0] === '') lines.shift();
   return lines;
 }
 
@@ -558,17 +673,44 @@ function windowStarts(lines: string[], width: number): number[] {
   return range(0, Math.max(lines.length - width + 1, 0));
 }
 
-/** Keeps the earliest of any overlapping runs, as a left-to-right scan would. */
-function nonOverlapping(starts: number[], width: number): number[] {
-  const kept: number[] = [];
-  for (const start of starts) {
-    const previous = kept.at(-1);
-    if (isNil(previous) || start >= previous + width) kept.push(start);
+/**
+ * Keeps each run of `width` lines unless it overlaps one already kept, in the
+ * order the runs arrive: the first of a cluster of overlapping runs wins, which
+ * is the earliest for ascending runs and the best for similarity-ordered ones.
+ * Which lines are taken is recorded per line rather than per kept run, so a run
+ * is settled in `width` steps whatever order the runs arrive in. Scanning the
+ * kept runs instead would be quadratic, and a file every line of which is
+ * similar spends its whole budget on that scan.
+ */
+function nonOverlapping<T>(
+  runs: T[],
+  startOf: (run: T) => number,
+  width: number,
+  lineCount: number
+): T[] {
+  const covered = new Uint8Array(lineCount);
+  const kept: T[] = [];
+  for (const run of runs) {
+    const start = startOf(run);
+    if (anyLineCovered(covered, start, width)) continue;
+    covered.fill(COVERED, start, start + width);
+    kept.push(run);
   }
   return kept;
 }
 
-interface WindowReplacement {
+function anyLineCovered(
+  covered: Uint8Array,
+  start: number,
+  width: number
+): boolean {
+  for (let i = start; i < start + width; i++) {
+    if (covered[i] === COVERED) return true;
+  }
+  return false;
+}
+
+interface ReplaceWindowsRequest {
   file: FileLines;
   starts: number[];
   width: number;
@@ -580,8 +722,8 @@ function replaceWindows({
   starts,
   width,
   newString,
-}: WindowReplacement): string {
-  const newLines = replacementLines(newString);
+}: ReplaceWindowsRequest): string {
+  const newLines = linesOf(newString);
 
   const updatedLines = [...lines];
   for (const start of [...starts].reverse()) {
@@ -627,25 +769,29 @@ function convertLineEndings(text: string, newline: string): string {
 
 /** 1-based line number of the character at `index`. */
 function lineNumberAt(text: string, index: number): number {
-  return text.slice(0, index).split('\n').length;
+  let line = 1;
+  for (let i = 0; i < index; i++) {
+    if (text[i] === '\n') line++;
+  }
+  return line;
 }
 
-/** Line numbers of the first {@link MAX_LISTED_LINES} occurrences of `needle`. */
+/** Line numbers of the first {@link MAX_LISTED_MATCH_LINES} occurrences of `needle`. */
 function matchLineNumbers(content: string, needle: string): number[] {
   const lineNumbers: number[] = [];
   let index = content.indexOf(needle);
-  while (index !== -1 && lineNumbers.length < MAX_LISTED_LINES) {
+  while (index !== -1 && lineNumbers.length < MAX_LISTED_MATCH_LINES) {
     lineNumbers.push(lineNumberAt(content, index));
     index = content.indexOf(needle, index + needle.length);
   }
   return lineNumbers;
 }
 
-function listLines(lineNumbers: number[]): string {
-  return lineNumbers.slice(0, MAX_LISTED_LINES).join(', ');
+function formatLineNumbers(lineNumbers: number[]): string {
+  return lineNumbers.slice(0, MAX_LISTED_MATCH_LINES).join(', ');
 }
 
-function tooManyMatches(
+function describeTooManyMatches(
   filePath: string,
   qualifier: string,
   count: number,
@@ -653,12 +799,12 @@ function tooManyMatches(
 ): string {
   return (
     `\`oldString\`${qualifier} matches ${count} times in \`${filePath}\`` +
-    ` (lines ${listLines(lineNumbers)}). Add surrounding lines to make it` +
+    ` (lines ${formatLineNumbers(lineNumbers)}). Add surrounding lines to make it` +
     ' unique, or set `replaceAll` to replace every occurrence.'
   );
 }
 
-function notFound(filePath: string, replaceAll: boolean): string {
+function describeNotFound(filePath: string, replaceAll: boolean): string {
   const searched = replaceAll
     ? 'not even ignoring whitespace (fuzzy matching is not applied with `replaceAll`)'
     : 'not even ignoring whitespace or allowing for small edits';
@@ -668,11 +814,15 @@ function notFound(filePath: string, replaceAll: boolean): string {
   );
 }
 
-function unchanged(filePath: string, { matchKind, startLine }: Edit): string {
+function describeUnchanged(
+  filePath: string,
+  { matchKind, startLine }: Edit
+): string {
   return (
     `\`oldString\` matched in \`${filePath}\` (line ${startLine}, ${matchKind} match),` +
     ' but replacing it leaves the file unchanged: the text there already reads as' +
-    ' `newString`. Nothing was written; re-read the file and check the edit is still needed.'
+    ' `newString`, because the replacement is re-indented before comparison.' +
+    ' Nothing was written; re-read the file and check the edit is still needed.'
   );
 }
 
@@ -680,11 +830,110 @@ function toPercent(fraction: number): number {
   return Math.round(fraction * PERCENT);
 }
 
-/** Ellipsizes to the last `MAX_SHOWN_LINES` lines, like the diff renderer. */
-function ellipsize(text: string): string {
+/**
+ * Canonical lock key for `absolutePath`: symlinks are followed when the target
+ * exists, otherwise the canonical parent directory anchors the basename, so a
+ * file that does not exist yet still gets a stable key.
+ */
+async function resolveLockKey(absolutePath: string): Promise<string> {
+  const target = await realpath(absolutePath).catch(() => undefined);
+  if (isNotNil(target)) return target;
+
+  const parent = await realpath(path.dirname(absolutePath)).catch(
+    () => undefined
+  );
+  return isNil(parent)
+    ? path.normalize(absolutePath)
+    : path.join(parent, path.basename(absolutePath));
+}
+
+/**
+ * Runs `task` once every earlier operation on `lockKey` has settled. If
+ * `signal` aborts while waiting, rejects without running `task`; the lock
+ * is released either way so later waiters are never stuck behind it.
+ */
+async function withFileLock<T>(
+  lockKey: string,
+  signal: AbortSignal,
+  task: () => Promise<T>
+): Promise<T> {
+  const previous = fileLocks.get(lockKey) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const tail = previous.then(() => current);
+  fileLocks.set(lockKey, tail);
+
+  // Abort is listed first: `Promise.race` settles on the first already-settled
+  // input, so an aborted signal must win even when the queue is free.
+  const abort = rejectOnAbort(signal);
+  try {
+    await Promise.race([abort.promise, previous]);
+    return await task();
+  } finally {
+    abort.dispose();
+    release();
+    if (fileLocks.get(lockKey) === tail) {
+      fileLocks.delete(lockKey);
+    }
+  }
+}
+
+interface AbortRace {
+  promise: Promise<never>;
+  dispose: () => void;
+}
+
+/**
+ * Rejects with the abort reason, and hands back the listener so the waiter can
+ * detach it once the race settles. Leaving it attached would pile one listener
+ * per edit onto the signal, and the next abort would reject a promise nobody
+ * is awaiting.
+ */
+function rejectOnAbort(signal: AbortSignal): AbortRace {
+  // `Promise.withResolvers` would be tidier but needs Node 22, which nothing in
+  // this repo declares; the executor runs synchronously, so capturing `reject`
+  // in the closure costs only the definite-assignment assertion.
+  let rejectAbort!: (reason: unknown) => void;
+  const promise = new Promise<never>((_, reject) => {
+    rejectAbort = reject;
+  });
+  const onAbort = (): void => rejectAbort(abortError(signal));
+
+  if (signal.aborted) onAbort();
+  else signal.addEventListener('abort', onAbort, { once: true });
+
+  return {
+    promise,
+    dispose: () => signal.removeEventListener('abort', onAbort),
+  };
+}
+
+/**
+ * The only failure this tool reports as an interruption. Keeping it a distinct
+ * type is what lets the caller tell an abort from a real filesystem error that
+ * happened to be thrown while the signal was already aborted.
+ */
+class EditAbortedError extends Error {
+  override readonly name = 'EditAbortedError';
+}
+
+function abortError(signal: AbortSignal): EditAbortedError {
+  const reason: unknown = signal.reason;
+  return new EditAbortedError(
+    reason instanceof Error
+      ? reason.message
+      : 'The edit operation was aborted.',
+    { cause: reason }
+  );
+}
+
+/** Ellipsizes to the last `MAX_DIFF_PREVIEW_LINES` lines. */
+function ellipsizeLines(text: string): string {
   const lines = text.split('\n');
-  return lines.length > MAX_SHOWN_LINES
-    ? `...${lines.slice(-MAX_SHOWN_LINES).join('\n')}`
+  return lines.length > MAX_DIFF_PREVIEW_LINES
+    ? `...${lines.slice(-MAX_DIFF_PREVIEW_LINES).join('\n')}`
     : text;
 }
 
@@ -695,7 +944,7 @@ function ellipsize(text: string): string {
  * throw is surfaced rather than reduced to a generic one.
  */
 function describeIoFailure(
-  action: 'read' | 'write to',
+  action: 'read' | 'write',
   absolutePath: string,
   cause: unknown
 ): string {

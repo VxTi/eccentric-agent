@@ -1,13 +1,16 @@
-import { numberedFile } from '@__testutils__/numbered-text';
+import { withoutFormatting } from '@__testutils__/rendering-fixtures';
+import type { ToolChannelParams } from '../../tool-definition';
+import type { Result, SuccessResult } from '../../../../result';
+import type { Agent } from '../../../agent';
+import type { AgentBase } from '../../../agent-base';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { numberedFile } from '@__testutils__/numbered-text';
+import { listenerCount } from 'node:events';
 import * as path from 'node:path';
+import * as stringUtils from '../../../../utils/string-utils';
 import { NotifierChannel } from '../../../../events/notifier';
 import { createAgent } from '@__testutils__/agent-fixtures';
-import { type Agent } from '../../../agent';
-import { type AgentBase } from '../../../../agent/agent-base';
-import type { ToolChannelParams } from '../../tool-definition';
 import { readFile } from './read-file';
-import type { Result, SuccessResult } from '../../../../../lib/result';
 import { renderMessageLines } from '../../../../../rendering/terminal-markdown-renderer/markdown-renderer';
 import {
   MessagePartType,
@@ -42,6 +45,9 @@ const signal = new AbortController().signal;
  * this family starts from.
  */
 const FIXTURE_CONTENT = numberedFile(10);
+
+/** Long enough that every concurrent call's read starts before any call writes. */
+const SLOW_READ_MS = 50;
 
 let counter = 0;
 
@@ -95,6 +101,32 @@ function prepareLines(
   return Promise.resolve(filePath);
 }
 
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
+
+/** 32-bit mixing hash, so a generated fixture needs no shared seed state. */
+function mix(state: number): number {
+  let x = state;
+  x = Math.imul(x ^ (x >>> 16), 2246822519);
+  x = Math.imul(x ^ (x >>> 13), 3266489917);
+  return (x ^ (x >>> 16)) >>> 0;
+}
+
+/** Deterministic `length` letters, distinct per index and free of whitespace. */
+function pseudoRandomLine(index: number, length: number): string {
+  let state = mix(index + 1);
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    state = mix(state);
+    out += LETTERS[state % LETTERS.length] ?? 'a';
+  }
+  return out;
+}
+
+/** Same length, one character different: a fuzzy match for that line alone. */
+function withFirstCharacterChanged(line: string): string {
+  return `${line.startsWith('a') ? 'b' : 'a'}${line.slice(1)}`;
+}
+
 async function readLines(filePath: string): Promise<string[]> {
   const content = await fakeFs.readFile(filePath);
   return content.split('\n');
@@ -120,6 +152,7 @@ const agent: Agent = createAgent(tmpDir);
 
 beforeEach(() => {
   resetFakeFs();
+  vi.restoreAllMocks();
 });
 
 describe('replace_in_file', () => {
@@ -271,6 +304,64 @@ describe('replace_in_file', () => {
 
     expect(error).toContain('matches 7 times');
     expect(error).toContain('(lines 1, 2, 3, 4, 5)');
+  });
+
+  it('numbers every ambiguous match, including one at index 0', async () => {
+    const filePath = await prepareLines(tmpDir, 'x', '', 'x', '', 'x', '');
+
+    const error = expectError(
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'x', newString: 'Y' },
+        channel,
+        signal,
+        agent,
+      })
+    );
+
+    expect(error).toContain('matches 3 times');
+    expect(error).toContain('lines 1, 3, 5');
+  });
+
+  it('reports line 1 for a match at the very start of a multi-line file', async () => {
+    const filePath = await prepareLines(tmpDir, 'first', 'second', 'third', '');
+
+    const result = expectOk(
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'first', newString: 'FIRST' },
+        channel,
+        signal,
+        agent,
+      })
+    );
+
+    expect(result.data.data.matchKind).toBe('exact');
+    expect(result.data.data.startLine).toBe(1);
+  });
+
+  it('reports startLine 1 for a match at index 0 and 3 for a line-3 match', async () => {
+    const filePath = await prepareLines(tmpDir, 'alpha', 'beta', 'gamma', '');
+
+    const first = expectOk(
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'alpha', newString: 'ALPHA' },
+        channel,
+        signal,
+        agent,
+      })
+    );
+    expect(first.data.data.matchKind).toBe('exact');
+    expect(first.data.data.startLine).toBe(1);
+
+    const third = expectOk(
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'gamma', newString: 'GAMMA' },
+        channel,
+        signal,
+        agent,
+      })
+    );
+    expect(third.data.data.matchKind).toBe('exact');
+    expect(third.data.data.startLine).toBe(3);
   });
 
   it('matches whole lines ignoring indentation and re-indents the replacement', async () => {
@@ -444,6 +535,45 @@ describe('replace_in_file', () => {
     expect(await fakeFs.readFile(filePath)).toBe(before);
   });
 
+  it('rejects a fuzzy match resembling two places whose better candidate is not the earliest', async () => {
+    // Lines 8-9 are one character off and lines 3-4 two, so the candidates are
+    // visited best-first: the lower-index run arrives *after* the higher-index
+    // one, yet it resembles the oldString just as little and must be counted.
+    const filePath = await prepareLines(
+      tmpDir,
+      'function invoice(order) {',
+      '  return finalize(order);',
+      '  const totalAmount = computePrice(orde);',
+      '  const shippingAmount = computeRte(order);',
+      '  // unrelated note',
+      '}',
+      'function receipt(order) {',
+      '  const totalAmount = computePrice(order);',
+      '  const shippingAmount = computeRate(orders);',
+      '}',
+      ''
+    );
+    const before = await fakeFs.readFile(filePath);
+
+    const error = expectError(
+      await replaceInFile.handle({
+        input: {
+          filePath,
+          oldString:
+            '  const totalAmount = computePrice(order);\n' +
+            '  const shippingAmount = computeRate(order);',
+          newString: 'X',
+        },
+        channel,
+        signal,
+        agent,
+      })
+    );
+
+    expect(error).toContain('resembles 2 places (lines 3, 8)');
+    expect(await fakeFs.readFile(filePath)).toBe(before);
+  });
+
   it('does not fuzzy-match text that differs too much', async () => {
     const filePath = await prepareLines(tmpDir, 'const value = 1;', '');
 
@@ -559,6 +689,28 @@ describe('replace_in_file', () => {
     );
 
     expect(error).toContain('leaves the file unchanged');
+    expect(await fakeFs.readFile(filePath)).toBe(before);
+  });
+
+  it('reports a whitespace-fallback match that leaves the file unchanged', async () => {
+    const filePath = nextFixturePath(tmpDir);
+    fakeFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
+    const before = await fakeFs.readFile(filePath);
+
+    const error = expectError(
+      await replaceInFile.handle({
+        input: {
+          filePath,
+          oldString: '  return 1;',
+          newString: '\treturn 1;',
+        },
+        channel,
+        signal,
+        agent,
+      })
+    );
+
+    expect(error).toContain('re-indented before comparison');
     expect(await fakeFs.readFile(filePath)).toBe(before);
   });
 
@@ -752,6 +904,366 @@ describe('replace_in_file', () => {
     expect(error).not.toContain('ENOENT');
   });
 
+  it('reports a failed write with the absolute path', async () => {
+    const filePath = await prepareFixture(agent, tmpDir);
+    const absolutePath = path.resolve(tmpDir, filePath);
+
+    fakeFs.writeFile.mockRejectedValueOnce(
+      new Error(`EACCES: permission denied, open '${absolutePath}'`)
+    );
+
+    const error = expectError(
+      await replaceInFile.handle({
+        input: { filePath, oldString: 'line 5', newString: 'FIVE' },
+        channel,
+        signal,
+        agent,
+      })
+    );
+
+    expect(error).toContain(`Could not write \`${absolutePath}\``);
+    expect(error).toContain('permission denied');
+  });
+
+  describe('parallel edits', () => {
+    it('serializes concurrent edits to the same file without clobbering', async () => {
+      const filePath = await prepareFixture(agent, tmpDir);
+
+      // Each read captures the snapshot before it stalls, so an unlocked
+      // implementation has every call read the initial content and clobber.
+      fakeFs.readFile.mockImplementation(async (readPath: string) => {
+        const snapshot = fakeFs.readFileSync(readPath);
+        await new Promise(resolve => setTimeout(resolve, SLOW_READ_MS));
+        return snapshot;
+      });
+
+      const edits = [
+        { oldString: 'line 1\n', newString: 'ONE_EDITED\nONE_EXTRA\n' },
+        { oldString: 'line 4', newString: 'FOUR_EDITED' },
+        { oldString: 'line 7\nline 8', newString: 'SEVEN_EIGHT' },
+        { oldString: 'line 10', newString: 'TEN_EDITED' },
+      ];
+
+      const results = await Promise.all(
+        edits.map(async edit =>
+          replaceInFile.handle({
+            input: { filePath, ...edit },
+            channel,
+            signal,
+            agent,
+          })
+        )
+      );
+
+      for (const result of results) {
+        expectOk(result);
+      }
+
+      expect(await readLines(filePath)).toEqual([
+        'ONE_EDITED',
+        'ONE_EXTRA',
+        'line 2',
+        'line 3',
+        'FOUR_EDITED',
+        'line 5',
+        'line 6',
+        'SEVEN_EIGHT',
+        'line 9',
+        'TEN_EDITED',
+        '',
+      ]);
+    });
+
+    it('serializes relative and absolute path aliases targeting the same file', async () => {
+      const fileName = 'aliased-parallel.txt';
+      const absolutePath = await prepareNamedFixture(agent, tmpDir, fileName);
+
+      const [first, second] = await Promise.all([
+        replaceInFile.handle({
+          input: {
+            filePath: absolutePath,
+            oldString: 'line 2',
+            newString: 'TWO',
+          },
+          channel,
+          signal,
+          agent,
+        }),
+        replaceInFile.handle({
+          input: {
+            filePath: `./${fileName}`,
+            oldString: 'line 9',
+            newString: 'NINE',
+          },
+          channel,
+          signal,
+          agent,
+        }),
+      ]);
+
+      expectOk(first);
+      expectOk(second);
+
+      const lines = await readLines(absolutePath);
+      expect(lines[1]).toBe('TWO');
+      expect(lines[8]).toBe('NINE');
+    });
+
+    it('resolves parallel edits with slightly mutated shared context via fuzzy matching', async () => {
+      const filePath = await prepareLines(
+        tmpDir,
+        'export function processOrder(order: Order) {',
+        '  const subtotal = calculateSubtotal(order.items);',
+        '  const discount = calculateDiscount(order.couponCode, subtotal);',
+        '  const taxAmount = calculateTax(subtotal - discount, order.region);',
+        '  return subtotal - discount + taxAmount;',
+        '}',
+        ''
+      );
+
+      const [edit1, edit2] = await Promise.all([
+        replaceInFile.handle({
+          input: {
+            filePath,
+            oldString:
+              '  const subtotal = calculateSubtotal(order.items);\n' +
+              '  const discount = calculateDiscount(order.couponCode, subtotal);',
+            newString:
+              '  const subtotal = calculateSubtotal(order.items, true);\n' +
+              '  const discount = calculateDiscount(order.couponCode, subtotal);',
+          },
+          channel,
+          signal,
+          agent,
+        }),
+        replaceInFile.handle({
+          input: {
+            filePath,
+            // Stale first line: planned before `, true` was added to it.
+            oldString:
+              '  const subtotal = calculateSubtotal(order.items);\n' +
+              '  const discount = calculateDiscount(order.couponCode, subtotal);\n' +
+              '  const taxAmount = calculateTax(subtotal - discount, order.region);\n' +
+              '  return subtotal - discount + taxAmount;',
+            newString:
+              '  const subtotal = calculateSubtotal(order.items, true);\n' +
+              '  const discount = calculateDiscount(order.couponCode, subtotal);\n' +
+              '  return finalizeTotal(subtotal, discount, order.region);',
+          },
+          channel,
+          signal,
+          agent,
+        }),
+      ]);
+
+      // Lock order is not fixed. Whichever edit lands second either applies its
+      // fuzzy fallback or finds its intent already in place and is rejected as a
+      // no-op; both orders converge on the same file.
+      for (const outcome of [edit1, edit2]) {
+        if (!outcome.ok) {
+          expect(outcome.error).toContain('leaves the file unchanged');
+        }
+      }
+      expect(await fakeFs.readFile(filePath)).toBe(
+        'export function processOrder(order: Order) {\n' +
+          '  const subtotal = calculateSubtotal(order.items, true);\n' +
+          '  const discount = calculateDiscount(order.couponCode, subtotal);\n' +
+          '  return finalizeTotal(subtotal, discount, order.region);\n' +
+          '}\n'
+      );
+    });
+
+    it('releases the file lock when an earlier parallel edit fails or aborts', async () => {
+      const filePath = await prepareFixture(agent, tmpDir);
+      const abortController = new AbortController();
+      abortController.abort();
+
+      const [aborted, missing, valid] = await Promise.all([
+        replaceInFile.handle({
+          input: { filePath, oldString: 'line 1\n', newString: 'ONE\n' },
+          channel,
+          signal: abortController.signal,
+          agent,
+        }),
+        replaceInFile.handle({
+          input: { filePath, oldString: 'non-existent', newString: 'NONE' },
+          channel,
+          signal,
+          agent,
+        }),
+        replaceInFile.handle({
+          input: { filePath, oldString: 'line 3', newString: 'THREE' },
+          channel,
+          signal,
+          agent,
+        }),
+      ]);
+
+      expect(expectError(aborted)).toContain('aborted');
+      expect(expectError(missing)).toContain('was not found');
+      expectOk(valid);
+
+      const lines = await readLines(filePath);
+      expect(lines[0]).toBe('line 1');
+      expect(lines[2]).toBe('THREE');
+    });
+  });
+
+  describe('fuzzy search budget', () => {
+    it('refuses a fuzzy search over more lines than the window budget allows', async () => {
+      // 250k seven-character lines cost only 49M character comparisons, well
+      // inside the comparison budget, yet the per-window bookkeeping alone
+      // takes over a second at that scale.
+      const lines = Array.from({ length: 250_001 }, (_, i) =>
+        pseudoRandomLine(i, 7)
+      );
+      const filePath = path.join(tmpDir, 'fuzzy-window-budget.txt');
+      fakeFs.files.set(filePath, `${lines.join('\n')}\n`);
+      const oldString = [
+        withFirstCharacterChanged(lines[100_000] as string),
+        lines[100_001],
+        lines[100_002],
+        lines[100_003],
+      ].join('\n');
+      const before = fakeFs.readFileSync(filePath);
+
+      const error = expectError(
+        await replaceInFile.handle({
+          input: { filePath, oldString, newString: 'X' },
+          channel,
+          signal,
+          agent,
+        })
+      );
+
+      expect(error).toContain('was not found');
+      expect(fakeFs.writeFile).not.toHaveBeenCalled();
+      expect(fakeFs.readFileSync(filePath)).toBe(before);
+    });
+
+    it('refuses a fuzzy search whose comparison count exceeds the budget', async () => {
+      // 204 four-hundred-character lines stay inside the window budget, so only
+      // the comparison budget can stop this search (130M character comparisons).
+      const lines = Array.from({ length: 204 }, (_, i) =>
+        pseudoRandomLine(i, 400)
+      );
+      const filePath = path.join(tmpDir, 'fuzzy-comparison-budget.txt');
+      fakeFs.files.set(filePath, `${lines.join('\n')}\n`);
+      const oldString = [
+        withFirstCharacterChanged(lines[0] as string),
+        lines[1],
+        lines[2],
+        lines[3],
+      ].join('\n');
+      const before = fakeFs.readFileSync(filePath);
+
+      const error = expectError(
+        await replaceInFile.handle({
+          input: { filePath, oldString, newString: 'X' },
+          channel,
+          signal,
+          agent,
+        })
+      );
+
+      expect(error).toContain('was not found');
+      expect(fakeFs.writeFile).not.toHaveBeenCalled();
+      expect(fakeFs.readFileSync(filePath)).toBe(before);
+    });
+  });
+
+  describe('abort handling', () => {
+    it('removes its abort listener once the lock settles normally', async () => {
+      const filePath = await prepareFixture(agent, tmpDir);
+      const controller = new AbortController();
+
+      expectOk(
+        await replaceInFile.handle({
+          input: { filePath, oldString: 'line 5', newString: 'FIVE' },
+          channel,
+          signal: controller.signal,
+          agent,
+        })
+      );
+
+      expect(listenerCount(controller.signal, 'abort')).toBe(0);
+    });
+
+    it('writes nothing when the signal aborts between the read and the write', async () => {
+      const filePath = await prepareFixture(agent, tmpDir);
+      const before = fakeFs.readFileSync(filePath);
+      const controller = new AbortController();
+
+      // Aborts inside the read, i.e. after the lock is held and before the
+      // write would start.
+      fakeFs.readFile.mockImplementation((readPath: string) => {
+        const content = fakeFs.readFileSync(readPath);
+        controller.abort(new Error('cancelled by the user'));
+        return Promise.resolve(content);
+      });
+
+      const error = expectError(
+        await replaceInFile.handle({
+          input: { filePath, oldString: 'line 5', newString: 'FIVE' },
+          channel,
+          signal: controller.signal,
+          agent,
+        })
+      );
+
+      expect(error).toContain('aborted');
+      expect(error).toContain('nothing was written');
+      expect(fakeFs.writeFile).not.toHaveBeenCalled();
+      expect(fakeFs.readFileSync(filePath)).toBe(before);
+    });
+
+    it('classifies an abort while queued for the lock as an abort', async () => {
+      const filePath = await prepareFixture(agent, tmpDir);
+      const controller = new AbortController();
+      controller.abort(new Error('cancelled by the user'));
+
+      const error = expectError(
+        await replaceInFile.handle({
+          input: { filePath, oldString: 'line 5', newString: 'FIVE' },
+          channel,
+          signal: controller.signal,
+          agent,
+        })
+      );
+
+      expect(error).toContain('aborted');
+      expect(fakeFs.writeFile).not.toHaveBeenCalled();
+      expect(fakeFs.readFileSync(filePath)).toBe(FIXTURE_CONTENT);
+    });
+
+    it('rethrows a genuine failure even when the signal aborted meanwhile', async () => {
+      const filePath = await prepareFixture(agent, tmpDir);
+      const controller = new AbortController();
+      const failure = new Error('EACCES: permission denied, getattr');
+
+      // Fault injection: the signal is already aborted when a real error
+      // unwinds the locked section, which is what flag-based classification
+      // reports as an abort.
+      fakeFs.readFile.mockImplementation((readPath: string) => {
+        const content = fakeFs.readFileSync(readPath);
+        controller.abort(new Error('cancelled by the user'));
+        return Promise.resolve(content);
+      });
+      vi.spyOn(stringUtils, 'detectLineEnding').mockImplementation(() => {
+        throw failure;
+      });
+
+      await expect(
+        replaceInFile.handle({
+          input: { filePath, oldString: 'line 5', newString: 'FIVE' },
+          channel,
+          signal: controller.signal,
+          agent,
+        })
+      ).rejects.toBe(failure);
+    });
+  });
+
   describe('rendering', () => {
     const sampleInput = {
       filePath: '/tmp/project/src/example.ts',
@@ -782,84 +1294,88 @@ describe('replace_in_file', () => {
     });
 
     it('attaches the diff as a part and renders it beside the headline', async () => {
-      const filePath = await prepareNamedFixture(
-        agent,
-        tmpDir,
-        'render-diff.txt'
-      );
-
-      const result = expectOk(
-        await replaceInFile.handle({
-          input: {
-            filePath,
-            oldString: 'line 5',
-            newString: 'REPLACED',
-          },
-          channel,
-          signal,
+      await withoutFormatting(async () => {
+        const filePath = await prepareNamedFixture(
           agent,
-        })
-      );
+          tmpDir,
+          'render-diff.txt'
+        );
 
-      const report = replaceInFile.outputToString({
-        output: result.data.data,
-        channel,
-        context: result.data.context!,
-        agent,
-      });
-      expect(report).toBe('Edited `render-diff.txt`');
+        const result = expectOk(
+          await replaceInFile.handle({
+            input: {
+              filePath,
+              oldString: 'line 5',
+              newString: 'REPLACED',
+            },
+            channel,
+            signal,
+            agent,
+          })
+        );
 
-      const parts = replaceInFile.outputToParts!({
-        output: result.data.data,
-        channel,
-        context: result.data.context!,
-        agent,
+        const report = replaceInFile.outputToString({
+          output: result.data.data,
+          channel,
+          context: result.data.context!,
+          agent,
+        });
+        expect(report).toBe('Edited `render-diff.txt`');
+
+        const parts = replaceInFile.outputToParts!({
+          output: result.data.data,
+          channel,
+          context: result.data.context!,
+          agent,
+        });
+        const diffPart = parts?.find(
+          (part): part is DiffMessagePart => part.type === MessagePartType.DIFF
+        );
+        expect(diffPart?.type).toBe(MessagePartType.DIFF);
+        expect(diffPart?.rows.length).toBeGreaterThan(0);
+        expect(renderMessageLines(report, parts, 120)).toMatchSnapshot();
       });
-      const diffPart = parts?.find(
-        (part): part is DiffMessagePart => part.type === MessagePartType.DIFF
-      );
-      expect(diffPart?.type).toBe(MessagePartType.DIFF);
-      expect(diffPart?.rows.length).toBeGreaterThan(0);
-      expect(renderMessageLines(report, parts, 120)).toMatchSnapshot();
     });
 
     it('notes when the whitespace-lenient fallback was used', async () => {
-      // Tab-indented on disk so only the whole-line fallback can apply; the
-      // stable file name keeps the output snapshot from churning.
-      const filePath = path.join(tmpDir, 'render-whitespace.txt');
-      fakeFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
+      await withoutFormatting(async () => {
+        // Tab-indented on disk so only the whole-line fallback can apply; the
+        // stable file name keeps the output snapshot from churning.
+        const filePath = path.join(tmpDir, 'render-whitespace.txt');
+        fakeFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
 
-      const result = expectOk(
-        await replaceInFile.handle({
-          input: {
-            filePath,
-            oldString: '  return 1;',
-            newString: '  return 2;',
-          },
+        const result = expectOk(
+          await replaceInFile.handle({
+            input: {
+              filePath,
+              oldString: '  return 1;',
+              newString: '  return 2;',
+            },
+            channel,
+            signal,
+            agent,
+          })
+        );
+
+        const report = replaceInFile.outputToString({
+          output: result.data.data,
           channel,
-          signal,
+          context: result.data.context!,
           agent,
-        })
-      );
+        });
+        expect(report).toContain(
+          'Matched ignoring per-line indentation; whole lines were replaced and re-indented.'
+        );
+        expect(report).not.toContain('```');
 
-      const report = replaceInFile.outputToString({
-        output: result.data.data,
-        channel,
-        context: result.data.context!,
-        agent,
+        const parts = replaceInFile.outputToParts!({
+          output: result.data.data,
+          channel,
+          context: result.data.context!,
+          agent,
+        });
+        expect(renderMessageLines(report, parts, 120)).toMatchSnapshot();
       });
-      expect(report).toContain(
-        'Matched ignoring per-line indentation; whole lines were replaced and re-indented.'
-      );
-      expect(report).not.toContain('```');
-
-      const parts = replaceInFile.outputToParts!({
-        output: result.data.data,
-        channel,
-        context: result.data.context!,
-        agent,
-      });
-      expect(renderMessageLines(report, parts, 120)).toMatchSnapshot();
     });
   });
 });

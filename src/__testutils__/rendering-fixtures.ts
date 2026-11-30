@@ -1,4 +1,5 @@
 import chalk from 'chalk';
+import { type MaybePromise } from '../lib/types/types';
 import type { RenderableMessageBlock } from '../rendering/terminal-markdown-renderer/markdown-renderer';
 
 /**
@@ -16,11 +17,13 @@ export function withFormatting(run: () => void): void {
 }
 
 /** Pins `chalk.level` to 0 so styled output renders as plain text. */
-export function withoutFormatting(run: () => void): void {
+export async function withoutFormatting(
+  run: () => MaybePromise<void>
+): Promise<void> {
   const originalLevel = chalk.level;
   chalk.level = 0;
   try {
-    run();
+    return await run();
   } finally {
     chalk.level = originalLevel;
   }

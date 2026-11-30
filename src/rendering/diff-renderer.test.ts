@@ -36,8 +36,8 @@ describe('DiffRenderer', () => {
   });
 
   describe('renderDiff', () => {
-    it('should render a side-by-side diff correctly', () => {
-      withoutFormatting(() => {
+    it('should render a side-by-side diff correctly', async () => {
+      await withoutFormatting(() => {
         const rendered = renderer.renderDiff(
           part('line 1\nline 2\nline 3', 'line 1\nline A\nline 3\nline 4'),
           WIDTH
@@ -46,8 +46,8 @@ describe('DiffRenderer', () => {
       });
     });
 
-    it('renders an additions-only diff as a two-column grid with additions on the right', () => {
-      withoutFormatting(() => {
+    it('renders an additions-only diff as a two-column grid with additions on the right', async () => {
+      await withoutFormatting(() => {
         const rendered = renderer.renderDiff(
           part('line 1\nline 2', 'line 1\nline 2\nline 3\nline 4'),
           WIDTH
@@ -65,8 +65,8 @@ describe('DiffRenderer', () => {
       });
     });
 
-    it('renders a removals-only diff as a two-column grid with removals on the left', () => {
-      withoutFormatting(() => {
+    it('renders a removals-only diff as a two-column grid with removals on the left', async () => {
+      await withoutFormatting(() => {
         const rendered = renderer.renderDiff(
           part('line 1\nline 2\nline 3\nline 4', 'line 1\nline 2'),
           WIDTH
@@ -86,8 +86,8 @@ describe('DiffRenderer', () => {
       });
     });
 
-    it('collapses the unchanged majority of a long file', () => {
-      withoutFormatting(() => {
+    it('collapses the unchanged majority of a long file', async () => {
+      await withoutFormatting(() => {
         const previous = Array.from({ length: 200 }, (_, i) => `line ${i + 1}`);
         const oldContent = `${previous.join('\n')}\n`;
         const currentContent = oldContent.replace(
@@ -106,8 +106,8 @@ describe('DiffRenderer', () => {
       });
     });
 
-    it('uses the pre-computed rows instead of re-deriving them', () => {
-      withoutFormatting(() => {
+    it('uses the pre-computed rows instead of re-deriving them', async () => {
+      await withoutFormatting(() => {
         const collapsedRows: SideBySideDiff[] = [
           [
             { value: '', collapsed: true },
@@ -124,8 +124,8 @@ describe('DiffRenderer', () => {
       });
     });
 
-    it('renders CRLF content without carrying carriage returns into the grid', () => {
-      withoutFormatting(() => {
+    it('renders CRLF content without carrying carriage returns into the grid', async () => {
+      await withoutFormatting(() => {
         // The emitting tool normalizes CRLF before the diff ever reaches the
         // renderer, so the renderer only ever sees Unix line endings here.
         const rendered = renderer.renderDiff(
