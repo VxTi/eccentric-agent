@@ -1,6 +1,12 @@
 import { isNil, isNonEmptyArray, isNonEmptyString } from '@vxti/typed';
 import { Box, type DOMElement, Text, useInput, useWindowSize } from 'ink';
-import { type ReactNode, type RefObject, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { StatusFlag } from '../../../lib/agent/agent-base';
 import type { McpTool } from '../../../lib/agent/mcp/mcp';
 import { Color } from '../../../lib/constants';
@@ -81,6 +87,10 @@ export function McpScreen(): ReactNode {
     );
   };
 
+  const openSelectedTools = (): void => {
+    if (selectedEntry?.status === 'loaded') setView(McpView.TOOL_DETAILS);
+  };
+
   useInput((inputChar, key) => {
     // The chat input's Ctrl+C handling is inactive while this screen is open,
     // so the interrupt has to be raised here.
@@ -117,19 +127,18 @@ export function McpScreen(): ReactNode {
       return;
     }
 
-    if ((key.return || key.tab) && selectedEntry?.status === 'loaded') {
-      setView(McpView.TOOL_DETAILS);
-    }
+    if (key.return || key.tab) openSelectedTools();
   });
 
   if (view === McpView.TOOL_DETAILS && !isNil(selectedEntry)) {
     return (
-      <ToolsView
+      <McpToolOverviewScreen
         key={selectedEntry.name}
         entry={selectedEntry}
         loading={loading}
         rows={rows}
         columns={columns}
+        setView={setView}
       />
     );
   }
@@ -141,7 +150,7 @@ export function McpScreen(): ReactNode {
       title="MCP Servers"
       subtitle="Loaded, failed and disabled MCP servers. Select a server to inspect its tools."
     >
-      <Box flexGrow={1} gap={2} marginTop={1}>
+      <Box flexGrow={1} minHeight={0} gap={2} marginTop={1} overflow="hidden">
         <Box flexDirection="column" width={`${LEFT_PANE_PERCENT}%`}>
           {isNonEmptyArray(entries) ? (
             entries
@@ -164,6 +173,7 @@ export function McpScreen(): ReactNode {
         <Box
           ref={detailContainerRef}
           flexGrow={1}
+          minHeight={0}
           flexDirection="column"
           borderBackgroundColor={Color.BG}
           borderStyle="round"
@@ -190,9 +200,12 @@ export function McpScreen(): ReactNode {
           )}
         </Box>
       </Box>
-      <Text color="gray">
-        {'↑/↓ navigate • [ / ] detail • enter tools • esc close'}
-      </Text>
+
+      <Box gap={2} flexShrink={0}>
+        <Text color="gray">{'↑/↓ navigate • [ / ] detail'}</Text>
+        <TextButton label="enter tools" onPress={openSelectedTools} />
+        <TextButton label="esc close" onPress={closeView} />
+      </Box>
     </McpScreenWrapper>
   );
 }
@@ -202,22 +215,31 @@ interface ToolsViewProps {
   loading: boolean;
   rows: number;
   columns: number;
+  setView: (view: McpView) => void;
 }
 
-function ToolsView({
+function McpToolOverviewScreen({
   entry,
   loading,
   rows,
   columns,
+  setView,
 }: ToolsViewProps): ReactNode {
-  const [toolIndex, setToolIndex] = useState<number>(0);
-  const [scrollTop, setScrollTop] = useState<number>(0);
   const containerRef = useRef<DOMElement>(null);
 
+  const [toolIndex, setToolIndex] = useState<number>(0);
+  const [scrollTop, setScrollTop] = useState<number>(0);
+
   const { tools } = entry;
-  const listRows = Math.max(1, rows - VIEW_CHROME_ROWS);
-  const maxScroll = Math.max(0, tools.length - listRows);
-  const highlightedIndex = Math.min(toolIndex, tools.length - 1);
+
+  const { highlightedIndex, maxScroll, listRows } = useMemo(() => {
+    const computedListRows = Math.max(1, rows - VIEW_CHROME_ROWS);
+    return {
+      highlightedIndex: Math.min(toolIndex, tools.length - 1),
+      maxScroll: Math.max(0, tools.length - rows),
+      listRows: computedListRows,
+    };
+  }, [rows, toolIndex, tools.length]);
 
   const stepTools = (step: 1 | -1): void => {
     if (tools.length === 0) return;
@@ -245,8 +267,9 @@ function ToolsView({
       <Box
         ref={containerRef}
         flexGrow={1}
+        minHeight={0}
         flexDirection="column"
-        marginTop={1}
+        marginY={1}
         overflow="hidden"
       >
         <ScrollList
@@ -254,23 +277,42 @@ function ToolsView({
           scrollTop={scrollTop}
           onScrollTopChange={setScrollTop}
         >
-          {isNonEmptyArray(tools) ? (
-            tools.map((tool, index) => (
-              <ToolDetailItem
-                key={tool.name}
-                tool={tool}
-                highlighted={index === highlightedIndex}
-              />
-            ))
-          ) : loading ? (
-            <Text color="gray">Loading tools…</Text>
-          ) : (
-            <Text color="gray">This server exposes no tools.</Text>
-          )}
+          <ToolDetailItems
+            tools={tools}
+            highlightedIndex={highlightedIndex}
+            loading={loading}
+          />
         </ScrollList>
       </Box>
-      <Text color="gray">{'↑/↓ scroll • esc back'}</Text>
+      <Box flexDirection="row" flexShrink={0} gap={1}>
+        <Text color="gray">↑/↓ scroll</Text>
+        <Text dimColor color={Color.DISABLED_FG}>
+          •
+        </Text>
+        <TextButton
+          label="esc back"
+          onPress={() => setView(McpView.SERVER_LIST)}
+        />
+      </Box>
     </McpScreenWrapper>
+  );
+}
+
+interface TextButtonProps {
+  label: string;
+  onPress: () => void;
+}
+
+function TextButton({ label, onPress }: TextButtonProps) {
+  const { ref, hovering } = useButtonState();
+  return (
+    <Button
+      ref={ref}
+      backgroundColor={hovering ? Color.HOVER_BG : Color.BG}
+      onMousePress={onPress}
+    >
+      <Text color="gray">{label}</Text>
+    </Button>
   );
 }
 
@@ -318,7 +360,7 @@ function McpScreenWrapper({
       paddingTop={1}
       backgroundColor={Color.BG}
     >
-      <Box flexDirection="column">
+      <Box flexDirection="column" flexShrink={0}>
         <Text bold color="whiteBright">
           {title}
         </Text>
@@ -391,8 +433,7 @@ function McpServerRow({
   const disabled = entry.status === 'disabled';
   const emphasized = highlighted && !disabled;
 
-  const color =
-    Color[disabled ? 'DISABLED_FG' : emphasized ? 'PRIMARY_FG' : 'FG'];
+  const color = serverNameColor(disabled, emphasized);
 
   const { ref, hovering } = useButtonState();
 
@@ -401,6 +442,7 @@ function McpServerRow({
       ref={ref}
       backgroundColor={hovering ? Color.HOVER_BG : Color.BG}
       gap={1}
+      flexShrink={0}
     >
       <Text color={emphasized ? Color.PRIMARY_FG : Color.DISABLED_FG}>
         {emphasized ? '❯' : ' '}
@@ -416,6 +458,36 @@ function McpServerRow({
   );
 }
 
+function serverNameColor(disabled: boolean, emphasized: boolean): string {
+  if (disabled) return Color.DISABLED_FG;
+  return emphasized ? Color.PRIMARY_FG : Color.FG;
+}
+
+interface ToolDetailItemsProps {
+  tools: McpTool[];
+  highlightedIndex: number;
+  loading: boolean;
+}
+
+function ToolDetailItems({
+  tools,
+  highlightedIndex,
+  loading,
+}: ToolDetailItemsProps): ReactNode {
+  if (isNonEmptyArray(tools)) {
+    return tools.map((tool, index) => (
+      <ToolDetailItem
+        key={tool.name}
+        tool={tool}
+        highlighted={index === highlightedIndex}
+      />
+    ));
+  }
+
+  if (loading) return <Text color="gray">Loading tools…</Text>;
+  return <Text color="gray">This server exposes no tools.</Text>;
+}
+
 function ToolDetailItem({
   tool,
   highlighted,
@@ -424,7 +496,7 @@ function ToolDetailItem({
   highlighted: boolean;
 }): ReactNode {
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" paddingBottom={1}>
       <Text color={highlighted ? Color.PRIMARY_FG : Color.FG} bold>
         {tool.name}
       </Text>
