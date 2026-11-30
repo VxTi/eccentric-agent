@@ -12,7 +12,7 @@ function agentWithConfig(
     params: { name: 'github', config },
   } as unknown as MCP;
   return {
-    mcpServers: [fakeMcp],
+    mcpRegistry: { servers: [fakeMcp] },
     getConfigValue: (key: ConfigKey, fallback: unknown) =>
       key === ConfigKey.AUTO_APPROVE ? autoApprove : fallback,
   } as unknown as AgentBase;

@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
-import { MessageType } from '../../types/messages';
 import type { mcp } from './types';
 
 const testCwd = '/project';
@@ -58,10 +57,27 @@ describe('discoverMcpConfigs', () => {
       weather: { url: 'https://weather.example.com/mcp' },
     });
 
-    const configs = await discoverMcpConfigs(testCwd);
+    const { configs, failures } = await discoverMcpConfigs(testCwd);
 
     expect(configs.map(config => config.name)).toEqual(['weather']);
+    expect(failures).toEqual([]);
     expect(emitMessageMock).not.toHaveBeenCalled();
+  });
+
+  it('collects explicitly disabled servers separately from enabled ones', async () => {
+    writeMcpConfig({
+      weather: { url: 'https://weather.example.com/mcp' },
+      jetbrains: {
+        url: 'http://127.0.0.1:64542/stream',
+        disabled: true,
+      },
+    });
+
+    const { configs, failures, disabled } = await discoverMcpConfigs(testCwd);
+
+    expect(configs.map(config => config.name)).toEqual(['weather']);
+    expect(failures).toEqual([]);
+    expect(disabled).toEqual([{ name: 'jetbrains' }]);
   });
 
   it('reports a failing server and still loads the remaining ones', async () => {
@@ -73,16 +89,11 @@ describe('discoverMcpConfigs', () => {
       weather: { url: 'https://weather.example.com/mcp' },
     });
 
-    const configs = await discoverMcpConfigs(testCwd);
+    const { configs, failures } = await discoverMcpConfigs(testCwd);
 
     expect(configs.map(config => config.name)).toEqual(['weather']);
-    const failureMessage = emitMessageMock.mock.calls
-      .map(([message]) => message as { content: string })
-      .find(message => message.content.includes('broken'));
-    expect(failureMessage).toMatchObject({
-      type: MessageType.GENERIC,
-      failure: true,
-    });
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.name).toBe('broken');
   });
 
   it('resolves env placeholders in stdio command, args and env', async () => {
@@ -95,7 +106,9 @@ describe('discoverMcpConfigs', () => {
       },
     });
 
-    const [config] = await discoverMcpConfigs(testCwd);
+    const {
+      configs: [config],
+    } = await discoverMcpConfigs(testCwd);
     const commandConfig = config!.config as mcp.CommandConfig;
 
     expect(commandConfig.args).toEqual([
@@ -111,16 +124,12 @@ describe('discoverMcpConfigs', () => {
       weather: { url: 'https://weather.example.com/mcp' },
     });
 
-    const configs = await discoverMcpConfigs(testCwd);
+    const { configs, failures } = await discoverMcpConfigs(testCwd);
 
     expect(configs.map(config => config.name)).toEqual(['weather']);
-    const failureMessage = emitMessageMock.mock.calls
-      .map(([message]) => message as { content: string })
-      .find(message => message.content.includes('figma'));
-    expect(failureMessage).toMatchObject({
-      type: MessageType.GENERIC,
-      failure: true,
-    });
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.name).toBe('figma');
+    expect(failures[0]?.reason).toContain('ECA_PROBE_MISSING_SECRET');
   });
 
   it('resolves env placeholders in headers and oauth credentials', async () => {
@@ -133,7 +142,9 @@ describe('discoverMcpConfigs', () => {
       },
     });
 
-    const [config] = await discoverMcpConfigs(testCwd);
+    const {
+      configs: [config],
+    } = await discoverMcpConfigs(testCwd);
     const urlConfig = config!.config as mcp.UrlConfig;
 
     expect(urlConfig.headers).toEqual({ Authorization: 'Bearer probe-secret' });

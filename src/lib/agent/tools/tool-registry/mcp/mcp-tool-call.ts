@@ -62,7 +62,7 @@ export const callMcpTool = createTool({
     agent,
     signal,
   }) => {
-    const mcp = getMCPServer(mcpServer, agent.mcpServers);
+    const mcp = getMCPServer(mcpServer, agent.mcpRegistry.servers);
 
     const result = await mcp.withAuth(() =>
       mcp.params.client.callTool(
@@ -90,7 +90,7 @@ export const callMcpTool = createTool({
 
     if (agent.getConfigValue(ConfigKey.AUTO_APPROVE, false)) return false;
 
-    const mcp = getMCPServer(mcpServer, agent.mcpServers);
+    const mcp = getMCPServer(mcpServer, agent.mcpRegistry.servers);
 
     // If no auto-approve options are present, we require approval (always)
     if (!isNonEmptyArray(mcp.params.config.autoApprove)) return true;

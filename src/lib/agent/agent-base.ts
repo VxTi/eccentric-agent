@@ -11,7 +11,7 @@ import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
 import { AgentMemory } from './agent-memory';
 import { DEFAULT_MODEL, type ModelDefinition } from './inference';
-import { loadMcpConfig, type MCP } from './mcp/mcp';
+import { McpRegistry } from './mcp/registry';
 import { constructSkillStateReminder } from './system-prompt';
 import { discoverSkillFiles } from './skills/discovery';
 import {
@@ -109,7 +109,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   private _systemPrompt?: string;
   private readonly _taskList: TaskList;
   private readonly _memory: AgentMemory;
-  private readonly _mcpServers = new Set<MCP>();
+  private readonly _mcpRegistry = new McpRegistry();
   private readonly _skills: StatefulSkillMap = new Map();
   private readonly _skillsInContext = new Set<SkillName>(); // On-demand skills whose body is present in the conversation history.
   private readonly _config: AgentConfig;
@@ -227,8 +227,8 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     return () => this.off(AgentEvents.CONFIG_CHANGE, handler);
   }
 
-  public get mcpServers(): MCP[] {
-    return Array.from(this._mcpServers);
+  public get mcpRegistry(): McpRegistry {
+    return this._mcpRegistry;
   }
 
   public findSkill(name: string): Nullable<StatefulAgentSkill> {
@@ -295,8 +295,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
       clear: [StatusFlag.ERROR_LOADING_MCPS],
     });
     try {
-      const servers = await loadMcpConfig(this.cwd, this._signal);
-      servers.forEach(server => this.registerMcpServer(server));
+      await this._mcpRegistry.load(this.cwd, this._signal);
       this._status.clear(StatusFlag.LOADING_MCPS);
       return true;
     } catch {
@@ -308,10 +307,6 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     } finally {
       this.emit(AgentEvents.MCPS_LOADED);
     }
-  }
-
-  protected registerMcpServer(mcpServer: MCP): void {
-    this._mcpServers.add(mcpServer);
   }
 
   public async loadMemories(): Promise<boolean> {

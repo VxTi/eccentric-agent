@@ -36,16 +36,24 @@ vi.mock('./discovery', async importOriginal => ({
 }));
 
 import type { Client, Transport } from '@modelcontextprotocol/client';
-import { discoverMcpConfigs } from './discovery';
+import { discoverMcpConfigs, type DisabledMcpConfig } from './discovery';
 import { McpUrlTransport } from './models';
 import { connectClient, loadMcpConfig, MCP } from './mcp';
 
 const testCwd = '/project';
 
-function mockDiscoveredServers(servers: Record<string, mcp.Config>): void {
-  vi.mocked(discoverMcpConfigs).mockResolvedValue(
-    Object.entries(servers).map(([name, config]) => ({ name, config }))
-  );
+function mockDiscoveredServers(
+  servers: Record<string, mcp.Config>,
+  disabled: DisabledMcpConfig[] = []
+): void {
+  vi.mocked(discoverMcpConfigs).mockResolvedValue({
+    configs: Object.entries(servers).map(([name, config]) => ({
+      name,
+      config,
+    })),
+    failures: [],
+    disabled,
+  });
 }
 
 function hangingClient(): Client {
@@ -73,9 +81,13 @@ describe('loadMcpConfig', () => {
       .mockRejectedValueOnce(new Error('connect failed'))
       .mockResolvedValue(undefined);
 
-    const servers = await loadMcpConfig(testCwd, new AbortController().signal);
+    const { servers, failures } = await loadMcpConfig(
+      testCwd,
+      new AbortController().signal
+    );
 
     expect(servers.map(server => server.params.name)).toEqual(['weather']);
+    expect(failures).toEqual([{ name: 'broken', reason: 'connect failed' }]);
     const failureMessage = emitMessageMock.mock.calls
       .map(([message]) => message as { content: string })
       .find(message => message.content.includes('broken'));
@@ -94,10 +106,38 @@ describe('loadMcpConfig', () => {
     });
     connectMock.mockResolvedValue(undefined);
 
-    const servers = await loadMcpConfig(testCwd, new AbortController().signal);
+    const { servers } = await loadMcpConfig(
+      testCwd,
+      new AbortController().signal
+    );
 
     expect(servers[0]).toBeInstanceOf(MCP);
     expect(servers[0]!.params.name).toBe('weather');
+    expect(emitMessageMock).not.toHaveBeenCalled();
+  });
+
+  it('passes through the disabled list from discovery unchanged', async () => {
+    const disabled: DisabledMcpConfig[] = [
+      { name: 'jetbrains' },
+      { name: 'figma' },
+    ];
+    mockDiscoveredServers(
+      {
+        weather: {
+          url: 'https://weather.example.com/mcp',
+          transport: McpUrlTransport.HTTP,
+        },
+      },
+      disabled
+    );
+    connectMock.mockResolvedValue(undefined);
+
+    const { disabled: passed } = await loadMcpConfig(
+      testCwd,
+      new AbortController().signal
+    );
+
+    expect(passed).toEqual(disabled);
     expect(emitMessageMock).not.toHaveBeenCalled();
   });
 });

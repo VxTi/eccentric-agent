@@ -14,11 +14,22 @@ export interface DiscoveredMcpConfig {
   config: mcp.Config;
 }
 
+export interface DisabledMcpConfig {
+  name: string;
+}
+
+export interface DiscoveredMcpConfigs {
+  configs: DiscoveredMcpConfig[];
+  failures: McpInitFailure[];
+  disabled: DisabledMcpConfig[];
+}
+
 export async function discoverMcpConfigs(
   cwd: string
-): Promise<DiscoveredMcpConfig[]> {
+): Promise<DiscoveredMcpConfigs> {
   const filePath = getMcpFilePath(cwd);
-  if (isNil(filePath) || !existsSync(filePath)) return [];
+  if (isNil(filePath) || !existsSync(filePath))
+    return { configs: [], failures: [], disabled: [] };
 
   const content = await readFile(filePath, 'utf8');
   const json: unknown = JSON.parse(content);
@@ -28,31 +39,36 @@ export async function discoverMcpConfigs(
     return Promise.reject(parsed.error);
   }
 
-  return selectEnabledConfigs(parsed.data.mcpServers);
+  return partitionServerConfigs(parsed.data.mcpServers);
 }
 
 export interface McpInitFailure {
   name: string;
   reason: string;
 }
-function selectEnabledConfigs(
-  servers: Record<string, unknown>
-): DiscoveredMcpConfig[] {
+
+function partitionServerConfigs(servers: Record<string, unknown>): {
+  configs: DiscoveredMcpConfig[];
+  failures: McpInitFailure[];
+  disabled: DisabledMcpConfig[];
+} {
   const failed: McpInitFailure[] = [];
+  const disabled: DisabledMcpConfig[] = [];
 
   const configs = Object.entries(servers)
     .map(([name, value]): DiscoveredMcpConfig | undefined => {
       // Disabled servers are skipped before parsing so their env vars are
       // never resolved — a missing var in a disabled entry must not fail
       // the file.
-      if (isExplicitlyDisabled(value)) return undefined;
+      if (isExplicitlyDisabled(value)) {
+        disabled.push({ name });
+        return undefined;
+      }
       return parseServerConfig(name, value, failed);
     })
     .filter((entry): entry is DiscoveredMcpConfig => !isNil(entry));
 
-  emitFailedConfigs(failed);
-
-  return configs;
+  return { configs, failures: failed, disabled };
 }
 
 function parseServerConfig(

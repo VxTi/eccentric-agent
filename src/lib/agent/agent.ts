@@ -70,7 +70,7 @@ export class Agent extends AgentBase {
     this.setConfigValue(ConfigKey.IGNORED_FILES, gitIgnore);
     this.registerHook(HookType.SYSTEM_PROMPT_INITIALIZATION, () =>
       constructSystemPrompt({
-        mcpServers: this.mcpServers,
+        mcpServers: this.mcpRegistry.servers,
         cwd: this.cwd,
         gitIgnore: this.getConfigValue(ConfigKey.IGNORED_FILES, new Set()),
         skills: this.skills,

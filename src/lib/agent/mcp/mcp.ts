@@ -19,6 +19,7 @@ import {
   discoverMcpConfigs,
   emitFailedConfigs,
   failureReason,
+  type DisabledMcpConfig,
   type McpInitFailure,
 } from './discovery';
 import { McpUrlTransport } from './models';
@@ -34,21 +35,25 @@ const CONNECT_TIMEOUT_MS = 30_000;
 export async function loadMcpConfig(
   cwd: string,
   signal: AbortSignal
-): Promise<MCP[]> {
+): Promise<{
+  servers: MCP[];
+  failures: McpInitFailure[];
+  disabled: DisabledMcpConfig[];
+}> {
   const mcpList: MCP[] = [];
-  const failed: McpInitFailure[] = [];
+  const { configs, failures, disabled } = await discoverMcpConfigs(cwd);
 
-  for (const { name, config } of await discoverMcpConfigs(cwd)) {
+  for (const { name, config } of configs) {
     const mcpResult = await MCP.create(name, config, signal);
     if (mcpResult.ok) {
       mcpList.push(mcpResult.data);
     } else {
-      failed.push({ name, reason: failureReason(mcpResult.error) });
+      failures.push({ name, reason: failureReason(mcpResult.error) });
     }
   }
 
-  emitFailedConfigs(failed);
-  return mcpList;
+  emitFailedConfigs(failures);
+  return { servers: mcpList, failures, disabled };
 }
 
 interface McpParams {
