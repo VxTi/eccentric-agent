@@ -1,4 +1,6 @@
 import * as z from 'zod';
+import chalk from 'chalk';
+import { Color } from '../../../../constants';
 import { Result } from '../../../../result';
 import { describeTaskProgress, type Task, TaskStatus } from '../../../tasks';
 import { createTool } from '../../tool-definition';
@@ -70,13 +72,34 @@ export const updateTaskList = createTool({
   },
 
   outputToString({ output: { tasks } }) {
-    const remaining = tasks.filter(
-      t => t.status !== TaskStatus.COMPLETED
-    ).length;
-    if (remaining === 0) {
-      return `All \`${tasks.length}\` tasks completed.`;
-    }
-
-    return `Task list updated — \`${remaining}\` of \`${tasks.length}\` task${tasks.length === 1 ? '' : 's'} remaining.`;
+    const total = tasks.length;
+    const completed = countCompleted(tasks);
+    return `Task progress: [${progressBar(completed, total)}] ${completed} / ${total}`;
   },
 });
+
+// Mirrors the progress bar of `aws cdk` commands (see `printBar` in the CDK
+// CLI): full blocks, an eighth-block for the fractional slot, middle dots as
+// filler and a percentage suffix.
+const PROGRESS_BAR_WIDTH = 30;
+const PARTIAL_BLOCKS = ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉'];
+
+function countCompleted(tasks: Task[]): number {
+  return tasks.filter(t => t.status === TaskStatus.COMPLETED).length;
+}
+
+function progressBar(completed: number, total: number): string {
+  const fraction = Math.min(completed / total, 1);
+  const innerWidth = PROGRESS_BAR_WIDTH - 2;
+  const chars = innerWidth * fraction;
+  const full = '█'.repeat(Math.floor(chars));
+  const partial =
+    PARTIAL_BLOCKS[
+      Math.floor((chars - Math.floor(chars)) * PARTIAL_BLOCKS.length)
+    ] ?? '';
+  const filler = '·'.repeat(
+    innerWidth - Math.floor(chars) - (partial !== '' ? 1 : 0)
+  );
+  const progressed = chalk.hex(Color.PRIMARY_FG)(full + partial);
+  return `${progressed}${filler}`;
+}

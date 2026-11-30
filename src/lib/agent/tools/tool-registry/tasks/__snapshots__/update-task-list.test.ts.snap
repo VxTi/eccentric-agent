@@ -1,0 +1,9 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`update_task_list progress bar > renders a full bar when every task is completed 1`] = `"Task progress: [[38;2;30;115;189m████████████████████████████[39m] 3 / 3"`;
+
+exports[`update_task_list progress bar > renders a full-width bar for a single completed task 1`] = `"Task progress: [[38;2;30;115;189m████████████████████████████[39m] 1 / 1"`;
+
+exports[`update_task_list progress bar > renders a partially filled bar mid progress 1`] = `"Task progress: [[38;2;30;115;189m█████████▎[39m··················] 1 / 3"`;
+
+exports[`update_task_list progress bar > renders an empty bar for a freshly started list 1`] = `"Task progress: [····························] 0 / 3"`;
