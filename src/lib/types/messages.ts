@@ -8,7 +8,6 @@ export enum MessageType {
   USER = 'user',
   ASSISTANT = 'assistant',
   GENERIC = 'generic',
-  REASONING = 'reasoning',
   DELEGATED_TASK = 'delegated_task',
 }
 
@@ -69,10 +68,6 @@ export interface GenericMessage extends IMessage, ILoadable {
   parts?: MessagePart[];
 }
 
-export interface ThoughtMessage extends IMessage, ILoadable {
-  type: MessageType.REASONING;
-}
-
 /** Mirrors the `delegate_task` tool's task specification. */
 export interface DelegatedTaskSpec {
   name: string;
@@ -107,7 +102,6 @@ export type Message =
   | UserMessage
   | AssistantMessage
   | GenericMessage
-  | ThoughtMessage
   | DelegatedTaskMessage;
 
 /** A `Message` with `id` optional, keeping each variant's own fields intact.

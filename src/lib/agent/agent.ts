@@ -20,6 +20,7 @@ import {
 } from 'ai';
 import chalk from 'chalk';
 import { v7 as uuid } from 'uuid';
+import { emitReasoningState } from '../events/reasoning';
 import { emitPrimaryStepUsage, type StepUsage } from '../events/token-usage';
 import { pushEntry, setMessages, store } from '../state';
 import { Queue } from '../utils/queue';
@@ -341,22 +342,13 @@ export class Agent extends AgentBase {
   ): Promise<void> {
     const messages = new Map<string, { content: string; messageId: string }>();
 
-    let reasoning: { id: string; startedAt: number } | undefined;
-
-    // Reasoning is surfaced in the message list: a spinner row while the model
-    // thinks, collapsed to the elapsed time once the block ends.
-    const finishReasoning = (): void => {
-      if (reasoning === undefined) return;
-      const seconds = Math.max(
-        1,
-        Math.round((Date.now() - reasoning.startedAt) / 1000)
-      );
-      this.emitMessageEvent({
-        type: MessageType.REASONING,
-        id: reasoning.id,
-        loading: false,
-        content: `Thought for ${seconds}s`,
-      });
+    // Reasoning is surfaced in the info bar via AGENT_REASONING, not as a
+    // message row.
+    let reasoningActive = false;
+    const stopReasoning = (): void => {
+      if (!reasoningActive) return;
+      reasoningActive = false;
+      emitReasoningState({ active: reasoningActive });
     };
 
     try {
@@ -385,33 +377,18 @@ export class Agent extends AgentBase {
             messages.delete(part.id);
             break;
           }
-          case 'reasoning-start': {
-            const id = uuid();
-            reasoning = { id, startedAt: Date.now() };
-            this.emitMessageEvent({
-              type: MessageType.REASONING,
-              id,
-              loading: true,
-              content: 'Thinking...',
-            });
+          case 'reasoning-start':
+            reasoningActive = true;
+            emitReasoningState({ active: reasoningActive });
             break;
-          }
-          /*case 'reasoning-delta': {
-            this.emit(AgentEvents.MESSAGE_DELTA, {
-              type: MessageType.REASONING,
-              id: reasoning!.id,
-              loading: false,
-              content: `Thinking...\n${part.text}`,
-            });
-            break;
-          }*/
           case 'reasoning-end':
-            finishReasoning();
+            stopReasoning();
             break;
         }
       }
+      stopReasoning();
     } catch (err) {
-      finishReasoning();
+      stopReasoning();
       // An interrupted turn is not an error; `processRequest` reports it.
       if (this._requestController?.signal.aborted) return;
       this.emitMessageEvent({

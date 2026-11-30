@@ -5,6 +5,7 @@ import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
 import { useKeyPress } from '../context/user-input-context';
 import { useAgent, useGitInfo } from '../hooks';
 import { QueuedMessages } from './queued-messages';
+import { ReasoningIndicator } from './reasoning-indicator';
 
 const reasoningEffortChars = ['○', '◔', '◑', '◕', '●'];
 
@@ -79,6 +80,7 @@ export function TopInfoBar() {
         <QueuedMessages />
         <StatusFlags />
         <GitInfo />
+        <ReasoningIndicator />
       </Box>
       <Box gap={1}>
         <Text color="blueBright" bold>

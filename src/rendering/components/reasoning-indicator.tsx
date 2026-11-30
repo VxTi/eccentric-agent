@@ -1,12 +1,17 @@
 import chalk from 'chalk';
 import { Text, useAnimation } from 'ink';
-import { type ThoughtMessage } from '../../../lib/types/messages';
-import { type BaseProps } from './common';
+import { useEffect, useState } from 'react';
+import {
+  EventName,
+  eventOn,
+  type ReasoningState,
+} from '../../lib/events/events';
 
 const ANIMATION_INTERVAL_MS = 120;
 const MIN_BRIGHTNESS = 90;
 const MAX_BRIGHTNESS = 255;
 const WAVE_COUNT = 1;
+const LABEL = 'Thinking...';
 
 function characterBrightness(
   charIndex: number,
@@ -30,16 +35,20 @@ function shadedText(text: string, offset: number): string {
     .join('');
 }
 
-export function ThoughtChatMessage({ message }: BaseProps<ThoughtMessage>) {
-  const loading = message.loading ?? false;
+export function ReasoningIndicator() {
+  const [reasoning, setReasoning] = useState<ReasoningState>({ active: false });
   const { frame } = useAnimation({
     interval: ANIMATION_INTERVAL_MS,
-    isActive: loading,
+    isActive: reasoning.active,
   });
 
-  if (loading) {
-    return <Text>{shadedText(message.content, frame)}</Text>;
-  }
+  useEffect(
+    () =>
+      eventOn(EventName.AGENT_REASONING, ({ detail }) => setReasoning(detail)),
+    []
+  );
 
-  return <Text color="gray">{message.content}</Text>;
+  if (!reasoning.active) return;
+
+  return <Text>{shadedText(LABEL, frame)}</Text>;
 }

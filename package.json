@@ -11,7 +11,7 @@
     "start": "vite-node src/main.tsx",
     "check:circular": "madge --ts-config ./tsconfig.json --circular --extensions ts --exclude '(.\\.test\\.ts|.\\.gen\\.ts)' ./src/main.tsx",
     "sanity": "pnpm run lint && pnpm run check:types && pnpm run check:circular && pnpm run test",
-    "build": "esbuild src/main.tsx --bundle --packages=external --minify --platform=node --format=esm --outfile=./dist/index.js"
+    "build": "tsx build.ts"
   },
   "devDependencies": {
     "@cfworker/json-schema": "^4.1.1",
