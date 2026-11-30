@@ -1,13 +1,13 @@
 import { Box, type DOMElement, useWindowSize } from 'ink';
 import { type ReactNode, type RefObject, useRef } from 'react';
-import { BACKGROUND_COLOR } from '../../lib/constants';
-import { UiKind } from '../../lib/ui/ui-kind';
-import { useUi } from '../context/ui-context';
+import { Color } from '../../lib/constants';
+import { AppView } from '../../lib/types/ui';
+import { useAppView } from '../context/ui-context';
 import { UserInputProvider } from '../context/user-input-context';
 import { TopInfoBar } from './top-info-bar';
 import { BottomInfoBar } from './bottom-info-bar';
 import { McpScreen } from './mcp/mcp-screen';
-import { ScrollList } from './primitives/scroll-list';
+import { ScrollableMessageList } from './messages/message-list';
 import { InputField } from './user-input/input-field';
 
 export function App(): ReactNode {
@@ -20,7 +20,7 @@ export function App(): ReactNode {
       height={rows}
       width={columns}
       alignItems="center"
-      backgroundColor={BACKGROUND_COLOR}
+      backgroundColor={Color.BG}
     >
       <UserInputProvider>
         <AppScreen scrollAreaRef={scrollAreaRef} />
@@ -34,9 +34,9 @@ function AppScreen({
 }: {
   scrollAreaRef: RefObject<DOMElement | null>;
 }): ReactNode {
-  const { ui } = useUi();
+  const { view } = useAppView();
 
-  if (ui === UiKind.Mcp) return <McpScreen />;
+  if (view === AppView.MCP_OVERVIEW) return <McpScreen />;
   return <ChatScreen scrollAreaRef={scrollAreaRef} />;
 }
 
@@ -54,7 +54,7 @@ function ChatScreen({
         ref={scrollAreaRef}
         overflow="hidden"
       >
-        <ScrollList containerRef={scrollAreaRef} />
+        <ScrollableMessageList containerRef={scrollAreaRef} />
       </Box>
       <Box
         flexDirection="column"

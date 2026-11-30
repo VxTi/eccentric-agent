@@ -15,7 +15,9 @@ import {
   type Bounds,
 } from '../../hooks';
 
-interface ButtonProps {
+type BoxProps = Omit<Parameters<typeof Box>[0], 'ref'>;
+
+interface ButtonProps extends BoxProps {
   onPointerEnter?: (event: MouseEvent) => void;
   onPointerLeave?: (event: MouseEvent) => void;
   onMousePress?: (event: MouseEvent) => void;
@@ -82,6 +84,7 @@ export function Button({
   onMousePress,
   children,
   ref,
+  ...rest
 }: ButtonProps) {
   const boundsRef = useRef<DOMElement>(null);
   const scrollOffset = useScrollOffset();
@@ -124,7 +127,7 @@ export function Button({
   );
 
   return (
-    <Box ref={boundsRef} flexShrink={1}>
+    <Box ref={boundsRef} flexShrink={1} {...rest}>
       {children}
     </Box>
   );

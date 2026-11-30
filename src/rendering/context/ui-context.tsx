@@ -8,15 +8,15 @@ import {
   useState,
 } from 'react';
 import { EventName, eventOn } from '../../lib/events/events';
-import { UiKind } from '../../lib/ui/ui-kind';
+import { AppView } from '../../lib/types/ui';
 
-export interface UiContextInstance {
-  ui: UiKind;
-  showUi: (kind: UiKind) => void;
-  closeUi: () => void;
+export interface AppViewContextInstance {
+  view: AppView;
+  showView: (kind: AppView) => void;
+  closeView: () => void;
 }
 
-export const UiContext = createContext<UiContextInstance | undefined>(
+export const UiContext = createContext<AppViewContextInstance | undefined>(
   undefined
 );
 
@@ -25,29 +25,29 @@ export const UiContext = createContext<UiContextInstance | undefined>(
  *
  * @returns The current `UiContextInstance` for reading and switching screens.
  */
-export function useUi(): UiContextInstance {
+export function useAppView(): AppViewContextInstance {
   const context = useContext(UiContext);
 
   if (!context) {
-    throw new Error('useUi must be used within a UiProvider');
+    throw new Error('useAppView must be used within a ViewProvider');
   }
   return context;
 }
 
-export function UiProvider({ children }: { children: ReactNode }): ReactNode {
-  const [ui, setUi] = useState<UiKind>(UiKind.Chat);
+export function ViewProvider({ children }: { children: ReactNode }): ReactNode {
+  const [view, setView] = useState<AppView>(AppView.CHAT);
 
-  const showUi = useCallback((kind: UiKind) => setUi(kind), []);
-  const closeUi = useCallback(() => setUi(UiKind.Chat), []);
+  const showView = useCallback((kind: AppView) => setView(kind), []);
+  const closeView = useCallback(() => setView(AppView.CHAT), []);
 
   useEffect(
-    () => eventOn(EventName.REQUEST_UI, ({ detail }) => setUi(detail)),
+    () => eventOn(EventName.REQUEST_VIEW, ({ detail }) => setView(detail)),
     []
   );
 
-  const value = useMemo<UiContextInstance>(
-    () => ({ ui, showUi, closeUi }),
-    [ui, showUi, closeUi]
+  const value = useMemo<AppViewContextInstance>(
+    () => ({ view, showView, closeView }),
+    [view, showView, closeView]
   );
 
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>;

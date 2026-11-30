@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { AgentEvents } from '../../../lib/agent/agent-base';
 import {
   failureReason,
@@ -71,7 +71,7 @@ export function useMcpEntries(): {
 } {
   const { agent } = useAgent();
   const [entries, setEntries] = useState<McpServerEntry[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, startTransition] = useTransition();
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -105,15 +105,15 @@ export function useMcpEntries(): {
         ({ name }): McpServerEntry => ({ name, status: 'disabled', tools: [] })
       ),
     ]);
-    setLoading(true);
 
     let cancelled = false;
 
-    void buildMcpEntries(agent.mcpRegistry, listMcpTools).then(built => {
-      if (cancelled) return;
+    startTransition(() => {
+      void buildMcpEntries(agent.mcpRegistry, listMcpTools).then(built => {
+        if (cancelled) return;
 
-      setEntries(built);
-      setLoading(false);
+        setEntries(built);
+      });
     });
 
     return () => {

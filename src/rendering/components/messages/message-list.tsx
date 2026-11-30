@@ -1,7 +1,22 @@
-import type { ReactNode } from 'react';
-import { Box } from 'ink';
+import { Box, type DOMElement } from 'ink';
+import { type ReactNode, type RefObject } from 'react';
+import { ScrollList } from '../primitives/scroll-list';
+import { WelcomingText } from '../welcome-text';
 import { useAgent } from '../../hooks/use-agent';
 import { MemoizedChatMessage } from './memoized-chat-message';
+
+export function ScrollableMessageList({
+  containerRef,
+}: {
+  containerRef: RefObject<DOMElement | null>;
+}): ReactNode {
+  return (
+    <ScrollList containerRef={containerRef} followContent>
+      <WelcomingText />
+      <MessageList />
+    </ScrollList>
+  );
+}
 
 export function MessageList(): ReactNode {
   const { messages } = useAgent();

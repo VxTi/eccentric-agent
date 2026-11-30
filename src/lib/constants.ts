@@ -128,4 +128,13 @@ export const MAX_TASK_CONTINUATION_ITERATIONS = 10;
 
 export const CURSOR_BLINK_INTERVAL_MS = 500;
 
-export const BACKGROUND_COLOR = '#000000';
+export const Color = {
+  BG: '#000000',
+  FG: 'white',
+  ERROR_FG: 'red',
+  HOVER_BG: '#222222',
+  PRIMARY_FG: '1e73bd',
+  DISABLED_FG: 'gray',
+};
+
+export const PRIMARY_COLOR = 'cyan'; //'#1e73bd';

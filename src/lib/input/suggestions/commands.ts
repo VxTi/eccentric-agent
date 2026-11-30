@@ -1,10 +1,11 @@
+import { AppView } from '../../types/ui';
 import type { Suggestion } from './types';
 import type { Agent } from '../../agent/agent';
 import { isNil } from '@vxti/typed';
 import { ReasoningEffort, ConfigKey } from '../../agent/agent-base';
 import { isActiveSkill, SkillInclusion } from '../../agent/skills/model';
 import { MODEL_CATALOG } from '../../agent/inference';
-import { emitEvent, EventName } from '../../events/events';
+import { requestAppView } from '../../events/events';
 import { emitMessage } from '../../events/messaging';
 import {
   emitResponseTokensEvent,
@@ -13,7 +14,6 @@ import {
 import { requestUserInput } from '../../events/user-input';
 import { app, clearMessages, store } from '../../state';
 import { MessageType } from '../../types/messages';
-import { UiKind } from '../../ui/ui-kind';
 import { ellipsize, Position } from '../../utils/string-utils';
 
 const SUPPORTED_COMMANDS = [
@@ -122,7 +122,7 @@ export async function processCommand(command: string, agent: Agent) {
       break;
     }
     case 'mcp': {
-      emitEvent(EventName.REQUEST_UI, UiKind.Mcp);
+      requestAppView(AppView.MCP_OVERVIEW);
       break;
     }
     case 'exit':

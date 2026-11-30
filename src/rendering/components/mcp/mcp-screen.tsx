@@ -1,61 +1,84 @@
 import { isNil, isNonEmptyArray, isNonEmptyString } from '@vxti/typed';
-import { Box, Text, useInput, useWindowSize } from 'ink';
-import { type ReactNode, useState } from 'react';
+import { Box, type DOMElement, Text, useInput, useWindowSize } from 'ink';
+import { type ReactNode, type RefObject, useRef, useState } from 'react';
 import { StatusFlag } from '../../../lib/agent/agent-base';
 import type { McpTool } from '../../../lib/agent/mcp/mcp';
-import { BACKGROUND_COLOR } from '../../../lib/constants';
+import { Color } from '../../../lib/constants';
 import { useAppSelector } from '../../../lib/state';
 import { ellipsize, Position } from '../../../lib/utils/string-utils';
-import { useUi } from '../../context/ui-context';
-import { useAgentStatusFlags } from '../../hooks';
+import { useAppView } from '../../context/ui-context';
+import { useAgentStatus } from '../../hooks';
+import { Button, useButtonState } from '../primitives/button';
+import { ScrollList } from '../primitives/scroll-list';
 import {
   type McpEntryStatus,
   type McpServerEntry,
   useMcpEntries,
 } from './use-mcp-entries';
 
-type McpView = 'servers' | 'tools';
+enum McpView {
+  SERVER_LIST = 'server-list',
+  TOOL_DETAILS = 'tool-details',
+}
 
 const LEFT_PANE_PERCENT = 45;
 const MARKER_WIDTH = 2;
 const MIN_SUFFIX_WIDTH = 12;
 const VIEW_CHROME_ROWS = 6;
+const DETAIL_CHROME_ROWS = 3;
+
+const STATUS_MARKERS: Record<McpEntryStatus, string> = {
+  loaded: '●',
+  failed: '✗',
+  disabled: '○',
+};
+
+const STATUS_COLORS: Record<McpEntryStatus, string> = {
+  loaded: 'green',
+  failed: 'red',
+  disabled: 'gray',
+};
 
 export function McpScreen(): ReactNode {
   const { rows, columns } = useWindowSize();
   const { controller } = useAppSelector(state => state.app);
-  const { closeUi } = useUi();
+  const { closeView } = useAppView();
   const { entries, loading } = useMcpEntries();
-  const flags = useAgentStatusFlags();
+  const status = useAgentStatus();
 
-  const loadingServers = (flags & StatusFlag.LOADING_MCPS) !== 0;
-  const loadFailed = (flags & StatusFlag.ERROR_LOADING_MCPS) !== 0;
+  const loadingServers = status.has(StatusFlag.LOADING_MCPS);
+  const loadFailed = status.has(StatusFlag.ERROR_LOADING_MCPS);
 
-  const [view, setView] = useState<McpView>('servers');
+  const [view, setView] = useState<McpView>(McpView.SERVER_LIST);
   const [selected, setSelected] = useState<number>(0);
-  const [toolIndex, setToolIndex] = useState<number>(0);
-  const [scrollTop, setScrollTop] = useState<number>(0);
+  const [detailTop, setDetailTop] = useState<number>(0);
+  const detailContainerRef = useRef<DOMElement>(null);
 
-  const selectedEntry = entries[selected];
-  const tools = selectedEntry?.tools ?? [];
-  const visibleCount = Math.max(1, rows - VIEW_CHROME_ROWS);
-  const maxScroll = Math.max(0, tools.length - visibleCount);
+  const selectedIndex = clampIndex(selected, entries.length);
+  const selectedEntry = entries[selectedIndex];
+  const listRows = Math.max(1, rows - VIEW_CHROME_ROWS);
+  const detailRows = Math.max(1, listRows - DETAIL_CHROME_ROWS);
+  const maxDetailScroll = Math.max(
+    0,
+    (selectedEntry?.tools.length ?? 0) - detailRows
+  );
   const leftPaneWidth = Math.floor((columns * LEFT_PANE_PERCENT) / 100);
+  const leftTop = Math.max(
+    0,
+    Math.min(selectedIndex - listRows + 1, selectedIndex)
+  );
+  const detailTopClamped = Math.min(detailTop, maxDetailScroll);
 
   const stepServers = (step: 1 | -1): void => {
-    if (!isNonEmptyArray(entries)) return;
-    setSelected(index => (index + step + entries.length) % entries.length);
+    if (entries.length === 0) return;
+    setSelected(prev => (prev + step + entries.length) % entries.length);
+    setDetailTop(0);
   };
 
-  const stepTools = (step: 1 | -1): void => {
-    if (!isNonEmptyArray(tools)) return;
-
-    const next = Math.min(Math.max(0, toolIndex + step), tools.length - 1);
-    setToolIndex(next);
-
-    if (next < scrollTop) setScrollTop(Math.min(next, maxScroll));
-    else if (next >= scrollTop + visibleCount)
-      setScrollTop(Math.min(next - visibleCount + 1, maxScroll));
+  const stepDetail = (step: 1 | -1): void => {
+    setDetailTop(prev =>
+      Math.min(Math.max(0, prev + step * detailRows), maxDetailScroll)
+    );
   };
 
   useInput((inputChar, key) => {
@@ -67,20 +90,20 @@ export function McpScreen(): ReactNode {
     }
 
     if (key.escape) {
-      if (view === 'tools') {
-        setView('servers');
-        setToolIndex(0);
-        setScrollTop(0);
-        return;
-      }
-
-      closeUi();
+      if (view === McpView.TOOL_DETAILS) setView(McpView.SERVER_LIST);
+      else closeView();
       return;
     }
 
-    if (view === 'tools') {
-      if (key.upArrow) stepTools(-1);
-      else if (key.downArrow) stepTools(1);
+    if (view === McpView.TOOL_DETAILS) return;
+
+    if (inputChar === '[') {
+      stepDetail(-1);
+      return;
+    }
+
+    if (inputChar === ']') {
+      stepDetail(1);
       return;
     }
 
@@ -95,44 +118,24 @@ export function McpScreen(): ReactNode {
     }
 
     if ((key.return || key.tab) && selectedEntry?.status === 'loaded') {
-      setView('tools');
-      setToolIndex(0);
-      setScrollTop(0);
+      setView(McpView.TOOL_DETAILS);
     }
   });
 
-  if (view === 'tools' && !isNil(selectedEntry)) {
+  if (view === McpView.TOOL_DETAILS && !isNil(selectedEntry)) {
     return (
-      <Screen
+      <ToolsView
+        key={selectedEntry.name}
+        entry={selectedEntry}
+        loading={loading}
         rows={rows}
         columns={columns}
-        title={`MCP ${selectedEntry.name}`}
-        subtitle="Tools exposed by this MCP server."
-      >
-        <Box flexGrow={1} flexDirection="column" marginTop={1}>
-          {isNonEmptyArray(tools) ? (
-            tools
-              .slice(scrollTop, scrollTop + visibleCount)
-              .map((tool, index) => (
-                <ToolRow
-                  key={tool.name}
-                  tool={tool}
-                  highlighted={scrollTop + index === toolIndex}
-                />
-              ))
-          ) : loading ? (
-            <Text color="gray">Loading tools…</Text>
-          ) : (
-            <Text color="gray">This server exposes no tools.</Text>
-          )}
-        </Box>
-        <Text color="gray">{'↑/↓ scroll • esc back'}</Text>
-      </Screen>
+      />
     );
   }
 
   return (
-    <Screen
+    <McpScreenWrapper
       rows={rows}
       columns={columns}
       title="MCP Servers"
@@ -141,14 +144,16 @@ export function McpScreen(): ReactNode {
       <Box flexGrow={1} gap={2} marginTop={1}>
         <Box flexDirection="column" width={`${LEFT_PANE_PERCENT}%`}>
           {isNonEmptyArray(entries) ? (
-            entries.map((entry, index) => (
-              <ServerRow
-                key={entry.name}
-                entry={entry}
-                highlighted={index === selected}
-                width={leftPaneWidth}
-              />
-            ))
+            entries
+              .slice(leftTop, leftTop + listRows)
+              .map((entry, index) => (
+                <McpServerRow
+                  key={entry.name}
+                  entry={entry}
+                  highlighted={leftTop + index === selectedIndex}
+                  width={leftPaneWidth}
+                />
+              ))
           ) : (
             <EmptyServerList
               loadingServers={loadingServers}
@@ -157,11 +162,14 @@ export function McpScreen(): ReactNode {
           )}
         </Box>
         <Box
+          ref={detailContainerRef}
           flexGrow={1}
           flexDirection="column"
+          borderBackgroundColor={Color.BG}
           borderStyle="round"
           borderColor="gray"
           paddingX={1}
+          overflow="hidden"
         >
           {isNil(selectedEntry) ? (
             <EmptyServerList
@@ -171,14 +179,104 @@ export function McpScreen(): ReactNode {
           ) : (
             <>
               <Text bold>{selectedEntry.name}</Text>
-              <ServerDetail entry={selectedEntry} loading={loading} />
+              <ServerListView
+                entry={selectedEntry}
+                loading={loading}
+                top={detailTopClamped}
+                onScrollTopChange={setDetailTop}
+                containerRef={detailContainerRef}
+              />
             </>
           )}
         </Box>
       </Box>
-      <Text color="gray">{'↑/↓ navigate • enter tools • esc close'}</Text>
-    </Screen>
+      <Text color="gray">
+        {'↑/↓ navigate • [ / ] detail • enter tools • esc close'}
+      </Text>
+    </McpScreenWrapper>
   );
+}
+
+interface ToolsViewProps {
+  entry: McpServerEntry;
+  loading: boolean;
+  rows: number;
+  columns: number;
+}
+
+function ToolsView({
+  entry,
+  loading,
+  rows,
+  columns,
+}: ToolsViewProps): ReactNode {
+  const [toolIndex, setToolIndex] = useState<number>(0);
+  const [scrollTop, setScrollTop] = useState<number>(0);
+  const containerRef = useRef<DOMElement>(null);
+
+  const { tools } = entry;
+  const listRows = Math.max(1, rows - VIEW_CHROME_ROWS);
+  const maxScroll = Math.max(0, tools.length - listRows);
+  const highlightedIndex = Math.min(toolIndex, tools.length - 1);
+
+  const stepTools = (step: 1 | -1): void => {
+    if (tools.length === 0) return;
+
+    const next = Math.min(Math.max(0, toolIndex + step), tools.length - 1);
+    setToolIndex(next);
+
+    if (next < scrollTop) setScrollTop(Math.min(next, maxScroll));
+    else if (next >= scrollTop + listRows)
+      setScrollTop(Math.min(next - listRows + 1, maxScroll));
+  };
+
+  useInput((_, key) => {
+    if (key.upArrow) stepTools(-1);
+    else if (key.downArrow) stepTools(1);
+  });
+
+  return (
+    <McpScreenWrapper
+      rows={rows}
+      columns={columns}
+      title={`MCP ${entry.name}`}
+      subtitle="Tools exposed by this MCP server."
+    >
+      <Box
+        ref={containerRef}
+        flexGrow={1}
+        flexDirection="column"
+        marginTop={1}
+        overflow="hidden"
+      >
+        <ScrollList
+          containerRef={containerRef}
+          scrollTop={scrollTop}
+          onScrollTopChange={setScrollTop}
+        >
+          {isNonEmptyArray(tools) ? (
+            tools.map((tool, index) => (
+              <ToolDetailItem
+                key={tool.name}
+                tool={tool}
+                highlighted={index === highlightedIndex}
+              />
+            ))
+          ) : loading ? (
+            <Text color="gray">Loading tools…</Text>
+          ) : (
+            <Text color="gray">This server exposes no tools.</Text>
+          )}
+        </ScrollList>
+      </Box>
+      <Text color="gray">{'↑/↓ scroll • esc back'}</Text>
+    </McpScreenWrapper>
+  );
+}
+
+function clampIndex(index: number, length: number): number {
+  if (length === 0) return 0;
+  return Math.min(Math.max(0, index), length - 1);
 }
 
 interface EmptyServerListProps {
@@ -203,7 +301,7 @@ interface ScreenProps {
   children: ReactNode;
 }
 
-function Screen({
+function McpScreenWrapper({
   rows,
   columns,
   title,
@@ -212,12 +310,13 @@ function Screen({
 }: ScreenProps): ReactNode {
   return (
     <Box
+      flexShrink={0}
       flexDirection="column"
       height={rows}
       width={columns}
       paddingX={2}
       paddingTop={1}
-      backgroundColor={BACKGROUND_COLOR}
+      backgroundColor={Color.BG}
     >
       <Box flexDirection="column">
         <Text bold color="whiteBright">
@@ -233,29 +332,48 @@ function Screen({
 interface ServerDetailProps {
   entry: McpServerEntry;
   loading: boolean;
+  top: number;
+  onScrollTopChange: (top: number) => void;
+  containerRef: RefObject<DOMElement | null>;
 }
 
-function ServerDetail({ entry, loading }: ServerDetailProps): ReactNode {
+function ServerListView({
+  entry,
+  loading,
+  top,
+  onScrollTopChange,
+  containerRef,
+}: ServerDetailProps): ReactNode {
   if (entry.status === 'failed') {
-    return <Text color="red">{entry.failure}</Text>;
+    return <Text color={Color.ERROR_FG}>{entry.failure}</Text>;
   }
 
   if (entry.status === 'disabled') {
-    return <Text color="gray">This server is disabled in mcp.json.</Text>;
+    return (
+      <Text color={Color.DISABLED_FG}>
+        This server is disabled in mcp.json.
+      </Text>
+    );
   }
 
-  if (loading) return <Text color="gray">Loading tools…</Text>;
+  if (loading) return <Text color={Color.DISABLED_FG}>Loading tools…</Text>;
 
   if (!isNonEmptyArray(entry.tools)) {
-    return <Text color="gray">This server exposes no tools.</Text>;
+    return <Text color={Color.DISABLED_FG}>This server exposes no tools.</Text>;
   }
 
   return (
-    <>
-      {entry.tools.map(tool => (
-        <ToolRow key={tool.name} tool={tool} highlighted={false} />
+    <ScrollList
+      containerRef={containerRef}
+      scrollTop={top}
+      onScrollTopChange={onScrollTopChange}
+    >
+      {entry.tools.map((tool, i) => (
+        <Text color={Color.FG} bold key={`${tool.name}-${i}`}>
+          {tool.name}
+        </Text>
       ))}
-    </>
+    </ScrollList>
   );
 }
 
@@ -265,61 +383,56 @@ interface ServerRowProps {
   width: number;
 }
 
-function ServerRow({ entry, highlighted, width }: ServerRowProps): ReactNode {
+function McpServerRow({
+  entry,
+  highlighted,
+  width,
+}: ServerRowProps): ReactNode {
   const disabled = entry.status === 'disabled';
   const emphasized = highlighted && !disabled;
 
+  const color =
+    Color[disabled ? 'DISABLED_FG' : emphasized ? 'PRIMARY_FG' : 'FG'];
+
+  const { ref, hovering } = useButtonState();
+
   return (
-    <Box>
-      <Text color={statusColor(entry.status)}>
-        {statusMarker(entry.status)}
+    <Button
+      ref={ref}
+      backgroundColor={hovering ? Color.HOVER_BG : Color.BG}
+      gap={1}
+    >
+      <Text color={emphasized ? Color.PRIMARY_FG : Color.DISABLED_FG}>
+        {emphasized ? '❯' : ' '}
       </Text>
-      <Text
-        color={disabled ? 'gray' : emphasized ? 'red' : 'white'}
-        underline={emphasized}
-        italic={emphasized}
-      >
-        {` ${entry.name}`}
+      <Text color={STATUS_COLORS[entry.status]}>
+        {STATUS_MARKERS[entry.status]}
       </Text>
+      <Text color={color}>{entry.name}</Text>
       <Text dimColor color="gray">
-        {` ${statusSuffix(entry, width)}`}
+        {statusSuffix(entry, width)}
       </Text>
-    </Box>
+    </Button>
   );
 }
 
-interface ToolRowProps {
+function ToolDetailItem({
+  tool,
+  highlighted,
+}: {
   tool: McpTool;
   highlighted: boolean;
-}
-
-function ToolRow({ tool, highlighted }: ToolRowProps): ReactNode {
+}): ReactNode {
   return (
-    <Box>
-      <Text
-        color={highlighted ? 'red' : 'white'}
-        underline={highlighted}
-        italic={highlighted}
-      >
-        <Text bold>{tool.name}</Text>
-        <Text dimColor color="gray">
-          {` — ${toolDescription(tool)}`}
-        </Text>
+    <Box flexDirection="column">
+      <Text color={highlighted ? Color.PRIMARY_FG : Color.FG} bold>
+        {tool.name}
       </Text>
+      {isNonEmptyString(tool.description) && (
+        <Text color={Color.DISABLED_FG}>{tool.description}</Text>
+      )}
     </Box>
   );
-}
-
-function statusMarker(status: McpEntryStatus): string {
-  if (status === 'loaded') return '●';
-  if (status === 'failed') return '✗';
-  return '○';
-}
-
-function statusColor(status: McpEntryStatus): string {
-  if (status === 'loaded') return 'green';
-  if (status === 'failed') return 'red';
-  return 'gray';
 }
 
 function statusSuffix(entry: McpServerEntry, width: number): string {
@@ -336,11 +449,6 @@ function statusSuffix(entry: McpServerEntry, width: number): string {
 
   if (!isNonEmptyArray(entry.tools)) return 'no tools';
   return `${entry.tools.length} tools`;
-}
-
-function toolDescription(tool: McpTool): string {
-  if (!isNonEmptyString(tool.description)) return 'no description';
-  return collapseWhitespace(tool.description);
 }
 
 function collapseWhitespace(value: string): string {

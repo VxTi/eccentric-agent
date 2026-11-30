@@ -3,7 +3,7 @@ import { Box, Text } from 'ink';
 import { useState } from 'react';
 import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
 import { useKeyPress } from '../context/user-input-context';
-import { useAgent, useAgentStatusFlags, useGitInfo } from '../hooks';
+import { useAgent, useAgentStatus, useGitInfo } from '../hooks';
 import { QueuedMessages } from './queued-messages';
 import { ReasoningIndicator } from './reasoning-indicator';
 import { ellipsize, Position } from '../../lib/utils/string-utils';
@@ -19,7 +19,7 @@ const errorFlagLabels = new Map<StatusFlag, string>([
 ]);
 
 function StatusFlags() {
-  const flags = useAgentStatusFlags();
+  const status = useAgentStatus();
   const [expanded, setExpanded] = useState(false);
 
   useKeyPress(event => {
@@ -29,8 +29,8 @@ function StatusFlags() {
     setExpanded(prev => !prev);
   });
 
-  const activeErrors = [...errorFlagLabels].filter(
-    ([flag]) => (flags & flag) !== 0
+  const activeErrors = [...errorFlagLabels].filter(([flag]) =>
+    status.has(flag)
   );
   if (activeErrors.length === 0) return;
 

@@ -1,5 +1,5 @@
 import type { NonEmptyArray } from '@vxti/typed';
-import type { UiKind } from '../ui/ui-kind';
+import { type AppView } from '../types/ui';
 import type { Message } from '../types/messages';
 
 export type EventCleanupFn = () => void;
@@ -9,7 +9,7 @@ export const eventTarget = new EventTarget();
 export const enum EventName {
   REQUEST_INPUT = 'request-user-input',
   INPUT_RESPONSE = 'user-input-response',
-  REQUEST_UI = 'request-ui',
+  REQUEST_VIEW = 'request-view',
   AGENT_MESSAGE = 'agent-message',
   AGENT_REASONING = 'agent-reasoning',
   RESPONSE_TOKENS = 'response-tokens',
@@ -82,10 +82,14 @@ export class UserInputResponseEvent<T = string> extends CustomEvent<{
   }
 }
 
-export class RequestUiEvent extends CustomEvent<UiKind> {
-  constructor(kind: UiKind) {
-    super(EventName.REQUEST_UI, { detail: kind });
+export class RequestAppViewEvent extends CustomEvent<AppView> {
+  constructor(kind: AppView) {
+    super(EventName.REQUEST_VIEW, { detail: kind });
   }
+}
+
+export function requestAppView(view: AppView) {
+  emitEvent(EventName.REQUEST_VIEW, view);
 }
 
 export class AgentMessageEvent extends CustomEvent<Message> {
@@ -144,7 +148,7 @@ export class ContextUsageEvent extends CustomEvent<ContextUsageProps> {
 const EventConstructorRegistry = {
   [EventName.REQUEST_INPUT]: UserInputRequestEvent,
   [EventName.INPUT_RESPONSE]: UserInputResponseEvent,
-  [EventName.REQUEST_UI]: RequestUiEvent,
+  [EventName.REQUEST_VIEW]: RequestAppViewEvent,
   [EventName.AGENT_MESSAGE]: AgentMessageEvent,
   [EventName.AGENT_REASONING]: AgentReasoningEvent,
   [EventName.RESPONSE_TOKENS]: ResponseTokensEvent,
@@ -154,7 +158,7 @@ const EventConstructorRegistry = {
 type EventRegistry = {
   [EventName.REQUEST_INPUT]: UserInputRequestEvent;
   [EventName.INPUT_RESPONSE]: UserInputResponseEvent;
-  [EventName.REQUEST_UI]: RequestUiEvent;
+  [EventName.REQUEST_VIEW]: RequestAppViewEvent;
   [EventName.AGENT_MESSAGE]: AgentMessageEvent;
   [EventName.AGENT_REASONING]: AgentReasoningEvent;
   [EventName.RESPONSE_TOKENS]: ResponseTokensEvent;
