@@ -1,14 +1,151 @@
-import { describe, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MessageType } from '../../types/messages';
+import type { mcp } from './types';
 
-const { platformMock, homeMock } = vi.hoisted(() => ({
-  platformMock: vi.fn(),
-  homeMock: vi.fn(),
-}));
-vi.mock('node:os', () => ({
-  platform: platformMock,
-  homedir: homeMock,
+const { connectMock } = vi.hoisted(() => ({ connectMock: vi.fn() }));
+const emitMessageMock = vi.fn<(message: unknown) => void>();
+
+vi.mock('../../events/messaging', () => ({
+  debug: vi.fn(),
+  emitMessage: (message: unknown) => emitMessageMock(message),
 }));
 
-describe('MCP server', () => {
-  it.skip('should create mcp server', async () => {});
+vi.mock('@modelcontextprotocol/client', () => ({
+  Client: class {
+    connect = connectMock;
+    async close(): Promise<void> {}
+  },
+  SSEClientTransport: class {},
+  StreamableHTTPClientTransport: class {},
+  UnauthorizedError: class extends Error {},
+  createMiddleware: (middleware: unknown) => middleware,
+  applyMiddlewares: () => (fetchFn: unknown) => fetchFn,
+}));
+
+vi.mock('@modelcontextprotocol/client/stdio', () => ({
+  StdioClientTransport: class {},
+}));
+
+vi.mock('./oauth-provider', () => ({
+  LocalFileOAuthProvider: class {},
+}));
+
+vi.mock('./discovery', async importOriginal => ({
+  ...(await importOriginal<typeof import('./discovery')>()),
+  discoverMcpConfigs: vi.fn(),
+}));
+
+import type { Client, Transport } from '@modelcontextprotocol/client';
+import { discoverMcpConfigs } from './discovery';
+import { McpUrlTransport } from './models';
+import { connectClient, loadMcpConfig, MCP } from './mcp';
+
+const testCwd = '/project';
+
+function mockDiscoveredServers(servers: Record<string, mcp.Config>): void {
+  vi.mocked(discoverMcpConfigs).mockResolvedValue(
+    Object.entries(servers).map(([name, config]) => ({ name, config }))
+  );
+}
+
+function hangingClient(): Client {
+  return {
+    connect: () => new Promise<void>(() => {}),
+    close: vi.fn().mockResolvedValue(undefined),
+  } as unknown as Client;
+}
+
+beforeEach(() => {
+  connectMock.mockReset();
+  emitMessageMock.mockClear();
+});
+
+describe('loadMcpConfig', () => {
+  it('loads servers that connect and surfaces failures for the rest', async () => {
+    mockDiscoveredServers({
+      broken: { command: 'npx', args: [] },
+      weather: {
+        url: 'https://weather.example.com/mcp',
+        transport: McpUrlTransport.HTTP,
+      },
+    });
+    connectMock
+      .mockRejectedValueOnce(new Error('connect failed'))
+      .mockResolvedValue(undefined);
+
+    const servers = await loadMcpConfig(testCwd, new AbortController().signal);
+
+    expect(servers.map(server => server.params.name)).toEqual(['weather']);
+    const failureMessage = emitMessageMock.mock.calls
+      .map(([message]) => message as { content: string })
+      .find(message => message.content.includes('broken'));
+    expect(failureMessage).toMatchObject({
+      type: MessageType.GENERIC,
+      failure: true,
+    });
+  });
+
+  it('registers a loaded server', async () => {
+    mockDiscoveredServers({
+      weather: {
+        url: 'https://weather.example.com/mcp',
+        transport: McpUrlTransport.HTTP,
+      },
+    });
+    connectMock.mockResolvedValue(undefined);
+
+    const servers = await loadMcpConfig(testCwd, new AbortController().signal);
+
+    expect(servers[0]).toBeInstanceOf(MCP);
+    expect(servers[0]!.params.name).toBe('weather');
+    expect(emitMessageMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('connectClient', () => {
+  it('closes the transport and throws a descriptive error on timeout', async () => {
+    const close = vi.fn().mockResolvedValue(undefined);
+    const transport = { close } as unknown as Transport;
+
+    await expect(
+      connectClient(
+        hangingClient(),
+        transport,
+        new AbortController().signal,
+        10
+      )
+    ).rejects.toThrow('did not connect within');
+    expect(close).toHaveBeenCalled();
+  });
+
+  it('does not close the transport when connect succeeds', async () => {
+    const close = vi.fn();
+    const transport = { close } as unknown as Transport;
+    const client = {
+      connect: vi.fn().mockResolvedValue(undefined),
+    } as unknown as Client;
+
+    await expect(
+      connectClient(client, transport, new AbortController().signal, 10)
+    ).resolves.toBeUndefined();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('rethrows the original error when the caller aborts', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const client = {
+      connect: (_transport: unknown, init: { signal: AbortSignal }) =>
+        init.signal.aborted
+          ? Promise.reject(new Error('aborted'))
+          : Promise.resolve(),
+    } as unknown as Client;
+    const close = vi.fn();
+    const transport = { close } as unknown as Transport;
+
+    await expect(
+      connectClient(client, transport, controller.signal, 10_000)
+    ).rejects.toThrow('aborted');
+    expect(close).not.toHaveBeenCalled();
+  });
 });

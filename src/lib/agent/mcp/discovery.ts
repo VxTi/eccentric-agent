@@ -31,11 +31,10 @@ export async function discoverMcpConfigs(
   return selectEnabledConfigs(parsed.data.mcpServers);
 }
 
-interface McpInitFailure {
+export interface McpInitFailure {
   name: string;
   reason: string;
 }
-
 function selectEnabledConfigs(
   servers: Record<string, unknown>
 ): DiscoveredMcpConfig[] {
@@ -76,7 +75,14 @@ function parseServerConfig(
 }
 
 function resolveConfigEnv(config: mcp.Config): mcp.Config {
-  if ('command' in config) return config;
+  if ('command' in config) {
+    return {
+      ...config,
+      command: resolveEnv(config.command),
+      args: isNil(config.args) ? undefined : config.args.map(resolveEnv),
+      env: isNil(config.env) ? undefined : mapValues(config.env, resolveEnv),
+    };
+  }
 
   return {
     ...config,
@@ -115,11 +121,11 @@ function isExplicitlyDisabled(value: unknown): boolean {
   );
 }
 
-function failureReason(err: unknown): string {
+export function failureReason(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function emitFailedConfigs(failed: McpInitFailure[]): void {
+export function emitFailedConfigs(failed: McpInitFailure[]): void {
   if (failed.length === 0) return;
 
   emitMessage({

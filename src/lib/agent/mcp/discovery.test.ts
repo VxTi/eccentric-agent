@@ -85,6 +85,44 @@ describe('discoverMcpConfigs', () => {
     });
   });
 
+  it('resolves env placeholders in stdio command, args and env', async () => {
+    process.env[presentEnvVar] = 'probe-secret';
+    writeMcpConfig({
+      figma: {
+        command: 'npx',
+        args: [`--figma-api-key=$${presentEnvVar}`, '--stdio'],
+        env: { FRAMELINK_PORT: `$${presentEnvVar}` },
+      },
+    });
+
+    const [config] = await discoverMcpConfigs(testCwd);
+    const commandConfig = config!.config as mcp.CommandConfig;
+
+    expect(commandConfig.args).toEqual([
+      '--figma-api-key=probe-secret',
+      '--stdio',
+    ]);
+    expect(commandConfig.env).toEqual({ FRAMELINK_PORT: 'probe-secret' });
+  });
+
+  it('reports a stdio server with a missing env var and still loads the rest', async () => {
+    writeMcpConfig({
+      figma: { command: 'npx', args: [`--figma-api-key=$${missingEnvVar}`] },
+      weather: { url: 'https://weather.example.com/mcp' },
+    });
+
+    const configs = await discoverMcpConfigs(testCwd);
+
+    expect(configs.map(config => config.name)).toEqual(['weather']);
+    const failureMessage = emitMessageMock.mock.calls
+      .map(([message]) => message as { content: string })
+      .find(message => message.content.includes('figma'));
+    expect(failureMessage).toMatchObject({
+      type: MessageType.GENERIC,
+      failure: true,
+    });
+  });
+
   it('resolves env placeholders in headers and oauth credentials', async () => {
     process.env[presentEnvVar] = 'probe-secret';
     writeMcpConfig({

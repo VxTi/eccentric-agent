@@ -15,7 +15,12 @@ import { first } from 'lodash-es';
 import { EventEmitter } from 'node:events';
 import { debug } from '../../events/messaging';
 import { Result } from '../../result';
-import { discoverMcpConfigs } from './discovery';
+import {
+  discoverMcpConfigs,
+  emitFailedConfigs,
+  failureReason,
+  type McpInitFailure,
+} from './discovery';
 import { McpUrlTransport } from './models';
 import { LocalFileOAuthProvider } from './oauth-provider';
 
@@ -24,20 +29,25 @@ export type McpTool = PromiseResult<
 >['tools'][number];
 
 const protocolVersion: string = '2025-11-25';
+const CONNECT_TIMEOUT_MS = 30_000;
 
 export async function loadMcpConfig(
   cwd: string,
   signal: AbortSignal
 ): Promise<MCP[]> {
   const mcpList: MCP[] = [];
+  const failed: McpInitFailure[] = [];
 
   for (const { name, config } of await discoverMcpConfigs(cwd)) {
     const mcpResult = await MCP.create(name, config, signal);
     if (mcpResult.ok) {
       mcpList.push(mcpResult.data);
+    } else {
+      failed.push({ name, reason: failureReason(mcpResult.error) });
     }
   }
 
+  emitFailedConfigs(failed);
   return mcpList;
 }
 
@@ -118,7 +128,7 @@ export class MCP extends EventEmitter {
       stderr: 'ignore',
     });
     const client = new Client({ name: 'eccentric-agent', version: '1.0.0' });
-    await client.connect(transport, { signal });
+    await connectClient(client, transport, signal);
 
     return { client, transport };
   }
@@ -156,7 +166,7 @@ export class MCP extends EventEmitter {
           });
     const client = new Client({ name: 'eccentric-agent', version: '1.0.0' });
     try {
-      await client.connect(transport, { signal });
+      await connectClient(client, transport, signal);
     } catch (err) {
       if (!(err instanceof UnauthorizedError) || !authProvider) {
         throw err;
@@ -198,7 +208,7 @@ export class MCP extends EventEmitter {
         name: 'eccentric-agent',
         version: '1.0.0',
       });
-      await retryClient.connect(retryTransport, { signal });
+      await connectClient(retryClient, retryTransport, signal);
       debug(`[MCP ${name}] authenticated and connected.`);
       return {
         client: retryClient,
@@ -208,6 +218,47 @@ export class MCP extends EventEmitter {
     }
 
     return { client, transport, authProvider };
+  }
+}
+
+/**
+ * Connects with a hard timeout so a server that never completes the MCP
+ * handshake (e.g. a stdio server running in HTTP mode) cannot stall the
+ * whole pipeline. Only a timeout closes the transport; a caller abort is
+ * handled by the abort listener registered in `MCP.create`.
+ */
+export async function connectClient(
+  client: Client,
+  transport: Transport,
+  signal: AbortSignal,
+  timeoutMs: number = CONNECT_TIMEOUT_MS
+): Promise<void> {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const connectPromise = client.connect(transport, {
+    signal: AbortSignal.any([signal, timeout]),
+  });
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeout.addEventListener(
+      'abort',
+      () =>
+        reject(
+          new Error(`MCP server did not connect within ${timeoutMs / 1000}s`)
+        ),
+      { once: true }
+    );
+  });
+
+  connectPromise.catch(() => {});
+  timeoutPromise.catch(() => {});
+
+  try {
+    await Promise.race([connectPromise, timeoutPromise]);
+  } catch (err) {
+    if (signal.aborted || !timeout.aborted) throw err;
+
+    await transport.close();
+    await client.close();
+    throw err;
   }
 }
 

@@ -16,6 +16,16 @@
         "getTransitionsForJiraIssue"
       ]
     },
+    "figma": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "figma-developer-mcp",
+        "--figma-api-key=$FIGMA_MCP_TOKEN",
+        "--stdio"
+      ],
+      "autoApprove": ["get_figma_data", "download_figma_images"]
+    },
     "jetbrains": {
       "url": "http://127.0.0.1:64542/stream",
       "headers": {
@@ -28,9 +38,7 @@
       "headers": {
         "Authorization": "Bearer $GITHUB_PAT"
       },
-      "autoApprove": [
-        "list_issues"
-      ]
+      "autoApprove": ["list_issues"]
     }
   }
 }

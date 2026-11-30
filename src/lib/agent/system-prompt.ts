@@ -111,7 +111,7 @@ async function describeMcpServers(mcpServers: MCP[]): Promise<string> {
   const descriptions = await Promise.all(
     mcpServers.map(async mcp => {
       const { tools } = await mcp.withAuth(() => mcp.params.client.listTools());
-      return `- ${mcp.params.name}\n    With tools:\n${tools
+      return `- ${mcp.params.name}:\n${tools
         .map(t => `   - ${t.name}`)
         .join('\n')}`;
     })
