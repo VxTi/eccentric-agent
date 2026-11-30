@@ -2,7 +2,7 @@ import { Box, type DOMElement, useWindowSize } from 'ink';
 import { type ReactNode, type RefObject, useRef } from 'react';
 import { Color } from '../../lib/constants';
 import { AppView } from '../../lib/types/ui';
-import { useAppView } from '../context/ui-context';
+import { useAppView } from '../context/app-view-context';
 import { UserInputProvider } from '../context/user-input-context';
 import { TopInfoBar } from './top-info-bar';
 import { BottomInfoBar } from './bottom-info-bar';

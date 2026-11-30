@@ -6,7 +6,7 @@ import type { McpTool } from '../../../lib/agent/mcp/mcp';
 import { Color } from '../../../lib/constants';
 import { useAppSelector } from '../../../lib/state';
 import { ellipsize, Position } from '../../../lib/utils/string-utils';
-import { useAppView } from '../../context/ui-context';
+import { useAppView } from '../../context/app-view-context';
 import { useAgentStatus } from '../../hooks';
 import { Button, useButtonState } from '../primitives/button';
 import { ScrollList } from '../primitives/scroll-list';

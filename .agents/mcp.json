@@ -22,16 +22,6 @@
         "getTransitionsForJiraIssue"
       ]
     },
-    "figma": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "figma-developer-mcp",
-        "--figma-api-key=$FIGMA_MCP_TOKEN",
-        "--stdio"
-      ],
-      "autoApprove": ["get_figma_data", "download_figma_images"]
-    },
     "github": {
       "disabled": true,
       "url": "https://api.githubcopilot.com/mcp/",

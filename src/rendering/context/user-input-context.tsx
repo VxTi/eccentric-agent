@@ -41,7 +41,7 @@ import { useAppSelector } from '../../lib/state';
 import { AppView } from '../../lib/types/ui';
 import { formatReferencedFiles } from '../../lib/utils/message-utils';
 import { useAgent } from '../hooks';
-import { useAppView } from './ui-context';
+import { useAppView } from './app-view-context';
 
 export interface KeyPressPayload {
   char: string;

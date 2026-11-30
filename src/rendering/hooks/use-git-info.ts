@@ -3,7 +3,7 @@ import { useContext } from 'react';
 import {
   GitInfoContext,
   type GitInfoContextInstance,
-} from '../context/git-info';
+} from '../context/git-info-context';
 
 export function useGitInfo(): GitInfoContextInstance {
   const context = useContext(GitInfoContext);

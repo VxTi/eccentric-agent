@@ -16,7 +16,7 @@ export interface AppViewContextInstance {
   closeView: () => void;
 }
 
-export const UiContext = createContext<AppViewContextInstance | undefined>(
+export const AppViewContext = createContext<AppViewContextInstance | undefined>(
   undefined
 );
 
@@ -26,7 +26,7 @@ export const UiContext = createContext<AppViewContextInstance | undefined>(
  * @returns The current `UiContextInstance` for reading and switching screens.
  */
 export function useAppView(): AppViewContextInstance {
-  const context = useContext(UiContext);
+  const context = useContext(AppViewContext);
 
   if (!context) {
     throw new Error('useAppView must be used within a ViewProvider');
@@ -50,5 +50,7 @@ export function ViewProvider({ children }: { children: ReactNode }): ReactNode {
     [view, showView, closeView]
   );
 
-  return <UiContext.Provider value={value}>{children}</UiContext.Provider>;
+  return (
+    <AppViewContext.Provider value={value}>{children}</AppViewContext.Provider>
+  );
 }
