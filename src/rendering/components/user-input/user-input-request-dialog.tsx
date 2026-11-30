@@ -45,8 +45,13 @@ export function UserInputRequestDialog({
 }: Props): ReactNode {
   const { setInputRequest } = useInputArea();
   const { agent } = useAgent();
-  const [userSelectedInputIndex, setUserSelectedInputIndex] =
-    useState<number>(0);
+  const [userSelectedInputIndex, setUserSelectedInputIndex] = useState<number>(
+    () =>
+      Math.max(
+        0,
+        options.findIndex(option => option.disabled !== true)
+      )
+  );
 
   const [activeIndices, setActiveIndices] = useState<number[]>([]);
   const [textValue, setTextValue] = useState<string>('');
@@ -56,6 +61,17 @@ export function UserInputRequestDialog({
   const rowCount = options.length + (allowTextInput ? 1 : 0);
   const isTextInputRow =
     allowTextInput === true && userSelectedInputIndex === options.length;
+
+  const isDisabledRow = (index: number): boolean =>
+    index < options.length && options[index]?.disabled === true;
+
+  const stepHighlight = (from: number, step: 1 | -1): number => {
+    let next = from;
+    do {
+      next = (next + step + rowCount) % rowCount;
+    } while (isDisabledRow(next) && next !== from);
+    return next;
+  };
 
   const resetInputRequestState = () => {
     setInputRequest(undefined);
@@ -85,11 +101,11 @@ export function UserInputRequestDialog({
 
     if (isTextInputRow) {
       if (key.upArrow) {
-        setUserSelectedInputIndex(prev => (prev + rowCount - 1) % rowCount);
+        setUserSelectedInputIndex(prev => stepHighlight(prev, -1));
         return;
       }
       if (key.downArrow) {
-        setUserSelectedInputIndex(prev => (prev + rowCount + 1) % rowCount);
+        setUserSelectedInputIndex(prev => stepHighlight(prev, 1));
         return;
       }
       if (key.return || key.tab) {
@@ -109,6 +125,8 @@ export function UserInputRequestDialog({
     }
 
     if (char === ' ') {
+      if (isDisabledRow(userSelectedInputIndex)) return;
+
       setActiveIndices(indices => {
         // If selected,
         if (indices.some(selectedIdx => selectedIdx === userSelectedInputIndex))
@@ -128,20 +146,21 @@ export function UserInputRequestDialog({
     }
 
     if (key.upArrow) {
-      setUserSelectedInputIndex(prev => (prev + rowCount - 1) % rowCount);
+      setUserSelectedInputIndex(prev => stepHighlight(prev, -1));
       return;
     }
     if (key.downArrow) {
-      setUserSelectedInputIndex(prev => (prev + rowCount + 1) % rowCount);
+      setUserSelectedInputIndex(prev => stepHighlight(prev, 1));
       return;
     }
     if (key.return || key.tab) {
-      const indices: NonEmptyArray<number> = isNonEmptyArray(activeIndices)
+      const requested = isNonEmptyArray(activeIndices)
         ? activeIndices
         : [userSelectedInputIndex];
-
+      const selectable = requested.filter(idx => !isDisabledRow(idx));
+      if (!isNonEmptyArray(selectable)) return;
       submit(
-        indices.map(
+        selectable.map(
           idx => options[idx]
         ) as NonEmptyArray<SelectedInputOptionResult>
       );
@@ -196,12 +215,14 @@ export function UserInputRequestDialog({
             selected={activeIndices.includes(i)}
             highlighted={userSelectedInputIndex === i}
             label={option.label}
+            disabledReason={option.disabledReason}
           />
         ))}
         {allowTextInput && (
           <InputOption
             selected={false}
             highlighted={isTextInputRow}
+            disabledReason={undefined}
             label={
               isNonEmptyString(textValue)
                 ? `❯ ${textValue}`
@@ -218,20 +239,34 @@ interface InputOptionProps {
   highlighted: boolean;
   selected: boolean;
   label: string;
+  disabledReason?: string;
 }
 
-function InputOption({ highlighted, selected, label }: InputOptionProps) {
+function InputOption({
+  highlighted,
+  selected,
+  label,
+  disabledReason,
+}: InputOptionProps) {
+  const disabled = isNonEmptyString(disabledReason);
+
   return (
     <Box>
-      <Text color={selected ? 'redBright' : 'white'}>
+      <Text color={disabled ? 'gray' : selected ? 'redBright' : 'white'}>
         {selected ? '◉' : '◯'}{' '}
       </Text>
       <Text
-        color={highlighted ? 'red' : 'white'}
-        underline={highlighted}
-        italic={highlighted}
+        color={disabled ? 'gray' : highlighted ? 'red' : 'white'}
+        underline={highlighted && !disabled}
+        italic={highlighted && !disabled}
       >
         {label}
+        {disabled && (
+          <Text color="gray" dimColor>
+            {' '}
+            — {disabledReason}
+          </Text>
+        )}
       </Text>
     </Box>
   );

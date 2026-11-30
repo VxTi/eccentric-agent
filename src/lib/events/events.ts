@@ -1,4 +1,5 @@
 import type { NonEmptyArray } from '@vxti/typed';
+import type { UiKind } from '../ui/ui-kind';
 import type { Message } from '../types/messages';
 
 export type EventCleanupFn = () => void;
@@ -8,6 +9,7 @@ export const eventTarget = new EventTarget();
 export const enum EventName {
   REQUEST_INPUT = 'request-user-input',
   INPUT_RESPONSE = 'user-input-response',
+  REQUEST_UI = 'request-ui',
   AGENT_MESSAGE = 'agent-message',
   AGENT_REASONING = 'agent-reasoning',
   RESPONSE_TOKENS = 'response-tokens',
@@ -33,6 +35,8 @@ export type SelectedInputOption<T = string> =
 export interface InputOption<T = string> {
   label: string;
   value: T;
+  disabled?: boolean;
+  disabledReason?: string;
 }
 
 /**
@@ -75,6 +79,12 @@ export class UserInputResponseEvent<T = string> extends CustomEvent<{
     channelId: string
   ) {
     super(EventName.INPUT_RESPONSE, { detail: { options, channelId } });
+  }
+}
+
+export class RequestUiEvent extends CustomEvent<UiKind> {
+  constructor(kind: UiKind) {
+    super(EventName.REQUEST_UI, { detail: kind });
   }
 }
 
@@ -134,6 +144,7 @@ export class ContextUsageEvent extends CustomEvent<ContextUsageProps> {
 const EventConstructorRegistry = {
   [EventName.REQUEST_INPUT]: UserInputRequestEvent,
   [EventName.INPUT_RESPONSE]: UserInputResponseEvent,
+  [EventName.REQUEST_UI]: RequestUiEvent,
   [EventName.AGENT_MESSAGE]: AgentMessageEvent,
   [EventName.AGENT_REASONING]: AgentReasoningEvent,
   [EventName.RESPONSE_TOKENS]: ResponseTokensEvent,
