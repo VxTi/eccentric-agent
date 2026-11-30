@@ -1,7 +1,13 @@
 {
   "mcpServers": {
+    "jetbrains": {
+      "url": "http://127.0.0.1:64542/stream",
+      "headers": {
+        "IJ_MCP_SERVER_PROJECT_PATH": "/Users/luca/Projects/Personal/eccentric-agent"
+      }
+    },
     "atlassian-jira": {
-      "disabled": true,
+      "disabled": false,
       "command": "npx",
       "args": [
         "-y",
@@ -25,12 +31,6 @@
         "--stdio"
       ],
       "autoApprove": ["get_figma_data", "download_figma_images"]
-    },
-    "jetbrains": {
-      "url": "http://127.0.0.1:64542/stream",
-      "headers": {
-        "IJ_MCP_SERVER_PROJECT_PATH": "/Users/luca/Projects/Personal/eccentric-agent"
-      }
     },
     "github": {
       "disabled": true,
