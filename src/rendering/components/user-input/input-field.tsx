@@ -5,22 +5,11 @@ import {
   BACKGROUND_COLOR,
   CURSOR_BLINK_INTERVAL_MS,
 } from '../../../lib/constants';
-import {
-  useInputArea,
-  UserInputProvider,
-} from '../../context/user-input-context';
+import { useInputArea } from '../../context/user-input-context';
 import { InputSuggestions } from './input-suggestions';
 import { UserInputRequestDialog } from './user-input-request-dialog';
 
 const INPUT_PLACEHOLDER = 'Reference files with @, and type commands using / ↵';
-
-export function InputFieldContainer() {
-  return (
-    <UserInputProvider>
-      <InputField />
-    </UserInputProvider>
-  );
-}
 
 export function InputField(): JSX.Element {
   const { inputRequest } = useInputArea();

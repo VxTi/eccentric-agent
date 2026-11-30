@@ -1,4 +1,9 @@
 import {
+  type Suggestions,
+  getInputSuggestions,
+  hasSuggestionQuery,
+} from '../../lib/input/suggestions';
+import {
   isEmptyString,
   isNil,
   isNonEmptyArray,
@@ -27,19 +32,69 @@ import {
 } from '../../lib/events/events';
 import { extractMentionedPaths } from '../../lib/agent/rag/file-retrieval';
 import {
-  getInputSuggestions,
-  hasSuggestionQuery,
-} from '../../lib/input/suggestions/input-suggestions';
-import {
   type CursorPosition,
   getCursorPosition,
   moveCursorVertically,
 } from '../../lib/cursor-position';
-import { type Suggestions } from '../../lib/input/suggestions/types';
 import { type Optional, wrapOptional } from '../../lib/optional';
 import { useAppSelector } from '../../lib/state';
 import { formatReferencedFiles } from '../../lib/utils/message-utils';
 import { useAgent } from '../hooks';
+
+export interface KeyPressPayload {
+  char: string;
+  key: Key;
+}
+
+export interface KeyPressEvent extends KeyPressPayload {
+  /**
+   * Claims the key press: later handlers and the input field's own handling
+   * will not see it.
+   */
+  stopPropagation(): void;
+}
+
+export type KeyPressHandler = (event: KeyPressEvent) => void;
+
+export interface KeyPressDispatcher {
+  subscribe: (handler: KeyPressHandler) => () => void;
+  dispatch: (payload: KeyPressPayload) => boolean;
+}
+
+export function createKeyPressDispatcher(): KeyPressDispatcher {
+  const handlers = new Set<KeyPressHandler>();
+
+  return {
+    subscribe(handler) {
+      handlers.add(handler);
+      return () => {
+        handlers.delete(handler);
+      };
+    },
+    dispatch({ char, key }) {
+      // Typed as plain `boolean` rather than inferring from `false`: the only
+      // write happens inside the stopPropagation closure, which TypeScript's
+      // control-flow analysis does not track, and the literal `false`
+      // narrowing would flag the check below as always-falsy.
+      const state = { stopped: false };
+      const event: KeyPressEvent = {
+        char,
+        key,
+        stopPropagation: () => {
+          state.stopped = true;
+        },
+      };
+
+      for (const handler of handlers) {
+        handler(event);
+
+        if (state.stopped) return true;
+      }
+
+      return false;
+    },
+  };
+}
 
 // Suggestion lookups hit the file system; debouncing collapses the burst of
 // requests a burst of keystrokes would otherwise trigger.
@@ -67,6 +122,8 @@ export interface InputAreaContextInstance {
   setInputRequest: Dispatch<SetStateAction<InputRequestState | undefined>>;
   inputRef: RefObject<DOMElement | null>;
 
+  subscribeKeyPress: (handler: KeyPressHandler) => () => void;
+
   suggestions: Nullable<Suggestions>;
   setSuggestions: Dispatch<SetStateAction<Nullable<Suggestions>>>;
 }
@@ -91,8 +148,33 @@ export function useInputArea(): InputAreaContextInstance {
   return context;
 }
 
+/**
+ * Subscribes to key presses dispatched by the `UserInputProvider`, ahead of
+ * the input field's own handling. Call `event.stopPropagation()` to claim the
+ * key press, keeping it away from later handlers and the input field.
+ */
+export function useKeyPress(handler: KeyPressHandler): void {
+  const { subscribeKeyPress } = useInputArea();
+
+  const handlerRef = useRef(handler);
+  handlerRef.current = handler;
+
+  const dispatchToLatest = useCallback(
+    (event: KeyPressEvent) => handlerRef.current(event),
+    []
+  );
+
+  useEffect(
+    () => subscribeKeyPress(dispatchToLatest),
+    [dispatchToLatest, subscribeKeyPress]
+  );
+}
+
 export function UserInputProvider({ children }: { children: ReactNode }) {
   const inputRef = useRef<DOMElement>(null);
+  const keyPressDispatcher = useRef<KeyPressDispatcher>(
+    createKeyPressDispatcher()
+  ).current;
 
   const [suggestions, setSuggestions] = useState<Nullable<Suggestions>>();
 
@@ -239,6 +321,10 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
 
   useInput(
     (inputChar, key) => {
+      // Subscribers run first: a handler that claims the key press keeps it
+      // away from both later handlers and the input editing below.
+      if (keyPressDispatcher.dispatch({ char: inputChar, key })) return;
+
       // Ctrl+C interrupts an in-flight turn so the user can redirect the agent
       // with a follow-up message; only once the agent is idle does it quit.
       if (key.ctrl && inputChar === 'c') {
@@ -291,7 +377,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
 
         // Editing the text abandons history recall; a pure cursor move (no
         // new value) keeps the position so Up/Down can resume where they were.
-        if (value !== undefined) {
+        if (isNonEmptyString(value)) {
           historyIndex.current = null;
         }
 
@@ -314,6 +400,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
         inputRequest,
         setInputRequest,
         inputRef,
+        subscribeKeyPress: keyPressDispatcher.subscribe,
       }}
     >
       {children}

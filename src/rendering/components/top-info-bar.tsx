@@ -1,7 +1,8 @@
 import { isNil } from '@vxti/typed';
-import { Box, Text, useInput } from 'ink';
+import { Box, Text } from 'ink';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
+import { useKeyPress } from '../context/user-input-context';
 import { useAgent, useGitInfo } from '../hooks';
 import { QueuedMessages } from './queued-messages';
 
@@ -19,8 +20,11 @@ function StatusFlags() {
   const flags = useAgentStatusFlags();
   const [expanded, setExpanded] = useState(false);
 
-  useInput((input, key) => {
-    if (key.ctrl && input === 'e') setExpanded(prev => !prev);
+  useKeyPress(event => {
+    if (!event.key.ctrl || event.char !== 'e') return;
+
+    event.stopPropagation();
+    setExpanded(prev => !prev);
   });
 
   const activeErrors = [...errorFlagLabels].filter(
@@ -29,7 +33,12 @@ function StatusFlags() {
   if (activeErrors.length === 0) return;
 
   if (!expanded) {
-    return <Text color="red">⚠ {activeErrors.length} errors — ctrl+e</Text>;
+    return (
+      <Text color="red">
+        ⚠ {activeErrors.length} error{activeErrors.length > 1 ? 's' : ''} —
+        ctrl+e
+      </Text>
+    );
   }
 
   return (

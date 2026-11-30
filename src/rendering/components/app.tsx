@@ -1,10 +1,11 @@
 import { Box, type DOMElement, useWindowSize } from 'ink';
 import { type ReactNode, useRef } from 'react';
 import { BACKGROUND_COLOR } from '../../lib/constants';
+import { UserInputProvider } from '../context/user-input-context';
 import { TopInfoBar } from './top-info-bar';
 import { BottomInfoBar } from './bottom-info-bar';
 import { ScrollList } from './primitives/scroll-list';
-import { InputFieldContainer } from './user-input/input-field';
+import { InputField } from './user-input/input-field';
 
 export function App(): ReactNode {
   const scrollAreaRef = useRef<DOMElement>(null);
@@ -32,9 +33,11 @@ export function App(): ReactNode {
         alignItems="center"
         flexShrink={0}
       >
-        <TopInfoBar />
-        <InputFieldContainer />
-        <BottomInfoBar />
+        <UserInputProvider>
+          <TopInfoBar />
+          <InputField />
+          <BottomInfoBar />
+        </UserInputProvider>
       </Box>
     </Box>
   );
