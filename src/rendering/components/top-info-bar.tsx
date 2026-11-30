@@ -1,9 +1,9 @@
 import { isNil } from '@vxti/typed';
 import { Box, Text } from 'ink';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
 import { useKeyPress } from '../context/user-input-context';
-import { useAgent, useGitInfo } from '../hooks';
+import { useAgent, useAgentStatusFlags, useGitInfo } from '../hooks';
 import { QueuedMessages } from './queued-messages';
 import { ReasoningIndicator } from './reasoning-indicator';
 import { ellipsize, Position } from '../../lib/utils/string-utils';
@@ -52,16 +52,6 @@ function StatusFlags() {
       ))}
     </Box>
   );
-}
-
-function useAgentStatusFlags(): StatusFlag {
-  const { agent } = useAgent();
-  const subscribe = useCallback(
-    (onChange: () => void) => agent.status.onFlagChange(onChange),
-    [agent]
-  );
-
-  return useSyncExternalStore(subscribe, () => agent.status.flags);
 }
 
 export function TopInfoBar() {

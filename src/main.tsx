@@ -7,6 +7,7 @@ import { defaultController, store } from './lib/state';
 import { AgentProvider } from './rendering/context/agent-context';
 import { GitInfoProvider } from './rendering/context/git-info';
 import { MouseProvider } from './rendering/context/mouse-context';
+import { UiProvider } from './rendering/context/ui-context';
 import { App } from './rendering/components/app';
 import { terminalRenderer } from './rendering/terminal-markdown-renderer/markdown-renderer';
 import { createInkStdin } from './lib/mouse-input';
@@ -41,7 +42,9 @@ async function main(): Promise<void> {
       <MouseProvider>
         <AgentProvider agent={agent}>
           <GitInfoProvider cwd={workingDirectory}>
-            <App />
+            <UiProvider>
+              <App />
+            </UiProvider>
           </GitInfoProvider>
         </AgentProvider>
       </MouseProvider>

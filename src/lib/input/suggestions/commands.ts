@@ -4,6 +4,7 @@ import { isNil } from '@vxti/typed';
 import { ReasoningEffort, ConfigKey } from '../../agent/agent-base';
 import { isActiveSkill, SkillInclusion } from '../../agent/skills/model';
 import { MODEL_CATALOG } from '../../agent/inference';
+import { emitEvent, EventName } from '../../events/events';
 import { emitMessage } from '../../events/messaging';
 import {
   emitResponseTokensEvent,
@@ -12,6 +13,7 @@ import {
 import { requestUserInput } from '../../events/user-input';
 import { app, clearMessages, store } from '../../state';
 import { MessageType } from '../../types/messages';
+import { UiKind } from '../../ui/ui-kind';
 import { ellipsize, Position } from '../../utils/string-utils';
 
 const SUPPORTED_COMMANDS = [
@@ -23,6 +25,7 @@ const SUPPORTED_COMMANDS = [
   { value: 'effort', description: 'Cycles the reasoning effort level' },
   { value: 'quit', description: 'Exits the agent' },
   { value: 'model', description: 'Selects the model used for inference' },
+  { value: 'mcp', description: 'Shows loaded MCP servers and their tools' },
   { value: 'system-prompt', description: 'Prints the current system prompt' },
 ] as const satisfies Suggestion[];
 
@@ -116,6 +119,10 @@ export async function processCommand(command: string, agent: Agent) {
           content: `Model set to \`${result.value.id as string}\``,
         });
       });
+      break;
+    }
+    case 'mcp': {
+      emitEvent(EventName.REQUEST_UI, UiKind.Mcp);
       break;
     }
     case 'exit':

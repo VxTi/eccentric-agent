@@ -39,7 +39,9 @@ import {
 import { type Optional, wrapOptional } from '../../lib/optional';
 import { useAppSelector } from '../../lib/state';
 import { formatReferencedFiles } from '../../lib/utils/message-utils';
+import { UiKind } from '../../lib/ui/ui-kind';
 import { useAgent } from '../hooks';
+import { useUi } from './ui-context';
 
 export interface KeyPressPayload {
   char: string;
@@ -217,6 +219,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
   const { controller } = useAppSelector(state => state.app);
   const historyEntries = useAppSelector(state => state.chatHistory.entries);
   const { submitMessage, toggleAutoApprove, agent } = useAgent();
+  const { ui } = useUi();
 
   // Position within `historyEntries` while recalling past prompts with the
   // arrows; `null` means history mode is off. Kept in a ref because the
@@ -387,7 +390,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
         }));
       }
     },
-    { isActive: isNil(inputRequest) }
+    { isActive: isNil(inputRequest) && ui === UiKind.Chat }
   );
 
   return (

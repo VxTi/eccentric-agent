@@ -154,6 +154,7 @@ const EventConstructorRegistry = {
 type EventRegistry = {
   [EventName.REQUEST_INPUT]: UserInputRequestEvent;
   [EventName.INPUT_RESPONSE]: UserInputResponseEvent;
+  [EventName.REQUEST_UI]: RequestUiEvent;
   [EventName.AGENT_MESSAGE]: AgentMessageEvent;
   [EventName.AGENT_REASONING]: AgentReasoningEvent;
   [EventName.RESPONSE_TOKENS]: ResponseTokensEvent;
