@@ -15,7 +15,8 @@ import {
 } from '../../../lib/events/events';
 import { type Fn } from '../../../lib/input/suggestions';
 import { exitApp } from '../../../lib/state';
-import { useInputArea, useKeyPress } from '../../context/user-input-context';
+import { useInputArea } from '../../context/user-input-context';
+import { useKeyPress } from '../../context/input-event-context';
 import { useInputRequest } from '../../context/user-input-request-context';
 import { useAgent } from '../../hooks';
 import { parseMarkdown } from '../../terminal-markdown-renderer/markdown-renderer';

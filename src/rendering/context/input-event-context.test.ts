@@ -1,10 +1,9 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import type { Key } from 'ink';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createKeyPressDispatcher,
   type KeyPressEvent,
-} from './user-input-context';
+} from './input-event-context';
 
 const ctrlE: Key = { ctrl: true, meta: false, shift: false } as Key;
 

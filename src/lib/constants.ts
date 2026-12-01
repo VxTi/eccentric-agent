@@ -135,7 +135,7 @@ export const Color = {
   SUCCESS_FG: 'green',
   ERROR_FG: 'red',
   HOVER_BG: '#222222',
-  PRIMARY_FG: 'cyan', //'#A5D6FF', //'1e73bd',
+  PRIMARY_FG: '#A5D6FF',
   DISABLED_FG: 'gray',
   PLACEHOLDER_FG: 'gray',
   BORDER_FG: 'gray',

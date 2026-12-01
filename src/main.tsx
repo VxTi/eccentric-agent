@@ -8,6 +8,7 @@ import { AgentProvider } from './rendering/context/agent-context';
 import { GitInfoProvider } from './rendering/context/git-info-context';
 import { MouseProvider } from './rendering/context/mouse-context';
 import { ViewProvider } from './rendering/context/app-view-context';
+import { EventWrapperProvider } from './rendering/context/input-event-context';
 import { App } from './rendering/components/app';
 import { terminalRenderer } from './rendering/terminal-markdown-renderer/markdown-renderer';
 import { createInkStdin } from './lib/mouse-input';
@@ -43,7 +44,9 @@ async function main(): Promise<void> {
         <AgentProvider agent={agent}>
           <GitInfoProvider cwd={workingDirectory}>
             <ViewProvider>
-              <App />
+              <EventWrapperProvider>
+                <App />
+              </EventWrapperProvider>
             </ViewProvider>
           </GitInfoProvider>
         </AgentProvider>

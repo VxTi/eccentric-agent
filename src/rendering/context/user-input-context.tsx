@@ -10,7 +10,7 @@ import {
   isNonEmptyString,
   type Nullable,
 } from '@vxti/typed';
-import { type DOMElement, type Key, useInput, usePaste } from 'ink';
+import { type DOMElement, type Key, usePaste } from 'ink';
 import {
   createContext,
   type Dispatch,
@@ -42,61 +42,7 @@ import { AppView } from '../../lib/types/ui';
 import { formatReferencedFiles } from '../../lib/utils/message-utils';
 import { useAgent } from '../hooks';
 import { useAppView } from './app-view-context';
-
-export interface KeyPressPayload {
-  char: string;
-  key: Key;
-}
-
-export interface KeyPressEvent extends KeyPressPayload {
-  /**
-   * Claims the key press: later handlers and the input field's own handling
-   * will not see it.
-   */
-  stopPropagation(): void;
-}
-
-export type KeyPressHandler = (event: KeyPressEvent) => void;
-
-export interface KeyPressDispatcher {
-  subscribe: (handler: KeyPressHandler) => () => void;
-  dispatch: (payload: KeyPressPayload) => boolean;
-}
-
-export function createKeyPressDispatcher(): KeyPressDispatcher {
-  const handlers = new Set<KeyPressHandler>();
-
-  return {
-    subscribe(handler) {
-      handlers.add(handler);
-      return () => {
-        handlers.delete(handler);
-      };
-    },
-    dispatch({ char, key }) {
-      // Typed as plain `boolean` rather than inferring from `false`: the only
-      // write happens inside the stopPropagation closure, which TypeScript's
-      // control-flow analysis does not track, and the literal `false`
-      // narrowing would flag the check below as always-falsy.
-      const state = { stopped: false };
-      const event: KeyPressEvent = {
-        char,
-        key,
-        stopPropagation: () => {
-          state.stopped = true;
-        },
-      };
-
-      for (const handler of handlers) {
-        handler(event);
-
-        if (state.stopped) return true;
-      }
-
-      return false;
-    },
-  };
-}
+import { useKeyPress } from './input-event-context';
 
 // Suggestion lookups hit the file system; debouncing collapses the burst of
 // requests a burst of keystrokes would otherwise trigger.
@@ -124,8 +70,6 @@ export interface InputAreaContextInstance {
   setInputRequest: Dispatch<SetStateAction<InputRequestState | undefined>>;
   inputRef: RefObject<DOMElement | null>;
 
-  subscribeKeyPress: (handler: KeyPressHandler) => () => void;
-
   suggestions: Nullable<Suggestions>;
   setSuggestions: Dispatch<SetStateAction<Nullable<Suggestions>>>;
 }
@@ -150,33 +94,8 @@ export function useInputArea(): InputAreaContextInstance {
   return context;
 }
 
-/**
- * Subscribes to key presses dispatched by the `UserInputProvider`, ahead of
- * the input field's own handling. Call `event.stopPropagation()` to claim the
- * key press, keeping it away from later handlers and the input field.
- */
-export function useKeyPress(handler: KeyPressHandler): void {
-  const { subscribeKeyPress } = useInputArea();
-
-  const handlerRef = useRef(handler);
-  handlerRef.current = handler;
-
-  const dispatchToLatest = useCallback(
-    (event: KeyPressEvent) => handlerRef.current(event),
-    []
-  );
-
-  useEffect(
-    () => subscribeKeyPress(dispatchToLatest),
-    [dispatchToLatest, subscribeKeyPress]
-  );
-}
-
 export function UserInputProvider({ children }: { children: ReactNode }) {
   const inputRef = useRef<DOMElement>(null);
-  const keyPressDispatcher = useRef<KeyPressDispatcher>(
-    createKeyPressDispatcher()
-  ).current;
 
   const [suggestions, setSuggestions] = useState<Nullable<Suggestions>>();
 
@@ -322,76 +241,71 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     }));
   });
 
-  useInput(
-    (inputChar, key) => {
-      // Subscribers run first: a handler that claims the key press keeps it
-      // away from both later handlers and the input editing below.
-      if (keyPressDispatcher.dispatch({ char: inputChar, key })) return;
+  useKeyPress(({ char: inputChar, key }) => {
+    if (!isNil(inputRequest) || view !== AppView.CHAT) return;
 
-      // Ctrl+C interrupts an in-flight turn so the user can redirect the agent
-      // with a follow-up message; only once the agent is idle does it quit.
-      if (key.ctrl && inputChar === 'c') {
-        if (agent.streaming) {
-          agent.cancelStreaming();
-          return;
-        }
-
-        controller.abort();
+    // Ctrl+C interrupts an in-flight turn so the user can redirect the agent
+    // with a follow-up message; only once the agent is idle does it quit.
+    if (key.ctrl && inputChar === 'c') {
+      if (agent.streaming) {
+        agent.cancelStreaming();
         return;
       }
 
-      // Ctrl+A toggles Auto mode (auto-approve safe shell commands).
-      if (key.ctrl && inputChar === 'a') {
-        toggleAutoApprove();
-        return;
+      controller.abort();
+      return;
+    }
+
+    // Ctrl+A toggles Auto mode (auto-approve safe shell commands).
+    if (key.ctrl && inputChar === 'a') {
+      toggleAutoApprove();
+      return;
+    }
+
+    // When suggestions are open, Enter/Tab belong to the suggestion list (it
+    // picks the highlighted entry), so don't also submit the message here.
+    // Arrow keys fall through: Up/Down are ignored by handleInput below and
+    // used by the list for navigation, Left/Right still move the cursor.
+    if (isNonEmptyArray(suggestions?.values) && (key.return || key.tab)) {
+      return;
+    }
+
+    if (key.return && !key.shift) {
+      handleSubmitMessage();
+      return;
+    }
+
+    // History recall owns the arrows while it is in progress, and when the
+    // input is single-line. Multi-line input navigates between lines with
+    // Up/Down in handleInput instead, so recall only resumes once editing
+    // has abandoned it.
+    const isRecallingHistory = historyIndex.current !== null;
+    if (
+      !isNonEmptyArray(suggestions?.values) &&
+      (key.upArrow || key.downArrow) &&
+      (isRecallingHistory || !value.includes('\n'))
+    ) {
+      browseHistory(key.upArrow);
+      return;
+    }
+
+    const change = handleInput(inputChar, value, offset, key);
+
+    if (change.hasValue) {
+      const { offset, value } = change.value();
+
+      // Editing the text abandons history recall; a pure cursor move (no
+      // new value) keeps the position so Up/Down can resume where they were.
+      if (isNonEmptyString(value)) {
+        historyIndex.current = null;
       }
 
-      // When suggestions are open, Enter/Tab belong to the suggestion list (it
-      // picks the highlighted entry), so don't also submit the message here.
-      // Arrow keys fall through: Up/Down are ignored by handleInput below and
-      // used by the list for navigation, Left/Right still move the cursor.
-      if (isNonEmptyArray(suggestions?.values) && (key.return || key.tab)) {
-        return;
-      }
-
-      if (key.return && !key.shift) {
-        handleSubmitMessage();
-        return;
-      }
-
-      // History recall owns the arrows while it is in progress, and when the
-      // input is single-line. Multi-line input navigates between lines with
-      // Up/Down in handleInput instead, so recall only resumes once editing
-      // has abandoned it.
-      const isRecallingHistory = historyIndex.current !== null;
-      if (
-        !isNonEmptyArray(suggestions?.values) &&
-        (key.upArrow || key.downArrow) &&
-        (isRecallingHistory || !value.includes('\n'))
-      ) {
-        browseHistory(key.upArrow);
-        return;
-      }
-
-      const change = handleInput(inputChar, value, offset, key);
-
-      if (change.hasValue) {
-        const { offset, value } = change.value();
-
-        // Editing the text abandons history recall; a pure cursor move (no
-        // new value) keeps the position so Up/Down can resume where they were.
-        if (isNonEmptyString(value)) {
-          historyIndex.current = null;
-        }
-
-        setInput(prev => ({
-          offset,
-          value: value ?? prev.value,
-        }));
-      }
-    },
-    { isActive: isNil(inputRequest) && view === AppView.CHAT }
-  );
+      setInput(prev => ({
+        offset,
+        value: value ?? prev.value,
+      }));
+    }
+  });
 
   return (
     <UserInputContext.Provider
@@ -403,7 +317,6 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
         inputRequest,
         setInputRequest,
         inputRef,
-        subscribeKeyPress: keyPressDispatcher.subscribe,
       }}
     >
       {children}
