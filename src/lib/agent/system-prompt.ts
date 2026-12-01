@@ -42,6 +42,14 @@ Spend a tool call only when it yields information you do not already have.
   \`complexity\` tier so simple work runs on a cheaper model. For a couple of files, read them
   yourself — spinning up an agent costs more than it saves.`;
 
+const JETBRAINS_TOOL_PREFERENCE = `# Tool preference
+
+Running inside IntelliJ. For refactoring and symbol search, prefer the JetBrains MCP tools over regular tools: use \`call_mcp_tool\` on the \`jetbrains\` server with \`rename_refactoring\` for renames, \`search_symbol\` for locating symbols, and \`apply_patch\` for applying patches. Fall back to regular tools only when a JetBrains tool is unavailable or fails.`;
+
+const REGULAR_TOOL_PREFERENCE = `# Tool preference
+
+For refactoring and searching, prefer the regular tools (\`grep\`, \`find_file\`, \`find_in_file\`, \`replace_in_file\`) over MCP tools.`;
+
 interface StaticPromptProps {
   mcpServers: MCP[];
   skills: StatefulAgentSkill[];
@@ -78,6 +86,7 @@ export async function constructSystemPrompt({
     `- The current user is ${process.env.USER ?? process.env.USERNAME}.`,
     `- The current date is ${new Date().toLocaleDateString()}.\n`,
     OPERATING_GUIDE,
+    constructToolPreferenceFragment(),
     constructSkillsSystemPromptFragment(skills),
     constructAlwaysIncludedSkillsFragment(skills),
     constructMemoriesFragment(memories ?? []),
@@ -105,6 +114,12 @@ export function constructSkillStateReminder({
 
   if (!isNonEmptyString(body)) return null;
   return ['<system-reminder>', body, '</system-reminder>'].join('\n');
+}
+
+function constructToolPreferenceFragment(): string {
+  return isNil(process.env.INTELLIJ)
+    ? REGULAR_TOOL_PREFERENCE
+    : JETBRAINS_TOOL_PREFERENCE;
 }
 
 async function describeMcpServers(mcpServers: MCP[]): Promise<string> {
