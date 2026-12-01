@@ -6,7 +6,7 @@ import {
   addMessage,
   setMessage,
   clearMessages,
-} from './agent-slice';
+} from './message-history-slice';
 import { setController, exit } from './app';
 import { TaskStatus } from '../agent/tasks';
 import { type Message, MessageType } from '../types/messages';

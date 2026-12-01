@@ -2,17 +2,17 @@ import type { Message } from '../types/messages';
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { collapseCompletedToolCalls } from '../utils/message-utils';
 
-export interface AgentState {
+export interface MessageHistoryState {
   messages: Message[];
   messageHistory: string[];
 }
 
-const initialState: AgentState = {
+const initialState: MessageHistoryState = {
   messages: [],
   messageHistory: [],
 };
 
-export const agentSlice = createSlice({
+export const messageHistorySlice = createSlice({
   name: 'agent',
   initialState,
   reducers: {
@@ -51,10 +51,10 @@ export const {
   clearMessages,
   pushMessageHistoryItem,
   clearMessageHistory,
-} = agentSlice.actions;
+} = messageHistorySlice.actions;
 
 export const agent = {
-  ...agentSlice.actions,
-  reducer: agentSlice.reducer,
-  slice: agentSlice,
+  ...messageHistorySlice.actions,
+  reducer: messageHistorySlice.reducer,
+  slice: messageHistorySlice,
 };

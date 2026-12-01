@@ -4,13 +4,13 @@ import {
   useDispatch,
   useSelector,
 } from 'react-redux';
-import { agentSlice } from './agent-slice';
+import { messageHistorySlice } from './message-history-slice';
 import { appSlice } from './app';
 
 export const makeStore = () => {
   return configureStore({
     reducer: {
-      agent: agentSlice.reducer,
+      agent: messageHistorySlice.reducer,
       app: appSlice.reducer,
     },
     middleware: getDefaultMiddleware =>

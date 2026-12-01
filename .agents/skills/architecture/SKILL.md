@@ -47,7 +47,7 @@ Terminal AI coding assistant ("Eccentric Agent"): Ink/React TUI, Redux Toolkit s
 - `rag/file-retrieval.ts`: `@`-mentioned files → MiniSearch over 40-line chunks (10 overlap), top 5, ≤8 KB, mtime-keyed cache; excerpts decorate the outgoing request only, never history.
 
 ## src/lib/state — Redux
-`store.ts`: `agent` + `app` + `chatHistory` reducers, serializableCheck off, `useAppDispatch`/`useAppSelector`. `agent-slice.ts`: messages, `collapseCompletedToolCalls`. `app.ts`: `defaultController`, stdio handles, `exit`. `chat-history-slice.ts`: submitted prompts (↑/↓ recall).
+`store.ts`: `agent` + `app` + `chatHistory` reducers, serializableCheck off, `useAppDispatch`/`useAppSelector`. `message-history-slice.ts`: messages, `collapseCompletedToolCalls`. `app.ts`: `defaultController`, stdio handles, `exit`. `chat-history-slice.ts`: submitted prompts (↑/↓ recall).
 
 ## src/lib/events — bus
 `events.ts`: singleton `EventTarget` + `EventName` (REQUEST_INPUT, INPUT_RESPONSE, REQUEST_UI, AGENT_MESSAGE, AGENT_REASONING, RESPONSE_TOKENS, CONTEXT_USAGE) with typed `emitEvent`/`eventOn`. `messaging.ts`: `emitMessage`/`debug`. `user-input.ts`: `requestUserInput` promise (channel id, timeout, abort). `notifier.ts`: per-call channels + interceptors. `token-usage.ts`, `reasoning.ts`, `pub-sub.ts`.
