@@ -300,7 +300,7 @@ export const delegateTask = createTool({
     const failedTasks = results.filter(res => !res.success);
 
     if (isEmptyArray(failedTasks)) {
-      return `All tasks finished`;
+      return `All delegated tasks finished`;
     }
 
     return `\`${results.length - failedTasks.length}\` out of \`${results.length}\` tasks succeeded`;
