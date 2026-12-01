@@ -2,6 +2,7 @@ import { isNil } from '@vxti/typed';
 import type { DiffMessagePart } from '../../../lib/types/messages';
 import { Box, Text } from 'ink';
 import { type Dispatch, type SetStateAction, useMemo, useState } from 'react';
+import { Color } from '../../../lib/ui/colors';
 import { Button } from '../primitives/button';
 import { diffLines } from '../../terminal-markdown-renderer/markdown-renderer';
 
@@ -69,7 +70,7 @@ function FooterButton({
       onPointerLeave={() => setHovering(false)}
       onMousePress={() => setExpanded(prev => !prev)}
     >
-      <Text wrap="wrap" dimColor={hovering} color="gray">
+      <Text wrap="wrap" dimColor={hovering} color={Color.DISABLED_FG}>
         {footer}
       </Text>
     </Button>

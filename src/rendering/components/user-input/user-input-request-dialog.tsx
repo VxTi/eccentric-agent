@@ -227,7 +227,7 @@ function Heading() {
   return (
     <Box flexDirection="column">
       {isNonEmptyString(title) && (
-        <Text bold color="whiteBright">
+        <Text bold color={Color.FG}>
           {title}
         </Text>
       )}

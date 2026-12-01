@@ -8,7 +8,6 @@ export enum MessageType {
   USER = 'user',
   ASSISTANT = 'assistant',
   GENERIC = 'generic',
-  DELEGATED_TASK = 'delegated_task',
 }
 
 interface IMessage {
@@ -83,13 +82,6 @@ export interface DelegatedTaskResult {
   success: boolean;
 }
 
-export interface DelegatedTaskMessage extends IMessage, ILoadable {
-  type: MessageType.DELEGATED_TASK;
-  id: string;
-  tasks: DelegatedTaskSpec[];
-  results?: DelegatedTaskResult[];
-}
-
 export interface CollapsedToolCalls {
   /** Total number of tool calls aggregated into this message. */
   count: number;
@@ -98,11 +90,7 @@ export interface CollapsedToolCalls {
   tools: Partial<Record<ToolInternalId, number>>;
 }
 
-export type Message =
-  | UserMessage
-  | AssistantMessage
-  | GenericMessage
-  | DelegatedTaskMessage;
+export type Message = UserMessage | AssistantMessage | GenericMessage;
 
 /** A `Message` with `id` optional, keeping each variant's own fields intact.
  *  Must distribute over the union: applying `MakeOptional` to the union

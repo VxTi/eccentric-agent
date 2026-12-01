@@ -2,7 +2,7 @@ import chalk from 'chalk';
 import { Box, Text } from 'ink';
 
 const b = chalk.blueBright;
-const c = chalk.cyanBright;
+const c = chalk.cyan;
 
 export function WelcomingText() {
   return (
