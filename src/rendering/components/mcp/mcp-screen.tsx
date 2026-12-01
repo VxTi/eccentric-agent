@@ -91,6 +91,15 @@ export function McpScreen(): ReactNode {
     if (selectedEntry?.status === 'loaded') setView(McpView.TOOL_DETAILS);
   };
 
+  const selectServer = (index: number): void => {
+    if (index === selectedIndex) {
+      openSelectedTools();
+      return;
+    }
+    setSelected(index);
+    setDetailTop(0);
+  };
+
   useInput((inputChar, key) => {
     // The chat input's Ctrl+C handling is inactive while this screen is open,
     // so the interrupt has to be raised here.
@@ -161,6 +170,7 @@ export function McpScreen(): ReactNode {
                   entry={entry}
                   highlighted={leftTop + index === selectedIndex}
                   width={leftPaneWidth}
+                  onPress={() => selectServer(leftTop + index)}
                 />
               ))
           ) : (
@@ -423,12 +433,14 @@ interface ServerRowProps {
   entry: McpServerEntry;
   highlighted: boolean;
   width: number;
+  onPress: () => void;
 }
 
 function McpServerRow({
   entry,
   highlighted,
   width,
+  onPress,
 }: ServerRowProps): ReactNode {
   const disabled = entry.status === 'disabled';
   const emphasized = highlighted && !disabled;
@@ -441,6 +453,7 @@ function McpServerRow({
     <Button
       ref={ref}
       backgroundColor={hovering ? Color.HOVER_BG : Color.BG}
+      onMousePress={onPress}
       gap={1}
       flexShrink={0}
     >

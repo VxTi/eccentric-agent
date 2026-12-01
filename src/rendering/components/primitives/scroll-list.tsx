@@ -94,9 +94,6 @@ export function ScrollList({
 
   useEffect(() => {
     scrollTargetRef.current = scrollTop;
-  }, [scrollTop]);
-
-  useEffect(() => {
     scrollOffsetRef.current = scrollTop;
   }, [scrollTop]);
 
