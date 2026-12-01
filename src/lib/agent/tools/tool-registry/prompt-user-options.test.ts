@@ -1,0 +1,98 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  emitEvent,
+  EventName,
+  subscribeEvent,
+  unsubscribeEvent,
+  type UserInputRequest,
+} from '../../../events/events';
+import { promptUserOptions } from './prompt-user-options';
+
+type HandleInput = Parameters<typeof promptUserOptions.handle>[0];
+const input = {
+  question: 'Which approach?',
+  options: [
+    { value: 'a', label: 'Option A' },
+    { value: 'b', label: 'Option B' },
+  ],
+  selectMultiple: false,
+};
+
+const handleProps: Omit<HandleInput, 'input'> = {
+  channel: {} as never,
+  signal: new AbortController().signal,
+  agent: {} as never,
+};
+
+async function runTool(emitResponse: (channelId: string) => void) {
+  let channelId = '';
+  const capture = (event: CustomEvent<UserInputRequest>) => {
+    channelId = event.detail.channelId;
+  };
+  subscribeEvent(EventName.REQUEST_INPUT, capture);
+  try {
+    const pending = promptUserOptions.handle({
+      input,
+      ...handleProps,
+    });
+    emitResponse(channelId);
+    return await pending;
+  } finally {
+    unsubscribeEvent(EventName.REQUEST_INPUT, capture);
+  }
+}
+
+describe('promptUserOptions', () => {
+  afterEach(() => {
+    handleProps.signal = new AbortController().signal;
+  });
+
+  it('returns the selected id and label', async () => {
+    const result = await runTool(channelId =>
+      emitEvent(
+        EventName.INPUT_RESPONSE,
+        [{ value: 'a', label: 'Option A' }],
+        channelId
+      )
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        data: {
+          selectedOptions: [{ selectedId: 'a', selectedLabel: 'Option A' }],
+        },
+        context: { question: 'Which approach?' },
+      },
+    });
+  });
+
+  it('returns an error result when the user cancels the dialog', async () => {
+    const result = await runTool(channelId =>
+      emitEvent(EventName.INPUT_RESPONSE, [{ cancelled: true }], channelId)
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'User cancelled the input request.',
+    });
+  });
+
+  it('returns an error result when the signal aborts', async () => {
+    const controller = new AbortController();
+    handleProps.signal = controller.signal;
+
+    const pending = promptUserOptions.handle({
+      input,
+      ...handleProps,
+    });
+    controller.abort();
+    const result = await pending;
+
+    expect(result).toEqual({
+      ok: false,
+      error:
+        'Cancelled: the agent stream was aborted while awaiting user input.',
+    });
+  });
+});

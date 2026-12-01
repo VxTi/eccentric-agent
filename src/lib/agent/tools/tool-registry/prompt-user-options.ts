@@ -94,7 +94,9 @@ export const promptUserOptions = createTool({
       signal,
     }).catch(() => undefined);
 
-    if (!chosen) {
+    // A user cancellation resolves (not rejects) with a `[cancelled: true]`
+    // entry whose value/label are undefined — treat it as an error result.
+    if (!chosen || chosen[0].cancelled) {
       return Result.Error(
         signal.aborted
           ? 'Cancelled: the agent stream was aborted while awaiting user input.'
