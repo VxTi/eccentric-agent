@@ -1,5 +1,5 @@
-import { Color } from '../../../lib/constants';
 import type { GenericMessage } from '../../../lib/types/messages';
+import { Color } from '../../../lib/ui/colors';
 import type { BaseProps } from './common';
 import { Box, Text } from 'ink';
 import { Spinner } from '../primitives/spinner';

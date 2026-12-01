@@ -1,5 +1,5 @@
 import { Text } from 'ink';
-import { Color } from '../../../lib/constants';
+import { Color } from '../../../lib/ui/colors';
 
 interface DotSeparatorProps {
   shape?: 'square' | 'circle';

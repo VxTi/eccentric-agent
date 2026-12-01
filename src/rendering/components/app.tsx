@@ -1,6 +1,6 @@
 import { Box, type DOMElement, useWindowSize } from 'ink';
 import { type ReactNode, type RefObject, useRef } from 'react';
-import { Color } from '../../lib/constants';
+import { Color } from '../../lib/ui/colors';
 import { AppView } from '../../lib/types/ui';
 import { useAppView } from '../context/app-view-context';
 import { UserInputProvider } from '../context/user-input-context';

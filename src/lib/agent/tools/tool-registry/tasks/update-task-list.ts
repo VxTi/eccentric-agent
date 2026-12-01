@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import chalk from 'chalk';
-import { Color } from '../../../../constants';
 import { Result } from '../../../../result';
+import { Color } from '../../../../ui/colors';
 import { describeTaskProgress, type Task, TaskStatus } from '../../../tasks';
 import { createTool } from '../../tool-definition';
 

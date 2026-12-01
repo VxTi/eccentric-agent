@@ -9,8 +9,8 @@ import {
 } from 'react';
 import { StatusFlag } from '../../../lib/agent/agent-base';
 import type { McpTool } from '../../../lib/agent/mcp/mcp';
-import { Color } from '../../../lib/constants';
 import { exitApp } from '../../../lib/state';
+import { Color } from '../../../lib/ui/colors';
 import { ellipsize, Position } from '../../../lib/utils/string-utils';
 import { useAppView } from '../../context/app-view-context';
 import { useAgentStatus } from '../../hooks';

@@ -1,7 +1,8 @@
 import { isEmptyString, isNonEmptyArray, isNotNil } from '@vxti/typed';
 import { type JSX, type ReactNode, memo, useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
-import { Color, CURSOR_BLINK_INTERVAL_MS } from '../../../lib/constants';
+import { CURSOR_BLINK_INTERVAL_MS } from '../../../lib/constants';
+import { Color } from '../../../lib/ui/colors';
 import { useInputArea } from '../../context/user-input-context';
 import { UserInputRequestProvider } from '../../context/user-input-request-context';
 import { InputSuggestions } from './input-suggestions';

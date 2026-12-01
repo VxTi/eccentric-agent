@@ -1,5 +1,5 @@
 import { Text } from 'ink';
-import { Color } from '../../../lib/constants';
+import { Color } from '../../../lib/ui/colors';
 import { Button, useButtonState } from './button';
 
 interface TextButtonProps {

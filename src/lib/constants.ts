@@ -127,16 +127,3 @@ If the answer can be explained in fewer words, choose to do so.
 export const CURSOR_BLINK_INTERVAL_MS = 500;
 
 export const LIST_ITEM_SELECTED_SYMBOL = '❯';
-
-export const Color = {
-  BG: '#000000',
-  FG: 'white',
-  DANGER_FG: '#FFA500',
-  SUCCESS_FG: 'green',
-  ERROR_FG: 'red',
-  HOVER_BG: '#222222',
-  PRIMARY_FG: '#A5D6FF',
-  DISABLED_FG: 'gray',
-  PLACEHOLDER_FG: 'gray',
-  BORDER_FG: 'gray',
-};

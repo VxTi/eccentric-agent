@@ -1,14 +1,14 @@
+import type { BaseProps } from './common';
+import type {
+  DelegatedTaskMessage,
+  DelegatedTaskResult,
+  DelegatedTaskSpec,
+} from '../../../lib/types/messages';
+import { Color } from '../../../lib/ui/colors';
 import { isEmptyArray, isNotNil } from '@vxti/typed';
 import { Box, Text } from 'ink';
-import { Color } from '../../../lib/constants';
-import {
-  type DelegatedTaskMessage,
-  type DelegatedTaskResult,
-  type DelegatedTaskSpec,
-} from '../../../lib/types/messages';
 import { Spinner } from '../primitives/spinner';
 import { ChatMessageContent } from './chat-message-content';
-import { type BaseProps } from './common';
 
 const PENDING_MARKER = '○';
 const SUCCESS_MARKER = '✔';

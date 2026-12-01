@@ -1,7 +1,6 @@
 import { Box, Text } from 'ink';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ConfigKey, StatusFlag } from '../../lib/agent/agent-base';
-import { Color } from '../../lib/constants';
 import {
   type ContextUsageEvent,
   EventName,
@@ -9,6 +8,7 @@ import {
   type ResponseTokensEvent,
 } from '../../lib/events/events';
 import { formatTokenCount } from '../../lib/text-formatting';
+import { Color } from '../../lib/ui/colors';
 import { useAgent } from '../hooks/use-agent';
 import { InputHint } from './input-hint';
 import { Button, useButtonState } from './primitives/button';
@@ -21,7 +21,7 @@ interface Occupancy {
 
 const ZERO: Occupancy = { input: 0, output: 0 };
 
-function contextOccupancyColor(percentage: number): string {
+function contextOccupancyColor(percentage: number): Color {
   if (percentage >= 90) return Color.ERROR_FG;
   if (percentage >= 75) return Color.DANGER_FG;
   return Color.DISABLED_FG;

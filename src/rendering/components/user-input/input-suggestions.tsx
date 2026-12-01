@@ -21,7 +21,6 @@ import {
   useState,
   useTransition,
 } from 'react';
-import { Color } from '../../../lib/constants';
 import { emitMessage } from '../../../lib/events/emitters/messaging';
 import {
   processCommand,
@@ -29,6 +28,7 @@ import {
   SuggestionType,
 } from '../../../lib/input/suggestions';
 import { MessageType } from '../../../lib/types/messages';
+import { Color } from '../../../lib/ui/colors';
 import { ellipsize, Position } from '../../../lib/utils/string-utils';
 import { useInputArea } from '../../context/user-input-context';
 import { useAgent, useMouse, usePointerFocus, useScroll } from '../../hooks';

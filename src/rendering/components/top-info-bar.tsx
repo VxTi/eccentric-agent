@@ -2,7 +2,9 @@ import { isNil } from '@vxti/typed';
 import { Box, Text } from 'ink';
 import { useState } from 'react';
 import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
+import { Color } from '../../lib/ui/colors';
 import { useAgent, useAgentStatus, useGitInfo, useKeyPress } from '../hooks';
+import { DotSeparator } from './primitives/separator';
 import { QueuedMessages } from './queued-messages';
 import { ReasoningIndicator } from './reasoning-indicator';
 import { ellipsize, Position } from '../../lib/utils/string-utils';
@@ -35,7 +37,7 @@ function StatusFlags() {
 
   if (!expanded) {
     return (
-      <Text color="red">
+      <Text color={Color.ERROR_FG}>
         ⚠ {activeErrors.length} error{activeErrors.length > 1 ? 's' : ''} —
         ctrl+e
       </Text>
@@ -45,7 +47,7 @@ function StatusFlags() {
   return (
     <Box gap={2}>
       {activeErrors.map(([flag, label]) => (
-        <Text key={flag} color="red" bold>
+        <Text key={flag} color={Color.ERROR_FG} bold>
           ✗ {label}
         </Text>
       ))}
@@ -65,6 +67,7 @@ export function TopInfoBar() {
       justifyContent="space-between"
       width="100%"
       paddingX={2}
+      paddingTop={1}
     >
       <Box gap={2}>
         <QueuedMessages />
@@ -73,13 +76,11 @@ export function TopInfoBar() {
         <ReasoningIndicator />
       </Box>
       <Box gap={1}>
-        <Text color="blueBright" bold>
+        <Text color={Color.PRIMARY_FG} bold>
           {model.label}
         </Text>
-        <Text dimColor color="gray">
-          •
-        </Text>
-        <Text color="gray">
+        <DotSeparator shape="circle" />
+        <Text color={Color.DISABLED_FG}>
           {reasoningEffortChars[getReasoningEffortIdx(reasoningEffort)]}{' '}
           {reasoningEffort}
         </Text>
@@ -98,10 +99,8 @@ function GitInfo() {
 
   return (
     <Box gap={1}>
-      <Text color="gray">{repoName}</Text>
-      <Text dimColor color="gray">
-        •
-      </Text>
+      <Text color={Color.DISABLED_FG}>{repoName}</Text>
+      <DotSeparator shape="circle" />
       <Text>{ellipsize(currentBranch, 50, Position.END)}</Text>
     </Box>
   );

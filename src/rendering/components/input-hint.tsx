@@ -1,4 +1,5 @@
 import { Box, Text } from 'ink';
+import { Color } from '../../lib/ui/colors';
 import { Button, useButtonState } from './primitives/button';
 
 interface InputHintProps {
@@ -23,7 +24,7 @@ export function InputHint({
         <Text dimColor={!hovering} color={shortcutColor ?? 'whiteBright'}>
           {shortcut}
         </Text>
-        <Text color={actionColor ?? 'gray'} dimColor={!hovering}>
+        <Text color={actionColor ?? Color.DISABLED_FG} dimColor={!hovering}>
           {actionText}
         </Text>
       </Box>

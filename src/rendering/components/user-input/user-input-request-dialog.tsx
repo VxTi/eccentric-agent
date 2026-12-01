@@ -5,7 +5,7 @@ import {
 } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
-import { Color, LIST_ITEM_SELECTED_SYMBOL } from '../../../lib/constants';
+import { LIST_ITEM_SELECTED_SYMBOL } from '../../../lib/constants';
 import {
   emitEvent,
   EventName,
@@ -15,6 +15,7 @@ import {
 } from '../../../lib/events/events';
 import { type Fn } from '../../../lib/input/suggestions';
 import { exitApp } from '../../../lib/state';
+import { Color } from '../../../lib/ui/colors';
 import { useInputArea } from '../../context/user-input-context';
 import { useInputRequest } from '../../context/user-input-request-context';
 import { useAgent, useKeyPress } from '../../hooks';
