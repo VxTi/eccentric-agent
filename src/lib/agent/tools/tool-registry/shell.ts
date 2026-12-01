@@ -21,6 +21,12 @@ const inputSchema = z.object({
     .describe(
       'Optional working directory in which to run the command. Defaults to the process working directory.'
     ),
+  description: z
+    .string()
+    .describe(
+      'An user-facing message describing the intent of the command. Useful for overly' +
+        " complicated commands that aren't self-explanatory, e.g., 'Reading some files', 'Testing some hypothesis' etc"
+    ),
   timeoutMs: z
     .number()
     .optional()
@@ -40,7 +46,7 @@ const outputSchema = z.object({
 /** Decision model used to classify command safety in Auto mode. */
 const DECISION_MODEL = 'typesafe-ai/jev-1.14.0';
 const DECISION_TIMEOUT_MS = 10_000;
-const COMMAND_CONFIDENCE_THRESHOLD = 0.5;
+const COMMAND_CONFIDENCE_THRESHOLD = 0.6;
 const ALLOWED_COMMAND_PATTERNS: string[] = [];
 const MAX_SHOWN_OUTPUT_LINES = 5;
 const MAX_BUFFER_10_MB = 10 * 1024 * 1024;
@@ -87,7 +93,7 @@ export const shell = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ input: { command, timeoutMs, cwd }, channel }) {
+  async handle({ input: { command, timeoutMs, cwd, description }, channel }) {
     const { stdout, stderr, exitCode } = await new Promise<{
       stdout: string;
       stderr: string;
@@ -117,7 +123,7 @@ export const shell = createTool({
 
     return Result.Ok({
       data: { stdout, stderr, exitCode },
-      context: { command },
+      context: { command, description },
     });
   },
 
@@ -157,19 +163,19 @@ export const shell = createTool({
     };
   },
 
-  formatArguments: ({ command }) => `\`\`\`shell\n${command}\n\`\`\``,
+  formatArguments: ({ command }) => `\`\`\`bash\n${command}\n\`\`\``,
 
-  inputToString({ input: { command, timeoutMs } }) {
+  inputToString({ input: { command, timeoutMs, description } }) {
     const timeoutStr =
       isNotNil(timeoutMs) && timeoutMs > 0
-        ? `with timeout \`${timeoutMs}ms\``
+        ? ` (timeout: \`${timeoutMs}ms\`)`
         : '';
 
-    return `Shell \`${command}\` ${timeoutStr}`;
+    return `Shell \`${description}\`${timeoutStr}\n\`\`\`bash\n${command}\n\`\`\``;
   },
   outputToString({
     output: { exitCode, stderr, stdout },
-    context: { command },
+    context: { command, description },
   }) {
     if (exitCode === 0) {
       // Tools like vitest report through stderr even on success, so fall back
@@ -177,15 +183,19 @@ export const shell = createTool({
       const output = isNonEmptyString(stdout, true) ? stdout : stderr;
       const lines = output.trimEnd().split('\n');
 
-      const formatted = isNonEmptyArray(lines)
-        ? `\`\`\`
-${lines.slice(0, Math.min(lines.length, MAX_SHOWN_OUTPUT_LINES)).join('\n')}
-\`\`\``
-        : 'exited successfully.';
+      const formattedLines = isNonEmptyArray(lines)
+        ? lines
+            .slice(0, Math.min(lines.length, MAX_SHOWN_OUTPUT_LINES))
+            .join('\n')
+        : 'exited  successfully';
+      const formattedOutput = `\`\`\`plaintext
+${command}
+${formattedLines}
+\`\`\``;
 
-      return `Shell \`${command}\`\n${formatted}`;
+      return `Shell \`${description}\`\n${formattedOutput}`;
     }
 
-    return `Command exited with status \`${exitCode}\`: ${stderr.split('\n').slice(0, MAX_SHOWN_OUTPUT_LINES).join('\n')}`;
+    return `Shell \`${description}\` failed (status \`${exitCode}\`): \n${stderr.split('\n').slice(0, MAX_SHOWN_OUTPUT_LINES).join('\n')}`;
   },
 });
