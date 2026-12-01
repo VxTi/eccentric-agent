@@ -1,3 +1,4 @@
+import { Color } from '../../../lib/constants';
 import type { GenericMessage } from '../../../lib/types/messages';
 import type { BaseProps } from './common';
 import { Box, Text } from 'ink';
@@ -20,7 +21,7 @@ export function GenericChatMessage({ message }: BaseProps<GenericMessage>) {
 function MessagePrefix({ message }: BaseProps<GenericMessage>) {
   if (message.failure) {
     return (
-      <Text color="red" bold>
+      <Text color={Color.ERROR_FG} bold>
         ✖
       </Text>
     );

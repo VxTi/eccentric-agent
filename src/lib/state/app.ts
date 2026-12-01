@@ -51,3 +51,7 @@ export const app = {
   reducer: appSlice.reducer,
   slice: appSlice,
 };
+
+export function exitApp() {
+  defaultController.abort();
+}

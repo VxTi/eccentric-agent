@@ -3,20 +3,24 @@ import {
   isNonEmptyString,
   type NonEmptyArray,
 } from '@vxti/typed';
-import { Box, Text, useInput, useWindowSize } from 'ink';
-import { type ReactNode, useMemo, useState } from 'react';
-import { Color } from '../../../lib/constants';
+import { Box, Text, useWindowSize } from 'ink';
+import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import { Color, LIST_ITEM_SELECTED_SYMBOL } from '../../../lib/constants';
 import {
   emitEvent,
   EventName,
   FREE_TEXT_INPUT_ID,
   type InputOption,
   type SelectedInputOptionResult,
-  type UserInputRequest,
 } from '../../../lib/events/events';
-import { useInputArea } from '../../context/user-input-context';
+import { type Fn } from '../../../lib/input/suggestions';
+import { exitApp } from '../../../lib/state';
+import { useInputArea, useKeyPress } from '../../context/user-input-context';
+import { useInputRequest } from '../../context/user-input-request-context';
 import { useAgent } from '../../hooks';
 import { parseMarkdown } from '../../terminal-markdown-renderer/markdown-renderer';
+import { DotSeparator } from '../primitives/separator';
+import { TextButton } from '../primitives/text-button';
 
 /**
  * Columns the parsed description may not use: the dialog renders it inside a
@@ -28,23 +32,11 @@ import { parseMarkdown } from '../../terminal-markdown-renderer/markdown-rendere
  */
 const PARSE_WIDTH_BORDER_RESERVE = 2;
 
-interface Props {
-  request: UserInputRequest;
-}
-
-export function UserInputRequestDialog({
-  request: {
-    allowMultiple,
-    allowTextInput,
-    cancellable,
-    options,
-    title,
-    channelId,
-    description,
-  },
-}: Props): ReactNode {
-  const { setInputRequest } = useInputArea();
+export function UserInputRequestDialog(): ReactNode {
   const { agent } = useAgent();
+  const { setInputRequest } = useInputArea();
+  const { allowMultiple, allowTextInput, cancellable, options, channelId } =
+    useInputRequest();
   const [userSelectedInputIndex, setUserSelectedInputIndex] = useState<number>(
     () =>
       Math.max(
@@ -62,38 +54,84 @@ export function UserInputRequestDialog({
   const isTextInputRow =
     allowTextInput === true && userSelectedInputIndex === options.length;
 
-  const isDisabledRow = (index: number): boolean =>
-    index < options.length && options[index]?.disabled === true;
+  const isDisabledRow = useCallback(
+    (index: number): boolean =>
+      index < options.length && options[index]?.disabled === true,
+    [options]
+  );
 
-  const stepHighlight = (from: number, step: 1 | -1): number => {
-    let next = from;
-    do {
-      next = (next + step + rowCount) % rowCount;
-    } while (isDisabledRow(next) && next !== from);
-    return next;
-  };
+  const stepHighlight = useCallback(
+    (from: number, step: 1 | -1): number => {
+      let next = from;
+      do {
+        next = (next + step + rowCount) % rowCount;
+      } while (isDisabledRow(next) && next !== from);
+      return next;
+    },
+    [isDisabledRow, rowCount]
+  );
 
-  const resetInputRequestState = () => {
+  const resetInputRequestState = useCallback(() => {
     setInputRequest(undefined);
     setUserSelectedInputIndex(0);
     setActiveIndices([]);
     setTextValue('');
-  };
+  }, [setInputRequest]);
 
-  const submit = (response: NonEmptyArray<SelectedInputOptionResult>) => {
-    emitEvent(EventName.INPUT_RESPONSE, response, channelId);
-    resetInputRequestState();
-  };
+  const submit = useCallback(
+    (response: NonEmptyArray<SelectedInputOptionResult>) => {
+      emitEvent(EventName.INPUT_RESPONSE, response, channelId);
+      resetInputRequestState();
+    },
+    [channelId, resetInputRequestState]
+  );
 
   // Dismisses without answering: the awaiting caller is settled as cancelled
   // and the agent's in-flight turn is interrupted.
-  const cancelInputRequest = () => {
+  const cancelInputRequest = useCallback(() => {
     emitEvent(EventName.INPUT_RESPONSE, [{ cancelled: true }], channelId);
     agent.cancelStreaming();
     resetInputRequestState();
-  };
+  }, [agent, channelId, resetInputRequestState]);
 
-  useInput((char, key) => {
+  const handleSubmit = useCallback(() => {
+    const requested = isNonEmptyArray(activeIndices)
+      ? activeIndices
+      : [userSelectedInputIndex];
+    const selectable = requested.filter(idx => !isDisabledRow(idx));
+    if (!isNonEmptyArray(selectable)) return;
+    submit(
+      selectable.map(
+        idx => options[idx]
+      ) as NonEmptyArray<SelectedInputOptionResult>
+    );
+  }, [activeIndices, isDisabledRow, options, submit, userSelectedInputIndex]);
+
+  const handleSelectCurrentRow = useCallback(() => {
+    if (isDisabledRow(userSelectedInputIndex)) return;
+
+    setActiveIndices(indices => {
+      // If selected,
+      if (indices.some(selectedIdx => selectedIdx === userSelectedInputIndex))
+        // Clear from selection
+        return indices.filter(idx => idx !== userSelectedInputIndex);
+
+      // If multiselect is disabled and we already have a selection
+      // (and it's not the current one), exit
+      if (indices.length > 0 && !allowMultiple) {
+        return [userSelectedInputIndex];
+      }
+
+      // Otherwise append
+      return [...indices, userSelectedInputIndex];
+    });
+  }, [allowMultiple, isDisabledRow, userSelectedInputIndex]);
+
+  useKeyPress(({ char, key }) => {
+    if (key.ctrl && char === 'c') {
+      exitApp();
+      return;
+    }
     if (key.escape && cancellable) {
       cancelInputRequest();
       return;
@@ -125,23 +163,7 @@ export function UserInputRequestDialog({
     }
 
     if (char === ' ') {
-      if (isDisabledRow(userSelectedInputIndex)) return;
-
-      setActiveIndices(indices => {
-        // If selected,
-        if (indices.some(selectedIdx => selectedIdx === userSelectedInputIndex))
-          // Clear from selection
-          return indices.filter(idx => idx !== userSelectedInputIndex);
-
-        // If multiselect is disabled and we already have a selection
-        // (and it's not the current one), exit
-        if (indices.length > 0 && !allowMultiple) {
-          return [userSelectedInputIndex];
-        }
-
-        // Otherwise append
-        return [...indices, userSelectedInputIndex];
-      });
+      handleSelectCurrentRow();
       return;
     }
 
@@ -154,20 +176,45 @@ export function UserInputRequestDialog({
       return;
     }
     if (key.return || key.tab) {
-      const requested = isNonEmptyArray(activeIndices)
-        ? activeIndices
-        : [userSelectedInputIndex];
-      const selectable = requested.filter(idx => !isDisabledRow(idx));
-      if (!isNonEmptyArray(selectable)) return;
-      submit(
-        selectable.map(
-          idx => options[idx]
-        ) as NonEmptyArray<SelectedInputOptionResult>
-      );
+      handleSubmit();
     }
   });
 
+  return (
+    <Box
+      width="100%"
+      flexDirection="column"
+      flexShrink={0}
+      paddingY={1}
+      paddingX={1}
+      borderLeft={false}
+      borderRight={false}
+      borderStyle="round"
+      borderColor={Color.BORDER_FG}
+      backgroundColor={Color.BG}
+      borderBackgroundColor={Color.BG}
+      borderDimColor
+    >
+      <Heading />
+      <OptionList
+        activeIndices={activeIndices}
+        userSelectedInputIndex={userSelectedInputIndex}
+        textValue={textValue}
+        isTextInputRow={isTextInputRow}
+      />
+      <ActionBar
+        cancelInputRequest={cancelInputRequest}
+        handleSelectCurrentRow={handleSelectCurrentRow}
+        handleSubmit={handleSubmit}
+      />
+    </Box>
+  );
+}
+
+function Heading() {
+  const { title, description } = useInputRequest();
   const { columns } = useWindowSize();
+
   const mdDescription = useMemo(() => {
     if (!isNonEmptyString(description)) return;
 
@@ -177,60 +224,92 @@ export function UserInputRequestDialog({
   }, [description, columns]);
 
   return (
-    <Box
-      width="100%"
-      flexDirection="column"
-      flexShrink={0}
-      paddingBottom={2}
-      paddingTop={1}
-      paddingX={1}
-      backgroundColor="#111111"
-      borderLeft={false}
-      borderRight={false}
-      borderStyle="round"
-      borderColor="gray"
-      borderBackgroundColor={Color.BG}
-      borderDimColor
-    >
-      <Box flexDirection="column">
-        {isNonEmptyString(title) && (
-          <Text bold color="whiteBright">
-            {title}
-          </Text>
-        )}
-        {isNonEmptyString(mdDescription) && (
-          <Text color="white">{mdDescription}</Text>
-        )}
-      </Box>
-      <Box marginTop={1} marginLeft={1} flexDirection="column">
-        <Text italic color="gray">
-          {(allowTextInput
-            ? 'Press space to select one, enter to submit, or highlight the input row to type your own'
-            : 'Press space to select one and enter to submit') +
-            (cancellable ? ', esc to cancel' : '')}
+    <Box flexDirection="column">
+      {isNonEmptyString(title) && (
+        <Text bold color="whiteBright">
+          {title}
         </Text>
-        {options.map((option, i) => (
-          <InputOption
-            key={i}
-            selected={activeIndices.includes(i)}
-            highlighted={userSelectedInputIndex === i}
-            label={option.label}
-            disabledReason={option.disabledReason}
-          />
-        ))}
-        {allowTextInput && (
-          <InputOption
-            selected={false}
-            highlighted={isTextInputRow}
-            disabledReason={undefined}
-            label={
-              isNonEmptyString(textValue)
-                ? `❯ ${textValue}`
-                : '❯ Type your own input…'
-            }
-          />
-        )}
-      </Box>
+      )}
+      {isNonEmptyString(mdDescription) && (
+        <Text color={Color.FG}>{mdDescription}</Text>
+      )}
+    </Box>
+  );
+}
+
+function OptionList({
+  activeIndices,
+  userSelectedInputIndex,
+  textValue,
+  isTextInputRow,
+}: {
+  activeIndices: number[];
+  userSelectedInputIndex: number;
+  textValue: string;
+  isTextInputRow: boolean;
+}) {
+  const { allowTextInput, options, cancellable } = useInputRequest();
+
+  return (
+    <Box marginTop={1} marginLeft={1} flexDirection="column">
+      <Text italic color={Color.DISABLED_FG}>
+        {(allowTextInput
+          ? 'Press space to select one, enter to submit, or highlight the input row to type your own'
+          : 'Press space to select one and enter to submit') +
+          (cancellable ? ', esc to cancel' : '')}
+      </Text>
+      {options.map((option, i) => (
+        <InputOption
+          key={i}
+          selected={activeIndices.includes(i)}
+          highlighted={userSelectedInputIndex === i}
+          label={option.label}
+          disabledReason={option.disabledReason}
+        />
+      ))}
+      {allowTextInput && (
+        <InputOption
+          selected={false}
+          highlighted={isTextInputRow}
+          label={
+            isNonEmptyString(textValue)
+              ? `❯ ${textValue}`
+              : '❯ Type your own input…'
+          }
+        />
+      )}
+    </Box>
+  );
+}
+
+function ActionBar({
+  cancelInputRequest,
+  handleSelectCurrentRow,
+  handleSubmit,
+}: {
+  cancelInputRequest: Fn;
+  handleSelectCurrentRow: Fn;
+  handleSubmit: Fn;
+}) {
+  const { allowMultiple, cancellable } = useInputRequest();
+  return (
+    <Box gap={1} paddingTop={1} paddingX={1}>
+      {cancellable && (
+        <>
+          <TextButton label="Cancel" onPress={cancelInputRequest} />
+          <DotSeparator />
+        </>
+      )}
+      {allowMultiple && (
+        <>
+          <TextButton label="Select" onPress={handleSelectCurrentRow} />
+          <DotSeparator />
+        </>
+      )}
+      <TextButton
+        label={`${allowMultiple ? 'Submit selection' : 'Select'} ↵`}
+        onPress={handleSubmit}
+      />
     </Box>
   );
 }
@@ -248,26 +327,47 @@ function InputOption({
   label,
   disabledReason,
 }: InputOptionProps) {
+  const { allowMultiple } = useInputRequest();
   const disabled = isNonEmptyString(disabledReason);
 
+  const prefixSymbol = allowMultiple
+    ? selected
+      ? '◉'
+      : '◯'
+    : highlighted
+      ? LIST_ITEM_SELECTED_SYMBOL
+      : ' ';
+
   return (
-    <Box>
-      <Text color={disabled ? 'gray' : selected ? 'redBright' : 'white'}>
-        {selected ? '◉' : '◯'}{' '}
+    <Box gap={1}>
+      <Text
+        color={
+          disabled
+            ? Color.DISABLED_FG
+            : (!allowMultiple && highlighted) || selected
+              ? Color.PRIMARY_FG
+              : Color.FG
+        }
+      >
+        {prefixSymbol}
       </Text>
       <Text
-        color={disabled ? 'gray' : highlighted ? 'red' : 'white'}
+        color={
+          disabled
+            ? Color.DISABLED_FG
+            : highlighted
+              ? Color.PRIMARY_FG
+              : Color.FG
+        }
         underline={highlighted && !disabled}
-        italic={highlighted && !disabled}
       >
         {label}
-        {disabled && (
-          <Text color="gray" dimColor>
-            {' '}
-            — {disabledReason}
-          </Text>
-        )}
       </Text>
+      {disabled && (
+        <Text color={Color.DISABLED_FG} dimColor>
+          — {disabledReason}
+        </Text>
+      )}
     </Box>
   );
 }

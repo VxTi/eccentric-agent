@@ -10,12 +10,14 @@ import {
 import { StatusFlag } from '../../../lib/agent/agent-base';
 import type { McpTool } from '../../../lib/agent/mcp/mcp';
 import { Color } from '../../../lib/constants';
-import { useAppSelector } from '../../../lib/state';
+import { exitApp } from '../../../lib/state';
 import { ellipsize, Position } from '../../../lib/utils/string-utils';
 import { useAppView } from '../../context/app-view-context';
 import { useAgentStatus } from '../../hooks';
 import { Button, useButtonState } from '../primitives/button';
 import { ScrollList } from '../primitives/scroll-list';
+import { DotSeparator } from '../primitives/separator';
+import { TextButton } from '../primitives/text-button';
 import {
   type McpEntryStatus,
   type McpServerEntry,
@@ -40,14 +42,13 @@ const STATUS_MARKERS: Record<McpEntryStatus, string> = {
 };
 
 const STATUS_COLORS: Record<McpEntryStatus, string> = {
-  loaded: 'green',
-  failed: 'red',
-  disabled: 'gray',
+  loaded: Color.SUCCESS_FG,
+  failed: Color.ERROR_FG,
+  disabled: Color.DISABLED_FG,
 };
 
 export function McpScreen(): ReactNode {
   const { rows, columns } = useWindowSize();
-  const { controller } = useAppSelector(state => state.app);
   const { closeView } = useAppView();
   const { entries, loading } = useMcpEntries();
   const status = useAgentStatus();
@@ -104,7 +105,7 @@ export function McpScreen(): ReactNode {
     // The chat input's Ctrl+C handling is inactive while this screen is open,
     // so the interrupt has to be raised here.
     if (key.ctrl && inputChar === 'c') {
-      controller.abort();
+      exitApp();
       return;
     }
 
@@ -187,7 +188,7 @@ export function McpScreen(): ReactNode {
           flexDirection="column"
           borderBackgroundColor={Color.BG}
           borderStyle="round"
-          borderColor="gray"
+          borderColor={Color.DISABLED_FG}
           paddingX={1}
           overflow="hidden"
         >
@@ -212,7 +213,7 @@ export function McpScreen(): ReactNode {
       </Box>
 
       <Box gap={2} flexShrink={0}>
-        <Text color="gray">{'↑/↓ navigate • [ / ] detail'}</Text>
+        <Text color={Color.DISABLED_FG}>{'↑/↓ navigate • [ / ] detail'}</Text>
         <TextButton label="enter tools" onPress={openSelectedTools} />
         <TextButton label="esc close" onPress={closeView} />
       </Box>
@@ -295,34 +296,14 @@ function McpToolOverviewScreen({
         </ScrollList>
       </Box>
       <Box flexDirection="row" flexShrink={0} gap={1}>
-        <Text color="gray">↑/↓ scroll</Text>
-        <Text dimColor color={Color.DISABLED_FG}>
-          •
-        </Text>
+        <Text color={Color.DISABLED_FG}>↑/↓ scroll</Text>
+        <DotSeparator shape="circle" />
         <TextButton
           label="esc back"
           onPress={() => setView(McpView.SERVER_LIST)}
         />
       </Box>
     </McpScreenWrapper>
-  );
-}
-
-interface TextButtonProps {
-  label: string;
-  onPress: () => void;
-}
-
-function TextButton({ label, onPress }: TextButtonProps) {
-  const { ref, hovering } = useButtonState();
-  return (
-    <Button
-      ref={ref}
-      backgroundColor={hovering ? Color.HOVER_BG : Color.BG}
-      onMousePress={onPress}
-    >
-      <Text color="gray">{label}</Text>
-    </Button>
   );
 }
 
@@ -340,9 +321,13 @@ function EmptyServerList({
   loadingServers,
   loadFailed,
 }: EmptyServerListProps): ReactNode {
-  if (loadingServers) return <Text color="gray">Loading MCP servers…</Text>;
-  if (loadFailed) return <Text color="red">MCP servers failed to load.</Text>;
-  return <Text color="gray">No MCP servers are configured.</Text>;
+  if (loadingServers) {
+    return <Text color={Color.DISABLED_FG}>Loading MCP servers…</Text>;
+  }
+  if (loadFailed) {
+    return <Text color={Color.ERROR_FG}>MCP servers failed to load.</Text>;
+  }
+  return <Text color={Color.DISABLED_FG}>No MCP servers are configured.</Text>;
 }
 
 interface ScreenProps {
@@ -371,10 +356,12 @@ function McpScreenWrapper({
       backgroundColor={Color.BG}
     >
       <Box flexDirection="column" flexShrink={0}>
-        <Text bold color="whiteBright">
+        <Text bold color={Color.FG}>
           {title}
         </Text>
-        {isNonEmptyString(subtitle) && <Text color="gray">{subtitle}</Text>}
+        {isNonEmptyString(subtitle) && (
+          <Text color={Color.DISABLED_FG}>{subtitle}</Text>
+        )}
       </Box>
       {children}
     </Box>
@@ -464,7 +451,7 @@ function McpServerRow({
         {STATUS_MARKERS[entry.status]}
       </Text>
       <Text color={color}>{entry.name}</Text>
-      <Text dimColor color="gray">
+      <Text dimColor color={Color.DISABLED_FG}>
         {statusSuffix(entry, width)}
       </Text>
     </Button>
@@ -497,8 +484,8 @@ function ToolDetailItems({
     ));
   }
 
-  if (loading) return <Text color="gray">Loading tools…</Text>;
-  return <Text color="gray">This server exposes no tools.</Text>;
+  if (loading) return <Text color={Color.DISABLED_FG}>Loading tools…</Text>;
+  return <Text color={Color.DISABLED_FG}>This server exposes no tools.</Text>;
 }
 
 function ToolDetailItem({

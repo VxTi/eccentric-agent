@@ -1,6 +1,7 @@
 import { Box, Text } from 'ink';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ConfigKey, StatusFlag } from '../../lib/agent/agent-base';
+import { Color } from '../../lib/constants';
 import {
   type ContextUsageEvent,
   EventName,
@@ -11,6 +12,7 @@ import { formatTokenCount } from '../../lib/text-formatting';
 import { useAgent } from '../hooks/use-agent';
 import { InputHint } from './input-hint';
 import { Button, useButtonState } from './primitives/button';
+import { DotSeparator } from './primitives/separator';
 
 interface Occupancy {
   input: number;
@@ -20,9 +22,9 @@ interface Occupancy {
 const ZERO: Occupancy = { input: 0, output: 0 };
 
 function contextOccupancyColor(percentage: number): string {
-  if (percentage >= 90) return 'red';
-  if (percentage >= 75) return 'yellow';
-  return 'gray';
+  if (percentage >= 90) return Color.ERROR_FG;
+  if (percentage >= 75) return Color.DANGER_FG;
+  return Color.DISABLED_FG;
 }
 
 /**
@@ -76,7 +78,7 @@ function AgentStreamingCancellationNotice() {
           onClick={() => agent.cancelStreaming()}
         />
       </Button>
-      <Sep />
+      <DotSeparator />
     </>
   );
 }
@@ -89,11 +91,11 @@ function AutoApproveButton() {
       <Box gap={1}>
         <Text
           dimColor={!hovering && !autoApprove}
-          color={autoApprove ? '#FFA500' : 'white'}
+          color={autoApprove ? Color.DANGER_FG : Color.FG}
         >
           ⏭ auto
         </Text>
-        <Text color="gray" dimColor={!hovering}>
+        <Text color={Color.DISABLED_FG} dimColor={!hovering}>
           (ctrl+a)
         </Text>
       </Box>
@@ -141,14 +143,10 @@ function ContextOccupancyInfo() {
       <Text color={contextOccupancyColor(occupancyPercentage)}>
         {`${occupancyPercentage}%`}
       </Text>
-      <Sep />
-      <Text color="gray">
+      <DotSeparator />
+      <Text color={Color.DISABLED_FG}>
         {`↑ ${formatTokenCount(occupancy.input)} ↓ ${formatTokenCount(responseTokens)}`}
       </Text>
     </Box>
   );
-}
-
-function Sep() {
-  return <Text color="gray">▪</Text>;
 }

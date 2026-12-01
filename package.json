@@ -8,7 +8,7 @@
     "lint:ci": "eslint --fix \"./src/**/*.{ts,tsx}\" --max-warnings 0",
     "test": "vitest run -u",
     "check:types": "tsc --noEmit",
-    "start": "vite-node src/main.tsx",
+    "start": "vite-node src/main.tsx --watch",
     "check:circular": "madge --ts-config ./tsconfig.json --circular --extensions ts --exclude '(.\\.test\\.ts|.\\.gen\\.ts)' ./src/main.tsx",
     "sanity": "pnpm run lint && pnpm run check:types && pnpm run check:circular && pnpm run test",
     "build": "tsx build.ts"

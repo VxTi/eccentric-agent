@@ -21,6 +21,7 @@ import {
   useState,
   useTransition,
 } from 'react';
+import { Color } from '../../../lib/constants';
 import { emitMessage } from '../../../lib/events/messaging';
 import {
   processCommand,
@@ -234,7 +235,7 @@ export function InputSuggestions(): ReactNode {
           {suggestion}
         </SuggestionText>
       ))}
-      <Text color="gray">
+      <Text color={Color.DISABLED_FG}>
         {itemsAfter > 0 ? `  +${itemsAfter} more` : '  ...'}
       </Text>
     </Box>
@@ -262,7 +263,11 @@ function SuggestionText({
     commandWidth
   );
   const descriptionWidth = maxWidth - commandWidth - COLUMN_GAP;
-  const color = disabled ? 'gray' : selected ? 'redBright' : 'white';
+  const color = disabled
+    ? Color.DISABLED_FG
+    : selected
+      ? Color.PRIMARY_FG
+      : Color.FG;
 
   return (
     <Box flexShrink={0} gap={COLUMN_GAP}>
@@ -271,7 +276,7 @@ function SuggestionText({
         {suggestion}
       </Text>
       {isNonEmptyString(description, true) && descriptionWidth > 0 && (
-        <Text color="gray" italic>
+        <Text color={Color.DISABLED_FG} italic>
           {ellipsize(
             disabledReason ?? description,
             descriptionWidth,

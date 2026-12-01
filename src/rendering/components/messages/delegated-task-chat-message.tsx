@@ -1,5 +1,6 @@
 import { isEmptyArray, isNotNil } from '@vxti/typed';
 import { Box, Text } from 'ink';
+import { Color } from '../../../lib/constants';
 import {
   type DelegatedTaskMessage,
   type DelegatedTaskResult,
@@ -51,18 +52,18 @@ function DelegatedTaskRow({ task, result }: DelegatedTaskRowProps) {
         <StatusMarker succeeded={result?.success} />
         <Text>{task.name}</Text>
         {annotations.map(annotation => (
-          <Text key={annotation} color="gray">
+          <Text key={annotation} color={Color.DISABLED_FG}>
             {' '}
             · {annotation}
           </Text>
         ))}
       </Box>
       {result?.success === false ? (
-        <Text color="red" wrap="wrap">
+        <Text color={Color.ERROR_FG} wrap="wrap">
           {result.taskResult}
         </Text>
       ) : (
-        <Text color="gray" wrap="wrap">
+        <Text color={Color.DISABLED_FG} wrap="wrap">
           {task.goal}
         </Text>
       )}

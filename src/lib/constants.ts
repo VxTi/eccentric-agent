@@ -124,17 +124,19 @@ NEVER be too verbose in your reasoning or output, unless necessary for the given
 If the answer can be explained in fewer words, choose to do so.
 `;
 
-export const MAX_TASK_CONTINUATION_ITERATIONS = 10;
-
 export const CURSOR_BLINK_INTERVAL_MS = 500;
+
+export const LIST_ITEM_SELECTED_SYMBOL = '❯';
 
 export const Color = {
   BG: '#000000',
   FG: 'white',
+  DANGER_FG: '#FFA500',
+  SUCCESS_FG: 'green',
   ERROR_FG: 'red',
   HOVER_BG: '#222222',
-  PRIMARY_FG: '1e73bd',
+  PRIMARY_FG: 'cyan', //'#A5D6FF', //'1e73bd',
   DISABLED_FG: 'gray',
+  PLACEHOLDER_FG: 'gray',
+  BORDER_FG: 'gray',
 };
-
-export const PRIMARY_COLOR = 'cyan'; //'#1e73bd';

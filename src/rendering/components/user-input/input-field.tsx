@@ -3,6 +3,7 @@ import { type JSX, type ReactNode, memo, useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
 import { Color, CURSOR_BLINK_INTERVAL_MS } from '../../../lib/constants';
 import { useInputArea } from '../../context/user-input-context';
+import { UserInputRequestProvider } from '../../context/user-input-request-context';
 import { InputSuggestions } from './input-suggestions';
 import { UserInputRequestDialog } from './user-input-request-dialog';
 
@@ -13,10 +14,12 @@ export function InputField(): JSX.Element {
 
   if (isNonEmptyArray(inputRequest?.request.options)) {
     return (
-      <UserInputRequestDialog
-        key={inputRequest.id}
+      <UserInputRequestProvider
         request={inputRequest.request}
-      />
+        requestId={inputRequest.id}
+      >
+        <UserInputRequestDialog key={inputRequest.id} />
+      </UserInputRequestProvider>
     );
   }
 
@@ -29,7 +32,7 @@ export function InputField(): JSX.Element {
       overflow="hidden"
     >
       <Box
-        borderColor="gray"
+        borderColor={Color.BORDER_FG}
         borderStyle="round"
         flexDirection="column"
         borderBackgroundColor={Color.BG}
@@ -61,7 +64,7 @@ function InputText(): ReactNode {
       <Box flexDirection="row">
         <CursorPrefix />
         <Text inverse={blinkState}> </Text>
-        <Text color="gray" italic wrap="wrap">
+        <Text color={Color.PLACEHOLDER_FG} italic wrap="wrap">
           {INPUT_PLACEHOLDER}
         </Text>
       </Box>
