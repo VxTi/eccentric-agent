@@ -3,7 +3,7 @@ import {
   EventName,
   type ContextUsageProps,
   type ResponseTokensProps,
-} from './events';
+} from '../events';
 
 /** Reports response tokens produced since the last reset, as a running sum. */
 export function emitResponseTokensEvent(props: ResponseTokensProps): void {

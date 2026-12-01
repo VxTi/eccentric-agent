@@ -1,52 +1,53 @@
-import { type Key, useInput } from 'ink';
+import { isNil } from '@vxti/typed';
+import { useInput } from 'ink';
 import {
   createContext,
   type ReactNode,
-  useCallback,
   useContext,
   useEffect,
   useRef,
 } from 'react';
+import { mouseEventEmitter } from '../../lib/mouse-input';
+import type {
+  Event,
+  EventHandler,
+  EventPayload,
+  EventType,
+} from '../../lib/events/types';
 
-export interface KeyPressPayload {
-  char: string;
-  key: Key;
+export interface EventDispatcher {
+  subscribe: <T extends EventType>(
+    type: T,
+    handler: EventHandler<Extract<Event, { type: T }>>
+  ) => () => void;
+  dispatch: (payload: EventPayload) => boolean;
 }
 
-export interface KeyPressEvent extends KeyPressPayload {
-  /**
-   * Claims the key press: later handlers and the input field's own handling
-   * will not see it.
-   */
-  stopPropagation(): void;
-}
-
-export type KeyPressHandler = (event: KeyPressEvent) => void;
-
-export interface KeyPressDispatcher {
-  subscribe: (handler: KeyPressHandler) => () => void;
-  dispatch: (payload: KeyPressPayload) => boolean;
-}
-
-export function createKeyPressDispatcher(): KeyPressDispatcher {
-  const handlers = new Set<KeyPressHandler>();
+export function createEventDispatcher(): EventDispatcher {
+  const handlerRegistry = new Map<EventType, Set<EventHandler>>();
 
   return {
-    subscribe(handler) {
-      handlers.add(handler);
+    subscribe(type, handler) {
+      // The registry is keyed by event type, so a handler only ever receives
+      // events of the type it subscribed to; the union type is erased here.
+      const registered = handler as EventHandler;
+      const handlers = handlerRegistry.getOrInsert(type, new Set());
+      handlers.add(registered);
       return () => {
-        handlers.delete(handler);
+        handlers.delete(registered);
       };
     },
-    dispatch({ char, key }) {
+    dispatch(payload) {
+      const handlers = handlerRegistry.get(payload.type);
+      if (isNil(handlers)) return false; // No handlers registered
+
       // Typed as plain `boolean` rather than inferring from `false`: the only
       // write happens inside the stopPropagation closure, which TypeScript's
       // control-flow analysis does not track, and the literal `false`
       // narrowing would flag the check below as always-falsy.
       const state = { stopped: false };
-      const event: KeyPressEvent = {
-        char,
-        key,
+      const event: Event = {
+        ...payload,
         stopPropagation: () => {
           state.stopped = true;
         },
@@ -63,15 +64,18 @@ export function createKeyPressDispatcher(): KeyPressDispatcher {
   };
 }
 
-export interface EventWrapperContextInstance {
-  subscribeKeyPress: (handler: KeyPressHandler) => () => void;
+export interface InputEventContextInstance {
+  subscribe: <T extends EventType>(
+    type: T,
+    handler: EventHandler<Extract<Event, { type: T }>>
+  ) => void;
 }
 
 export const InputEventContext = createContext<
-  EventWrapperContextInstance | undefined
+  InputEventContextInstance | undefined
 >(undefined);
 
-export function useEventWrapper(): EventWrapperContextInstance {
+export function useEventWrapper(): InputEventContextInstance {
   const context = useContext(InputEventContext);
 
   if (!context) {
@@ -82,38 +86,30 @@ export function useEventWrapper(): EventWrapperContextInstance {
   return context;
 }
 
-/**
- * Subscribes to key presses dispatched by the `EventWrapperProvider`. Call
- * `event.stopPropagation()` to claim the key press, keeping it away from
- * later handlers.
- */
-export function useKeyPress(handler: KeyPressHandler): void {
-  const { subscribeKeyPress } = useEventWrapper();
-
-  const handlerRef = useRef(handler);
-  handlerRef.current = handler;
-
-  const dispatchToLatest = useCallback(
-    (event: KeyPressEvent) => handlerRef.current(event),
-    []
-  );
-
-  useEffect(
-    () => subscribeKeyPress(dispatchToLatest),
-    [dispatchToLatest, subscribeKeyPress]
-  );
-}
-
 export function EventWrapperProvider({ children }: { children: ReactNode }) {
-  const dispatcher = useRef<KeyPressDispatcher>(createKeyPressDispatcher());
+  const eventDispatcher = useRef(createEventDispatcher());
+
+  // The only place that subscribes to the raw emitter; every hook consumer
+  // hangs off the subscriptions on the context value instead.
+  useEffect(() => {
+    const dispatcher = eventDispatcher.current;
+
+    const onMouseEvent = (event: EventPayload): boolean =>
+      dispatcher.dispatch(event);
+
+    mouseEventEmitter.on('mouse', onMouseEvent);
+    return () => {
+      mouseEventEmitter.off('mouse', onMouseEvent);
+    };
+  }, []);
 
   useInput((char, key) => {
-    dispatcher.current.dispatch({ char, key });
+    eventDispatcher.current.dispatch({ type: 'keypress', char, key });
   });
 
   return (
     <InputEventContext.Provider
-      value={{ subscribeKeyPress: dispatcher.current.subscribe }}
+      value={{ subscribe: eventDispatcher.current.subscribe }}
     >
       {children}
     </InputEventContext.Provider>

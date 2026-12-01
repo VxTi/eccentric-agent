@@ -13,7 +13,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { isNil } from '@vxti/typed';
 import { first } from 'lodash-es';
 import { EventEmitter } from 'node:events';
-import { debug } from '../../events/messaging';
+import { debug } from '../../events/emitters/messaging';
 import { Result } from '../../result';
 import {
   discoverMcpConfigs,

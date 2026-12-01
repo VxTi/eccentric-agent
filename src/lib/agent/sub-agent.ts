@@ -1,6 +1,6 @@
 import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
 import type { NotifierChannel } from '../events/notifier';
-import type { StepUsage } from '../events/token-usage';
+import type { StepUsage } from '../events/emitters/token-usage';
 import {
   hasToolCall,
   type StopCondition,

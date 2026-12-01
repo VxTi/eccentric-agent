@@ -1,7 +1,12 @@
 import { isNotNil } from '@vxti/typed';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-
+import type {
+  MouseButton,
+  MouseEventKind,
+  EventPayload,
+  WheelDirection,
+} from './events/types';
 // Ink 8 parses terminal control sequences and deliberately drops the ones it
 // cannot map to a key — mouse reports included (see ink's `components/App.js`,
 // which returns early when `key.name === ''`). So mouse reports never reach
@@ -20,27 +25,8 @@ const WHEEL_FLAG = 64;
 // stdin chunks, so a partial sequence is not lost between reads.
 const MAX_PARTIAL_SEQUENCE_LENGTH = 24;
 
-export type MouseButton = 0 | 1 | 2;
-export type MouseEventKind = 'move' | 'down' | 'up';
-
-export interface MouseEvent {
-  kind: MouseEventKind;
-  button: MouseButton;
-  // 0-based column/row within the terminal viewport.
-  x: number;
-  y: number;
-}
-
-export type WheelDirection = 1 | -1;
-export interface WheelEvent {
-  direction: WheelDirection;
-  x: number;
-  y: number;
-}
-
 interface EventMap {
-  mouse: [MouseEvent];
-  wheel: [WheelEvent];
+  mouse: [EventPayload];
 }
 
 export const mouseEventEmitter = new EventEmitter<EventMap>();
@@ -64,16 +50,21 @@ function emitMouseEvents(buffer: string): string {
     if (isScrolling) {
       // Wheel reports have no press/release split, so any final byte maps.
       if (code === WHEEL_FLAG) {
-        mouseEventEmitter.emit('wheel', { direction: 1 as const, x, y });
+        mouseEventEmitter.emit('mouse', {
+          type: 'wheel',
+          direction: 1 as WheelDirection,
+          x,
+          y,
+        });
       } else if (code === WHEEL_FLAG + 1) {
-        mouseEventEmitter.emit('wheel', { direction: -1, x, y });
+        mouseEventEmitter.emit('mouse', { type: 'wheel', direction: -1, x, y });
       }
     } else {
       const kind: MouseEventKind =
         (code & MOTION_FLAG) !== 0 ? 'move' : match[4] === 'M' ? 'down' : 'up';
       const button = (code & 3) as MouseButton;
 
-      mouseEventEmitter.emit('mouse', { kind, button, x, y });
+      mouseEventEmitter.emit('mouse', { type: 'mouse', kind, button, x, y });
     }
     consumedUpTo = MOUSE_SEQUENCE.lastIndex;
   }

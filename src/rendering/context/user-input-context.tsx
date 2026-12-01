@@ -40,9 +40,8 @@ import { type Optional, wrapOptional } from '../../lib/optional';
 import { useAppSelector } from '../../lib/state';
 import { AppView } from '../../lib/types/ui';
 import { formatReferencedFiles } from '../../lib/utils/message-utils';
-import { useAgent } from '../hooks';
+import { useAgent, useKeyPress } from '../hooks';
 import { useAppView } from './app-view-context';
-import { useKeyPress } from './input-event-context';
 
 // Suggestion lookups hit the file system; debouncing collapses the burst of
 // requests a burst of keystrokes would otherwise trigger.

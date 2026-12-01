@@ -21,8 +21,11 @@ import {
 } from 'ai';
 import chalk from 'chalk';
 import { v7 as uuid } from 'uuid';
-import { emitReasoningState } from '../events/reasoning';
-import { emitPrimaryStepUsage, type StepUsage } from '../events/token-usage';
+import { emitReasoningState } from '../events/emitters/reasoning';
+import {
+  emitPrimaryStepUsage,
+  type StepUsage,
+} from '../events/emitters/token-usage';
 import { pushMessageHistoryItem, setMessages, store } from '../state';
 import { Queue } from '../utils/queue';
 import { constructSystemPrompt } from './system-prompt';

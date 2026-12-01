@@ -16,9 +16,8 @@ import {
 import { type Fn } from '../../../lib/input/suggestions';
 import { exitApp } from '../../../lib/state';
 import { useInputArea } from '../../context/user-input-context';
-import { useKeyPress } from '../../context/input-event-context';
 import { useInputRequest } from '../../context/user-input-request-context';
-import { useAgent } from '../../hooks';
+import { useAgent, useKeyPress } from '../../hooks';
 import { parseMarkdown } from '../../terminal-markdown-renderer/markdown-renderer';
 import { DotSeparator } from '../primitives/separator';
 import { TextButton } from '../primitives/text-button';

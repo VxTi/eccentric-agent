@@ -6,7 +6,6 @@ import { Agent } from './lib/agent/agent';
 import { defaultController, store } from './lib/state';
 import { AgentProvider } from './rendering/context/agent-context';
 import { GitInfoProvider } from './rendering/context/git-info-context';
-import { MouseProvider } from './rendering/context/mouse-context';
 import { ViewProvider } from './rendering/context/app-view-context';
 import { EventWrapperProvider } from './rendering/context/input-event-context';
 import { App } from './rendering/components/app';
@@ -40,17 +39,15 @@ async function main(): Promise<void> {
 
   const { waitUntilExit } = render(
     <Provider store={store}>
-      <MouseProvider>
+      <EventWrapperProvider>
         <AgentProvider agent={agent}>
           <GitInfoProvider cwd={workingDirectory}>
             <ViewProvider>
-              <EventWrapperProvider>
-                <App />
-              </EventWrapperProvider>
+              <App />
             </ViewProvider>
           </GitInfoProvider>
         </AgentProvider>
-      </MouseProvider>
+      </EventWrapperProvider>
     </Provider>,
     {
       kittyKeyboard: { mode: 'enabled' },

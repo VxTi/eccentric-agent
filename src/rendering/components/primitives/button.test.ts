@@ -1,4 +1,4 @@
-import type { MouseEvent } from '../../../lib/mouse-input';
+import type { MouseEvent } from '../../../lib/events/types';
 import { leftDown, move } from '@__testutils__/mouse';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -51,19 +51,40 @@ describe('resolveButtonEvent', () => {
   });
 
   it('ignores presses from buttons other than the left one', () => {
-    const rightDown: MouseEvent = { kind: 'down', button: 2, x: 5, y: 10 };
+    const rightDown: MouseEvent = {
+      type: 'mouse',
+      kind: 'down',
+      button: 2,
+      x: 5,
+      y: 10,
+      stopPropagation: vi.fn(),
+    };
 
     expect(resolveButtonEvent(rightDown, FOOTER_BOUNDS, 0)).toBe('ignore');
   });
 
   it('ignores up events even inside the bounds', () => {
-    const leftUp: MouseEvent = { kind: 'up', button: 0, x: 5, y: 10 };
+    const leftUp: MouseEvent = {
+      type: 'mouse',
+      kind: 'up',
+      button: 0,
+      x: 5,
+      y: 10,
+      stopPropagation: vi.fn(),
+    };
 
     expect(resolveButtonEvent(leftUp, FOOTER_BOUNDS, 0)).toBe('ignore');
   });
 
   it('maps viewport coordinates through the scroll offset before hit-testing', () => {
-    const scrolled: MouseEvent = { kind: 'down', button: 0, x: 5, y: 4 };
+    const scrolled: MouseEvent = {
+      type: 'mouse',
+      kind: 'down',
+      button: 0,
+      x: 5,
+      y: 4,
+      stopPropagation: vi.fn(),
+    };
 
     expect(resolveButtonEvent(scrolled, FOOTER_BOUNDS, 6)).toBe('press');
   });

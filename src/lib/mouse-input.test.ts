@@ -1,23 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { createFakeStdin, onMouse, onWheel } from '@__testutils__/mouse';
-import type { MouseEvent } from './mouse-input';
+import type { EventPayload, MouseEvent } from './events/types';
 
 describe('createInkStdin mouse reports', () => {
   it('parses a motion report into a 0-based viewport move event', () => {
     const { stdin, write } = createFakeStdin();
-    const events: MouseEvent[] = [];
+    const events: EventPayload<MouseEvent>[] = [];
     stdin.on('data', () => {});
     const off = onMouse(event => events.push(event));
 
     write('\u001b[<32;10;5M');
 
     off();
-    expect(events).toEqual([{ kind: 'move', button: 0, x: 9, y: 4 }]);
+    expect(events).toEqual([
+      { type: 'mouse', kind: 'move', button: 0, x: 9, y: 4 },
+    ]);
   });
 
   it('maps press and release reports to down and up events', () => {
     const { stdin, write } = createFakeStdin();
-    const events: MouseEvent[] = [];
+    const events: EventPayload<MouseEvent>[] = [];
     stdin.on('data', () => {});
     const off = onMouse(event => events.push(event));
 
@@ -26,21 +28,23 @@ describe('createInkStdin mouse reports', () => {
 
     off();
     expect(events).toEqual([
-      { kind: 'down', button: 0, x: 0, y: 0 },
-      { kind: 'up', button: 0, x: 0, y: 0 },
+      { type: 'mouse', kind: 'down', button: 0, x: 0, y: 0 },
+      { type: 'mouse', kind: 'up', button: 0, x: 0, y: 0 },
     ]);
   });
 
   it('preserves the button code for non-left buttons', () => {
     const { stdin, write } = createFakeStdin();
-    const events: MouseEvent[] = [];
+    const events: EventPayload<MouseEvent>[] = [];
     stdin.on('data', () => {});
     const off = onMouse(event => events.push(event));
 
     write('\u001b[<2;3;4M');
 
     off();
-    expect(events).toEqual([{ kind: 'down', button: 2, x: 2, y: 3 }]);
+    expect(events).toEqual([
+      { type: 'mouse', kind: 'down', button: 2, x: 2, y: 3 },
+    ]);
   });
 
   it('keeps emitting wheel events and forwards bytes to Ink', () => {
@@ -59,7 +63,7 @@ describe('createInkStdin mouse reports', () => {
 
   it('reassembles a report split across two chunks', () => {
     const { stdin, write } = createFakeStdin();
-    const events: MouseEvent[] = [];
+    const events: EventPayload<MouseEvent>[] = [];
     stdin.on('data', () => {});
     const off = onMouse(event => events.push(event));
 
@@ -67,6 +71,8 @@ describe('createInkStdin mouse reports', () => {
     write('2;7;8M');
 
     off();
-    expect(events).toEqual([{ kind: 'move', button: 0, x: 6, y: 7 }]);
+    expect(events).toEqual([
+      { type: 'mouse', kind: 'move', button: 0, x: 6, y: 7 },
+    ]);
   });
 });

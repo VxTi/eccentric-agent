@@ -1,7 +1,7 @@
 import { isNonEmptyString } from '@vxti/typed';
 import type { ModelMessage, ToolCallPart, ToolResultPart } from 'ai';
 import * as z from 'zod';
-import type { StepUsage } from '../events/token-usage';
+import type { StepUsage } from '../events/emitters/token-usage';
 import { generateText, TaskComplexity } from './inference';
 
 /**

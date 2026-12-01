@@ -1,6 +1,6 @@
 import { v7 as uuid } from 'uuid';
-import { MessageType, type EmittableMessage } from '../types/messages';
-import { emitEvent, EventName } from './events';
+import { MessageType, type EmittableMessage } from '../../types/messages';
+import { emitEvent, EventName } from '../events';
 
 export function emitMessage(message: EmittableMessage): void {
   emitEvent(EventName.AGENT_MESSAGE, { ...message, id: message.id ?? uuid() });

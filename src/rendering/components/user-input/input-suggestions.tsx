@@ -22,7 +22,7 @@ import {
   useTransition,
 } from 'react';
 import { Color } from '../../../lib/constants';
-import { emitMessage } from '../../../lib/events/messaging';
+import { emitMessage } from '../../../lib/events/emitters/messaging';
 import {
   processCommand,
   type Suggestion,

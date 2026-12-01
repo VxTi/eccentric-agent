@@ -11,7 +11,7 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import path from 'node:path';
-import { debug } from '../../events/messaging';
+import { debug } from '../../events/emitters/messaging';
 import { StatusCode } from '../../types/status-codes';
 
 const CALLBACK_PORT = 3006;

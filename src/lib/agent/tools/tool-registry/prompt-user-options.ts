@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { requestUserInput } from '../../../events/user-input';
+import { requestUserInput } from '../../../events/emitters/user-input';
 import { Result } from '../../../result';
 import { createTool } from '../tool-definition';
 

@@ -6,12 +6,12 @@ import { ReasoningEffort, ConfigKey } from '../../agent/agent-base';
 import { isActiveSkill, SkillInclusion } from '../../agent/skills/model';
 import { MODEL_CATALOG } from '../../agent/inference';
 import { requestAppView } from '../../events/events';
-import { emitMessage } from '../../events/messaging';
+import { emitMessage } from '../../events/emitters/messaging';
 import {
   emitResponseTokensEvent,
   emitContextUsageEvent,
-} from '../../events/token-usage';
-import { requestUserInput } from '../../events/user-input';
+} from '../../events/emitters/token-usage';
+import { requestUserInput } from '../../events/emitters/user-input';
 import { app, clearMessages, store } from '../../state';
 import { MessageType } from '../../types/messages';
 import { ellipsize, Position } from '../../utils/string-utils';

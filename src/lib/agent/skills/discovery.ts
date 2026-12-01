@@ -1,5 +1,5 @@
 import type { AgentSkill } from './model';
-import { emitMessage } from '../../events/messaging';
+import { emitMessage } from '../../events/emitters/messaging';
 import { MessageType } from '../../types/messages';
 import { compact, isNil } from '@vxti/typed';
 import { existsSync } from 'node:fs';

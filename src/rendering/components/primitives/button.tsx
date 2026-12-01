@@ -1,4 +1,4 @@
-import type { MouseEvent } from '../../../lib/mouse-input';
+import type { MouseEvent } from '../../../lib/events/types';
 import { isNil, isNotNil } from '@vxti/typed';
 import { Box, type DOMElement, measureElement } from 'ink';
 import {

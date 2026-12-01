@@ -1,8 +1,6 @@
-import type { MouseEvent } from '../../lib/mouse-input';
+import type { EventHandler, MouseEvent } from '../../lib/events/types';
 import { type DependencyList, useEffect } from 'react';
-import { useMouseContext } from './use-mouse-context';
-
-export type MouseListener = (event: MouseEvent) => void;
+import { useEventWrapper } from '../context/input-event-context';
 
 /**
  * Subscribes the given listener to global mouse events for the lifetime of the component.
@@ -10,8 +8,11 @@ export type MouseListener = (event: MouseEvent) => void;
  * @param listener - Invoked with each {@link MouseEvent} emitted by the mouse input source.
  * @param deps - Extra dependencies; when they change, the listener is resubscribed.
  */
-export function useMouse(listener: MouseListener, deps?: DependencyList) {
-  const { mouse } = useMouseContext();
+export function useMouse(
+  listener: EventHandler<MouseEvent>,
+  deps?: DependencyList
+) {
+  const { subscribe } = useEventWrapper();
 
-  useEffect(() => mouse.subscribe(listener), [listener, deps, mouse]);
+  useEffect(() => subscribe('mouse', listener), [listener, deps, subscribe]);
 }

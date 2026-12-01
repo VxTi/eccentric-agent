@@ -3,7 +3,7 @@ import { isNil } from '@vxti/typed';
 import { mapValues } from 'lodash-es';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { emitMessage } from '../../events/messaging';
+import { emitMessage } from '../../events/emitters/messaging';
 import { MessageType } from '../../types/messages';
 import { requiredEnv } from '../../env';
 import { getMcpFilePath } from '../config-discovery';

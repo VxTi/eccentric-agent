@@ -1,24 +1,23 @@
 import type { Key } from 'ink';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  createKeyPressDispatcher,
-  type KeyPressEvent,
-} from './input-event-context';
+import { createEventDispatcher } from './input-event-context';
+import type { Event, KeyPressEvent } from '../../lib/events/types';
 
 const ctrlE: Key = { ctrl: true, meta: false, shift: false } as Key;
 
 describe('createKeyPressDispatcher', () => {
   it('delivers key presses as cancellable events to subscribers', () => {
-    const dispatcher = createKeyPressDispatcher();
-    const received: KeyPressEvent[] = [];
+    const dispatcher = createEventDispatcher();
+    const received: Event[] = [];
 
-    dispatcher.subscribe(event => {
+    dispatcher.subscribe('keypress', event => {
       received.push(event);
     });
-    dispatcher.dispatch({ char: 'e', key: ctrlE });
+    dispatcher.dispatch({ type: 'keypress', char: 'e', key: ctrlE });
 
     expect(received).toHaveLength(1);
     expect(received[0]).toMatchObject<KeyPressEvent>({
+      type: 'keypress',
       char: 'e',
       key: expect.objectContaining<Partial<Key>>({ ctrl: true }),
       stopPropagation: expect.toSatisfy(some => typeof some === 'function'),
@@ -26,52 +25,56 @@ describe('createKeyPressDispatcher', () => {
   });
 
   it('is not cancelled when no handler stops propagation', () => {
-    const dispatcher = createKeyPressDispatcher();
+    const dispatcher = createEventDispatcher();
 
-    dispatcher.subscribe(() => undefined);
+    dispatcher.subscribe('keypress', () => undefined);
 
-    expect(dispatcher.dispatch({ char: 'e', key: ctrlE })).toBe(false);
+    expect(
+      dispatcher.dispatch({ type: 'keypress', char: 'e', key: ctrlE })
+    ).toBe(false);
   });
 
   it('is cancelled when a handler stops propagation', () => {
-    const dispatcher = createKeyPressDispatcher();
+    const dispatcher = createEventDispatcher();
 
-    dispatcher.subscribe(event => event.stopPropagation());
+    dispatcher.subscribe('keypress', event => event.stopPropagation());
 
-    expect(dispatcher.dispatch({ char: 'e', key: ctrlE })).toBe(true);
+    expect(
+      dispatcher.dispatch({ type: 'keypress', char: 'e', key: ctrlE })
+    ).toBe(true);
   });
 
   it('skips later handlers once one stops propagation', () => {
-    const dispatcher = createKeyPressDispatcher();
-    const consumer = vi.fn((event: KeyPressEvent) => event.stopPropagation());
+    const dispatcher = createEventDispatcher();
+    const consumer = vi.fn((event: Event) => event.stopPropagation());
     const bystander = vi.fn();
 
-    dispatcher.subscribe(consumer);
-    dispatcher.subscribe(bystander);
-    dispatcher.dispatch({ char: 'e', key: ctrlE });
+    dispatcher.subscribe('keypress', consumer);
+    dispatcher.subscribe('keypress', bystander);
+    dispatcher.dispatch({ type: 'keypress', char: 'e', key: ctrlE });
 
     expect(consumer).toHaveBeenCalledTimes(1);
     expect(bystander).not.toHaveBeenCalled();
   });
 
   it('keeps delivering to later handlers while propagation runs', () => {
-    const dispatcher = createKeyPressDispatcher();
+    const dispatcher = createEventDispatcher();
     const bystander = vi.fn();
 
-    dispatcher.subscribe(() => undefined);
-    dispatcher.subscribe(bystander);
-    dispatcher.dispatch({ char: 'e', key: ctrlE });
+    dispatcher.subscribe('keypress', () => undefined);
+    dispatcher.subscribe('keypress', bystander);
+    dispatcher.dispatch({ type: 'keypress', char: 'e', key: ctrlE });
 
     expect(bystander).toHaveBeenCalledTimes(1);
   });
 
   it('stops delivering after unsubscribe', () => {
-    const dispatcher = createKeyPressDispatcher();
+    const dispatcher = createEventDispatcher();
     const handler = vi.fn();
 
-    const unsubscribe = dispatcher.subscribe(handler);
+    const unsubscribe = dispatcher.subscribe('keypress', handler);
     unsubscribe();
-    dispatcher.dispatch({ char: 'e', key: ctrlE });
+    dispatcher.dispatch({ type: 'keypress', char: 'e', key: ctrlE });
 
     expect(handler).not.toHaveBeenCalled();
   });

@@ -9,7 +9,7 @@ import {
   type UserInputRequest,
   type UserInputResponseEvent,
   type SelectedInputOption,
-} from './events';
+} from '../events';
 
 export function requestUserInput<
   T = string,

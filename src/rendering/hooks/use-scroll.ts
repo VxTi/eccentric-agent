@@ -1,8 +1,10 @@
-import type { WheelDirection, WheelEvent } from '../../lib/mouse-input';
+import type {
+  EventHandler,
+  WheelDirection,
+  WheelEvent,
+} from '../../lib/events/types';
 import { useEffect, useRef } from 'react';
-import { useMouseContext } from './use-mouse-context';
-
-export type WheelListener = (event: WheelEvent) => void;
+import { useEventWrapper } from '../context/input-event-context';
 
 const SCROLL_STEP = 1;
 
@@ -40,7 +42,7 @@ export const ScrollAcceleration = {
  * @param config - Optional configuration
  */
 export function useScroll(callback: ScrollCallback, config?: ScrollHookConfig) {
-  const { wheel } = useMouseContext();
+  const { subscribe } = useEventWrapper();
   const callbackRef = useRef(callback);
   const acceleratorFn =
     config?.scrollAccelerator ?? ScrollAcceleration.noAcceleration;
@@ -52,7 +54,7 @@ export function useScroll(callback: ScrollCallback, config?: ScrollHookConfig) {
   useEffect(() => {
     let lastScrollTimeMs = -1;
 
-    const listener: WheelListener = ({ direction, x, y }) => {
+    const listener: EventHandler<WheelEvent> = ({ direction, x, y }) => {
       const now = Date.now();
       const dt = lastScrollTimeMs === -1 ? 0 : now - lastScrollTimeMs;
       lastScrollTimeMs = now;
@@ -67,6 +69,6 @@ export function useScroll(callback: ScrollCallback, config?: ScrollHookConfig) {
       });
     };
 
-    return wheel.subscribe(listener);
-  }, [wheel, acceleratorFn]);
+    return subscribe('wheel', listener);
+  }, [subscribe, acceleratorFn]);
 }
