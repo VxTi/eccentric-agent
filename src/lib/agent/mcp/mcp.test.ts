@@ -5,7 +5,7 @@ import type { mcp } from './types';
 const { connectMock } = vi.hoisted(() => ({ connectMock: vi.fn() }));
 const emitMessageMock = vi.fn<(message: unknown) => void>();
 
-vi.mock('../../events/messaging', () => ({
+vi.mock('../../events/emitters/messaging', () => ({
   debug: vi.fn(),
   emitMessage: (message: unknown) => emitMessageMock(message),
 }));
