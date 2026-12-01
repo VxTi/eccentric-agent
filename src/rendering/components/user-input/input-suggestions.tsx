@@ -203,18 +203,14 @@ export function InputSuggestions(): ReactNode {
   // wheel up as 1, so the delta is negated to move the selection with the wheel.
   const containerFocussed = usePointerFocus(containerRef);
 
-  useScroll(
-    ({ direction }) => {
-      if (isNotNil(inputRequest) || !isNonEmptyArray(suggestions?.values))
-        return;
+  useScroll(({ direction }) => {
+    if (isNotNil(inputRequest) || !isNonEmptyArray(suggestions?.values)) return;
 
-      if (!containerFocussed) return;
-      const { length } = suggestions.values;
+    if (!containerFocussed) return;
+    const { length } = suggestions.values;
 
-      setSuggestionIndex(prev => (prev + length - direction) % length);
-    },
-    [suggestions, inputRequest]
-  );
+    setSuggestionIndex(prev => (prev + length - direction) % length);
+  });
 
   if (!state) return;
 

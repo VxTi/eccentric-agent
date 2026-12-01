@@ -9,6 +9,10 @@ import {
 } from 'react';
 import { ScrollAcceleration, usePointerFocus, useScroll } from '../../hooks';
 import { ScrollOffsetProvider } from '../../context/scroll-offset-context';
+import { createCoalescer } from '../../../lib/utils/frame-coalescer';
+
+// Wheel deltas are applied once per frame; matches the `maxFps: 60` Ink render cap in main.tsx.
+const WHEEL_FRAME_INTERVAL_MS = Math.ceil(1000 / 60);
 
 interface ScrollListProps {
   containerRef: RefObject<DOMElement | null>;
@@ -17,6 +21,8 @@ interface ScrollListProps {
   scrollTop?: number;
   onScrollTopChange?: (scrollTop: number) => void;
 }
+
+const sumDeltas = (total: number, delta: number): number => total + delta;
 
 export function ScrollList({
   containerRef,
@@ -29,9 +35,10 @@ export function ScrollList({
   const scrollOffsetRef = useRef(0);
   const [ownScrollTop, setOwnScrollTop] = useState<number>(0);
   const isPinnedToBottom = useRef<boolean>(true);
+  const scrollTargetRef = useRef<number>(0);
+  const scrollToRef = useRef<(next: number) => void>(() => undefined);
 
   const isControlled = isNotNil(controlledScrollTop);
-  const scrollTop = isControlled ? controlledScrollTop : ownScrollTop;
 
   const containerMetrics = useBoxMetrics(containerRef);
   const contentMetrics = useBoxMetrics(contentRef);
@@ -40,6 +47,12 @@ export function ScrollList({
     0,
     contentMetrics.clientHeight - containerMetrics.clientHeight
   );
+
+  const followedScrollTop =
+    followContent && isPinnedToBottom.current
+      ? maxScroll
+      : Math.min(ownScrollTop, maxScroll);
+  const scrollTop = isControlled ? controlledScrollTop : followedScrollTop;
 
   const scrollTo = (next: number): void => {
     const clamped = Math.min(Math.max(next, 0), maxScroll);
@@ -50,8 +63,18 @@ export function ScrollList({
     }
 
     isPinnedToBottom.current = clamped >= maxScroll;
+    scrollTargetRef.current = clamped;
     setOwnScrollTop(clamped);
   };
+
+  const [queueWheelDelta] = useState(() =>
+    createCoalescer({
+      intervalMs: WHEEL_FRAME_INTERVAL_MS,
+      empty: 0,
+      merge: sumDeltas,
+      flush: delta => scrollToRef.current(scrollTargetRef.current + delta),
+    })
+  );
 
   // Wheel events are only meaningful while the pointer sits inside the scroll
   // area; everywhere else they belong to other hit-tested views.
@@ -60,21 +83,18 @@ export function ScrollList({
   useScroll(
     ({ scrollDy }) => {
       if (!isPointerInScrollArea) return;
-      scrollTo(scrollTop + scrollDy);
+      queueWheelDelta(scrollDy);
     },
-    [isPointerInScrollArea, scrollTop, maxScroll, isControlled],
     { scrollAccelerator: ScrollAcceleration.accelerated }
   );
 
-  // Follow the content while pinned to the bottom (e.g. as the agent streams
-  // a response); when unpinned, only clamp against the content shrinking.
   useEffect(() => {
-    if (isControlled || !followContent) return;
+    scrollToRef.current = scrollTo;
+  });
 
-    setOwnScrollTop(prev =>
-      isPinnedToBottom.current ? maxScroll : Math.min(prev, maxScroll)
-    );
-  }, [maxScroll, isControlled, followContent]);
+  useEffect(() => {
+    scrollTargetRef.current = scrollTop;
+  }, [scrollTop]);
 
   useEffect(() => {
     scrollOffsetRef.current = scrollTop;

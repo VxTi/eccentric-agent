@@ -1,5 +1,5 @@
 import type { WheelDirection, WheelEvent } from '../../lib/mouse-input';
-import { type DependencyList, useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useMouseContext } from './use-mouse-context';
 
 export type WheelListener = (event: WheelEvent) => void;
@@ -33,22 +33,25 @@ export const ScrollAcceleration = {
  * previous event (fast scrolling yields larger deltas), normalized against a 70 ms interval
  * and capped so that pauses longer than 70 ms still count as a single step.
  *
+ * The subscription is established once per wheel source; the latest `callback` and
+ * `config` are read at event time, so callers may pass fresh closures every render.
+ *
  * @param callback - Invoked for each wheel event with the computed {@link ScrollEvent}.
- * @param deps - Extra dependencies; when they change, the callback is resubscribed.
  * @param config - Optional configuration
  */
-export function useScroll(
-  callback: ScrollCallback,
-  deps?: DependencyList,
-  config?: ScrollHookConfig
-) {
+export function useScroll(callback: ScrollCallback, config?: ScrollHookConfig) {
   const { wheel } = useMouseContext();
+  const callbackRef = useRef(callback);
+  const acceleratorFn =
+    config?.scrollAccelerator ?? ScrollAcceleration.noAcceleration;
+
+  useEffect(() => {
+    callbackRef.current = callback;
+  });
 
   useEffect(() => {
     let lastScrollTimeMs = -1;
 
-    const acceleratorFn =
-      config?.scrollAccelerator ?? ScrollAcceleration.noAcceleration;
     const listener: WheelListener = ({ direction, x, y }) => {
       const now = Date.now();
       const dt = lastScrollTimeMs === -1 ? 0 : now - lastScrollTimeMs;
@@ -56,7 +59,7 @@ export function useScroll(
 
       const scrollDy = -direction * SCROLL_STEP * acceleratorFn(dt);
 
-      callback({
+      callbackRef.current({
         direction,
         mouseX: x,
         mouseY: y,
@@ -65,5 +68,5 @@ export function useScroll(
     };
 
     return wheel.subscribe(listener);
-  }, [wheel, config, callback, deps]);
+  }, [wheel, acceleratorFn]);
 }
