@@ -14,6 +14,7 @@ import {
 import { first, compact } from 'lodash-es';
 import fs from 'node:fs';
 import { CONSTANT_SYSTEM_PROMPT, DEFAULT_SYSTEM_PROMPT } from '../constants';
+import { isJetbrainsHostEditor } from '../utils/editor-utils';
 
 const OPERATING_GUIDE = `# Working efficiently
 
@@ -44,7 +45,9 @@ Spend a tool call only when it yields information you do not already have.
 
 const JETBRAINS_TOOL_PREFERENCE = `# Tool preference
 
-Running inside IntelliJ. For refactoring and symbol search, prefer the JetBrains MCP tools over regular tools: use \`call_mcp_tool\` on the \`jetbrains\` server with \`rename_refactoring\` for renames, \`search_symbol\` for locating symbols, and \`apply_patch\` for applying patches. Fall back to regular tools only when a JetBrains tool is unavailable or fails.`;
+Running inside a JetBrains IDE. For refactoring and symbol search, prefer the JetBrains MCP tools over regular tools: use \`call_mcp_tool\` on the \`jetbrains\` server with \`rename_refactoring\` for renames, \`search_symbol\` for locating symbols, and \`apply_patch\` for applying patches (unified git diff format). If a tool's input schema is not yet known, use \`discover_mcp_tool\` for schema discovery first. Fall back to regular tools only when a JetBrains tool is unavailable or fails.`;
+
+const JETBRAINS_MCP_SERVER_NAME = 'jetbrains';
 
 const REGULAR_TOOL_PREFERENCE = `# Tool preference
 
@@ -86,7 +89,7 @@ export async function constructSystemPrompt({
     `- The current user is ${process.env.USER ?? process.env.USERNAME}.`,
     `- The current date is ${new Date().toLocaleDateString()}.\n`,
     OPERATING_GUIDE,
-    constructToolPreferenceFragment(),
+    constructToolPreferenceFragment(mcpServers),
     constructSkillsSystemPromptFragment(skills),
     constructAlwaysIncludedSkillsFragment(skills),
     constructMemoriesFragment(memories ?? []),
@@ -116,10 +119,15 @@ export function constructSkillStateReminder({
   return ['<system-reminder>', body, '</system-reminder>'].join('\n');
 }
 
-function constructToolPreferenceFragment(): string {
-  return isNil(process.env.INTELLIJ)
-    ? REGULAR_TOOL_PREFERENCE
-    : JETBRAINS_TOOL_PREFERENCE;
+function constructToolPreferenceFragment(mcpServers: MCP[]): string {
+  return isJetbrainsHostEditor() &&
+    hasMcpServer(mcpServers, JETBRAINS_MCP_SERVER_NAME)
+    ? JETBRAINS_TOOL_PREFERENCE
+    : REGULAR_TOOL_PREFERENCE;
+}
+
+function hasMcpServer(mcpServers: MCP[], name: string): boolean {
+  return mcpServers.some(server => server.params.name === name);
 }
 
 async function describeMcpServers(mcpServers: MCP[]): Promise<string> {

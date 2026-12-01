@@ -25,7 +25,8 @@ const inputSchema = z.object({
     .string()
     .describe(
       'An user-facing message describing the intent of the command. Useful for overly' +
-        " complicated commands that aren't self-explanatory, e.g., 'Reading some files', 'Testing some hypothesis' etc"
+        " complicated commands that aren't self-explanatory, e.g., 'Reading some files', 'Testing some hypothesis'" +
+        ' etc. Must be in as few words as possible. Be clear and concise, and no more than one sentence.'
     ),
   timeoutMs: z
     .number()

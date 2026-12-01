@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeSkill } from '@__testutils__/agent-fixtures';
 import { SkillInclusion } from './skills/model';
+import type { MCP } from './mcp/mcp';
 import {
   constructSkillStateReminder,
   constructSystemPrompt,
@@ -139,6 +140,99 @@ describe('constructSystemPrompt memories fragment', () => {
     expect(prompt).toContain(
       '- Vitest over jest: All tests run through vitest.'
     );
+  });
+});
+
+describe('constructSystemPrompt tool preference', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function fakeMcpServer(name: string): MCP {
+    return {
+      params: {
+        name,
+        client: { listTools: () => Promise.resolve({ tools: [] }) },
+      },
+      withAuth: <T>(operation: () => Promise<T>) => operation(),
+    } as unknown as MCP;
+  }
+
+  const jetbrainsMcp = fakeMcpServer('jetbrains');
+  const promptProps = {
+    cwd: fakeCwd,
+    gitIgnore: new Set<string>(),
+    skills: [],
+  };
+
+  function stubNonJetbrainsTerminal(): void {
+    for (const key of [
+      'CURSOR_CLI',
+      'TERM_PROGRAM',
+      '__CFBundleIdentifier',
+      'INTELLIJ',
+      'TERMINAL_EMULATOR',
+    ]) {
+      vi.stubEnv(key, '');
+    }
+  }
+
+  it('prefers JetBrains tools in a JetBrains terminal with the jetbrains MCP connected', async () => {
+    vi.stubEnv('TERMINAL_EMULATOR', 'JetBrains-JediTerm');
+
+    const prompt = await constructSystemPrompt({
+      ...promptProps,
+      mcpServers: [jetbrainsMcp],
+    });
+
+    expect(prompt).toContain('prefer the JetBrains MCP tools');
+    expect(prompt).toContain('`discover_mcp_tool` for schema discovery');
+  });
+
+  it('prefers JetBrains tools when IntelliJ is detected via the INTELLIJ variable', async () => {
+    vi.stubEnv('INTELLIJ', '1');
+
+    const prompt = await constructSystemPrompt({
+      ...promptProps,
+      mcpServers: [jetbrainsMcp],
+    });
+
+    expect(prompt).toContain('prefer the JetBrains MCP tools');
+  });
+
+  it('prefers JetBrains tools inside WebStorm', async () => {
+    vi.stubEnv('__CFBundleIdentifier', 'com.jetbrains.webstorm');
+
+    const prompt = await constructSystemPrompt({
+      ...promptProps,
+      mcpServers: [jetbrainsMcp],
+    });
+
+    expect(prompt).toContain('prefer the JetBrains MCP tools');
+  });
+
+  it('falls back to regular tools when the jetbrains MCP server is not connected', async () => {
+    vi.stubEnv('INTELLIJ', '1');
+
+    const prompt = await constructSystemPrompt({
+      ...promptProps,
+      mcpServers: [],
+    });
+
+    expect(prompt).toContain('prefer the regular tools');
+    expect(prompt).not.toContain('prefer the JetBrains MCP tools');
+  });
+
+  it('falls back to regular tools outside JetBrains IDEs even when the jetbrains MCP is connected', async () => {
+    stubNonJetbrainsTerminal();
+
+    const prompt = await constructSystemPrompt({
+      ...promptProps,
+      mcpServers: [jetbrainsMcp],
+    });
+
+    expect(prompt).toContain('prefer the regular tools');
+    expect(prompt).not.toContain('prefer the JetBrains MCP tools');
   });
 });
 
