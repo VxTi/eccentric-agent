@@ -12,11 +12,17 @@ vi.mock('ai', async importOriginal => {
 vi.mock('./src/lib/state', async () => {
   return {
     store: {
-      getState: () => ({ agent: { messages: [] } }),
+      getState: () => ({
+        agent: {
+          messages: [],
+          messageHistory: [],
+        },
+      }),
       dispatch: vi.fn(),
     },
     pushEntry: vi.fn(),
     setMessages: vi.fn(),
+    pushMessageHistoryItem: vi.fn(),
   };
 });
 

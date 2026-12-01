@@ -23,7 +23,7 @@ import chalk from 'chalk';
 import { v7 as uuid } from 'uuid';
 import { emitReasoningState } from '../events/reasoning';
 import { emitPrimaryStepUsage, type StepUsage } from '../events/token-usage';
-import { pushEntry, setMessages, store } from '../state';
+import { pushMessageHistoryItem, setMessages, store } from '../state';
 import { Queue } from '../utils/queue';
 import { constructSystemPrompt } from './system-prompt';
 import { makeToolSet } from './tools/core';
@@ -134,7 +134,7 @@ export class Agent extends AgentBase {
     });
     this.updateSkillsInContext();
     this._context.appendUserMessage(message);
-    store.dispatch(pushEntry(message));
+    store.dispatch(pushMessageHistoryItem(message));
     await this.processRequest(message, messageId, options?.referencedFiles);
 
     const next = this.getNextMessageInQueue();

@@ -5,7 +5,6 @@ import {
   useSelector,
 } from 'react-redux';
 import { agentSlice } from './agent-slice';
-import { chatHistorySlice } from './chat-history-slice';
 import { appSlice } from './app';
 
 export const makeStore = () => {
@@ -13,7 +12,6 @@ export const makeStore = () => {
     reducer: {
       agent: agentSlice.reducer,
       app: appSlice.reducer,
-      chatHistory: chatHistorySlice.reducer,
     },
     middleware: getDefaultMiddleware =>
       getDefaultMiddleware({

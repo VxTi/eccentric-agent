@@ -217,7 +217,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
   const { value, offset } = input;
 
   const { controller } = useAppSelector(state => state.app);
-  const historyEntries = useAppSelector(state => state.chatHistory.entries);
+  const historyEntries = useAppSelector(state => state.agent.messageHistory);
   const { submitMessage, toggleAutoApprove, agent } = useAgent();
   const { view } = useAppView();
 

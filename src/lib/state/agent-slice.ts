@@ -4,16 +4,24 @@ import { collapseCompletedToolCalls } from '../utils/message-utils';
 
 export interface AgentState {
   messages: Message[];
+  messageHistory: string[];
 }
 
 const initialState: AgentState = {
   messages: [],
+  messageHistory: [],
 };
 
 export const agentSlice = createSlice({
   name: 'agent',
   initialState,
   reducers: {
+    pushMessageHistoryItem: (state, action: PayloadAction<string>) => {
+      state.messageHistory.push(action.payload);
+    },
+    clearMessageHistory: state => {
+      state.messageHistory = [];
+    },
     setMessages: (state, action: PayloadAction<Message[]>) => {
       state.messages = action.payload;
     },
@@ -36,8 +44,14 @@ export const agentSlice = createSlice({
   },
 });
 
-export const { setMessages, addMessage, setMessage, clearMessages } =
-  agentSlice.actions;
+export const {
+  setMessages,
+  addMessage,
+  setMessage,
+  clearMessages,
+  pushMessageHistoryItem,
+  clearMessageHistory,
+} = agentSlice.actions;
 
 export const agent = {
   ...agentSlice.actions,
