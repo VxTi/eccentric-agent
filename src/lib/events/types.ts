@@ -6,7 +6,7 @@ interface IEvent<T extends string> {
    * Claims the key press: later handlers and the input field's own handling
    * will not see it.
    */
-  stopPropagation(): void;
+  cancel(): void;
 }
 
 export type MouseButton = 0 | 1 | 2;

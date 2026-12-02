@@ -52,12 +52,12 @@ describe('resolveButtonEvent', () => {
 
   it('ignores presses from buttons other than the left one', () => {
     const rightDown: MouseEvent = {
-      type: 'mouse',
-      kind: 'down',
+      type:   'mouse',
+      kind:   'down',
       button: 2,
-      x: 5,
-      y: 10,
-      stopPropagation: vi.fn(),
+      x:      5,
+      y:      10,
+      cancel: vi.fn(),
     };
 
     expect(resolveButtonEvent(rightDown, FOOTER_BOUNDS, 0)).toBe('ignore');
@@ -65,12 +65,12 @@ describe('resolveButtonEvent', () => {
 
   it('ignores up events even inside the bounds', () => {
     const leftUp: MouseEvent = {
-      type: 'mouse',
-      kind: 'up',
+      type:   'mouse',
+      kind:   'up',
       button: 0,
-      x: 5,
-      y: 10,
-      stopPropagation: vi.fn(),
+      x:      5,
+      y:      10,
+      cancel: vi.fn(),
     };
 
     expect(resolveButtonEvent(leftUp, FOOTER_BOUNDS, 0)).toBe('ignore');
@@ -78,12 +78,12 @@ describe('resolveButtonEvent', () => {
 
   it('maps viewport coordinates through the scroll offset before hit-testing', () => {
     const scrolled: MouseEvent = {
-      type: 'mouse',
-      kind: 'down',
+      type:   'mouse',
+      kind:   'down',
       button: 0,
-      x: 5,
-      y: 4,
-      stopPropagation: vi.fn(),
+      x:      5,
+      y:      4,
+      cancel: vi.fn(),
     };
 
     expect(resolveButtonEvent(scrolled, FOOTER_BOUNDS, 6)).toBe('press');

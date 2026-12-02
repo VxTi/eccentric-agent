@@ -48,7 +48,7 @@ export function createEventDispatcher(): EventDispatcher {
       const state = { stopped: false };
       const event: Event = {
         ...payload,
-        stopPropagation: () => {
+        cancel: () => {
           state.stopped = true;
         },
       };

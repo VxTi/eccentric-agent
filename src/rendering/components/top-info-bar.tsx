@@ -26,7 +26,7 @@ function StatusFlags() {
   useKeyPress(event => {
     if (!event.key.ctrl || event.char !== 'e') return;
 
-    event.stopPropagation();
+    event.cancel();
     setExpanded(prev => !prev);
   });
 

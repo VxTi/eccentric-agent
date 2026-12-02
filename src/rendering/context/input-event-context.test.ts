@@ -17,10 +17,10 @@ describe('createKeyPressDispatcher', () => {
 
     expect(received).toHaveLength(1);
     expect(received[0]).toMatchObject<KeyPressEvent>({
-      type: 'keypress',
-      char: 'e',
-      key: expect.objectContaining<Partial<Key>>({ ctrl: true }),
-      stopPropagation: expect.toSatisfy(some => typeof some === 'function'),
+      type:   'keypress',
+      char:   'e',
+      key:    expect.objectContaining<Partial<Key>>({ ctrl: true }),
+      cancel: expect.toSatisfy(some => typeof some === 'function'),
     });
   });
 
@@ -37,7 +37,7 @@ describe('createKeyPressDispatcher', () => {
   it('is cancelled when a handler stops propagation', () => {
     const dispatcher = createEventDispatcher();
 
-    dispatcher.subscribe('keypress', event => event.stopPropagation());
+    dispatcher.subscribe('keypress', event => event.cancel());
 
     expect(
       dispatcher.dispatch({ type: 'keypress', char: 'e', key: ctrlE })
@@ -46,7 +46,7 @@ describe('createKeyPressDispatcher', () => {
 
   it('skips later handlers once one stops propagation', () => {
     const dispatcher = createEventDispatcher();
-    const consumer = vi.fn((event: Event) => event.stopPropagation());
+    const consumer = vi.fn((event: Event) => event.cancel());
     const bystander = vi.fn();
 
     dispatcher.subscribe('keypress', consumer);
