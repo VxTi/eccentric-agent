@@ -16,5 +16,3 @@ export interface Suggestions {
   type: SuggestionType;
   values: Suggestion[];
 }
-
-export type Fn = (...params: any[]) => any;

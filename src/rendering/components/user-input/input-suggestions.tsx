@@ -1,3 +1,4 @@
+import type { Fn } from '../../../lib/types/types';
 import {
   isNil,
   isNonEmptyArray,
@@ -17,7 +18,6 @@ import {
 } from 'react';
 import { emitMessage } from '../../../lib/events/emitters/messaging';
 import {
-  type Fn,
   processCommand,
   type Suggestion,
   SuggestionType,

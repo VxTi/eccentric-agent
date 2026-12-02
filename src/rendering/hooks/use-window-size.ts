@@ -10,7 +10,7 @@ type DimensionConformity = Record<keyof Dimensions, boolean>;
 export function useWindowSize(): Dimensions {
   const { rows, columns } = __useWindowSize();
 
-  return { width: rows, height: columns };
+  return { width: columns, height: rows };
 }
 
 /**
@@ -26,14 +26,5 @@ export function useMinSize({
   return {
     width: windowColumns >= (width ?? 0),
     height: windowRows >= (height ?? 0),
-  };
-}
-
-export function useMaxSize(params: Partial<Dimensions>): DimensionConformity {
-  const conforms = useMinSize(params);
-
-  return {
-    width: !conforms.width,
-    height: !conforms.height,
   };
 }

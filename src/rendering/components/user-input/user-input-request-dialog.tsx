@@ -1,3 +1,4 @@
+import type { Fn } from '../../../lib/types/types';
 import {
   isNonEmptyArray,
   isNonEmptyString,
@@ -13,7 +14,6 @@ import {
   type InputOption,
   type SelectedInputOptionResult,
 } from '../../../lib/events/events';
-import { type Fn } from '../../../lib/input/suggestions';
 import { exitApp } from '../../../lib/state';
 import { Color } from '../../../lib/ui/colors';
 import { useInputArea } from '../../context/user-input-context';

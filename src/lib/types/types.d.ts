@@ -7,3 +7,7 @@ export type MakeOptional<In extends object, Fields extends keyof In> = Omit<
   Partial<Pick<In, Fields>>;
 
 export type PromiseResult<T> = T extends Promise<infer F> ? F : never;
+
+export type Fn<TArg extends any[] = any[], TRet = void> = (
+  ...params: TArg
+) => TRet;
