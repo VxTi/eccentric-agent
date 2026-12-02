@@ -8,6 +8,7 @@ import {
   isNil,
   isNonEmptyArray,
   isNonEmptyString,
+  isNotNil,
   type Nullable,
 } from '@vxti/typed';
 import { type DOMElement, type Key, usePaste } from 'ink';
@@ -119,18 +120,33 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const [inputState, setInput] = useState<InputStateUpdate>({
+  const [inputState, setInputState] = useState<InputStateUpdate>({
     offset: 0,
     value: '',
   });
-  const safeOffset = Math.max(
-    0,
-    Math.min(inputState.offset, inputState.value.length)
+
+  // Synchronous mirror of the input state. Ink delivers bursts of keypresses
+  // within a single tick, before React re-renders; computing each keystroke
+  // against the render closure would insert every character of the burst at
+  // the same stale offset. The mirror lets each event in a burst see the
+  // previous one's result.
+  const inputStateRef = useRef(inputState);
+
+  const setInput = useCallback<Dispatch<SetStateAction<InputStateUpdate>>>(
+    action => {
+      const isFn = typeof action === 'function';
+      const resolved = isFn ? action(inputStateRef.current) : action;
+
+      const next = clampOffset(resolved);
+      inputStateRef.current = next;
+      setInputState(next);
+    },
+    []
   );
+
   const input: InputState = {
     ...inputState,
-    offset: safeOffset,
-    cursor: getCursorPosition(inputState.value, safeOffset),
+    cursor: getCursorPosition(inputState.value, inputState.offset),
   };
   const { value, offset } = input;
 
@@ -142,7 +158,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
   // Position within `historyEntries` while recalling past prompts with the
   // arrows; `null` means history mode is off. Kept in a ref because the
   // recalled text itself lives in `input` and must not re-render through here.
-  const historyIndex = useRef<number | null>(null);
+  const historyIndex = useRef<Nullable<number>>(null);
   useEffect(() => {
     if (!hasSuggestionQuery(value.slice(0, offset))) {
       setSuggestions(undefined);
@@ -178,9 +194,9 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const handleSubmitMessage = () => {
-    const referencedFiles = extractMentionedPaths(value);
-    submitMessage(formatReferencedFiles(value), { referencedFiles });
+  const handleSubmitMessage = (currentValue: string) => {
+    const referencedFiles = extractMentionedPaths(currentValue);
+    submitMessage(formatReferencedFiles(currentValue), { referencedFiles });
     historyIndex.current = null;
     setInput({ value: '', offset: 0 });
   };
@@ -192,18 +208,19 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
    * newest, restoring the empty input. Any typed edit exits history mode.
    */
   const browseHistory = useCallback(
-    (older: boolean): void => {
+    (older: boolean, currentValue: string): void => {
       if (!isNonEmptyArray(historyEntries)) return;
+      const historyIdx = historyIndex.current;
 
       if (older) {
         // Recall only starts from an empty input; once browsing, an emptied
         // input (e.g. after a suggestion command) restarts from the newest.
-        if (historyIndex.current === null && !isEmptyString(value)) return;
+        if (isNil(historyIdx) && !isEmptyString(currentValue)) return;
 
         const index =
-          historyIndex.current === null || isEmptyString(value)
+          isNil(historyIdx) || isEmptyString(currentValue)
             ? historyEntries.length - 1
-            : Math.max(0, historyIndex.current - 1);
+            : Math.max(0, historyIdx - 1);
         historyIndex.current = index;
         const valueAtIndex = historyEntries[index];
         if (!isNonEmptyString(valueAtIndex)) return;
@@ -214,9 +231,9 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      if (historyIndex.current === null) return;
+      if (isNil(historyIdx)) return;
 
-      const index = historyIndex.current + 1;
+      const index = historyIdx + 1;
       historyIndex.current = index < historyEntries.length ? index : null;
 
       const valueAtIndex = historyEntries[index];
@@ -230,18 +247,23 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
           : { value: '', offset: 0 }
       );
     },
-    [historyEntries, value]
+    [historyEntries, setInput]
   );
 
   usePaste(text => {
     setInput(prev => ({
-      value: prev.value.slice(0, offset) + text + prev.value.slice(offset),
-      offset: offset + text.length,
+      value:
+        prev.value.slice(0, prev.offset) + text + prev.value.slice(prev.offset),
+      offset: prev.offset + text.length,
     }));
   });
 
   useKeyPress(({ char: inputChar, key }) => {
     if (!isNil(inputRequest) || view !== AppView.CHAT) return;
+
+    // Fresh per event: a burst of keypresses dispatched before the next render
+    // must each build on the previous one's result, not on this render's state.
+    const { value, offset } = inputStateRef.current;
 
     // Ctrl+C interrupts an in-flight turn so the user can redirect the agent
     // with a follow-up message; only once the agent is idle does it quit.
@@ -270,7 +292,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     }
 
     if (key.return && !key.shift) {
-      handleSubmitMessage();
+      handleSubmitMessage(value);
       return;
     }
 
@@ -278,13 +300,13 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     // input is single-line. Multi-line input navigates between lines with
     // Up/Down in handleInput instead, so recall only resumes once editing
     // has abandoned it.
-    const isRecallingHistory = historyIndex.current !== null;
+    const isRecallingHistory = isNotNil(historyIndex.current);
     if (
       !isNonEmptyArray(suggestions?.values) &&
       (key.upArrow || key.downArrow) &&
       (isRecallingHistory || !value.includes('\n'))
     ) {
-      browseHistory(key.upArrow);
+      browseHistory(key.upArrow, value);
       return;
     }
 
@@ -321,6 +343,13 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
       {children}
     </UserInputContext.Provider>
   );
+}
+
+function clampOffset(state: InputStateUpdate): InputStateUpdate {
+  return {
+    ...state,
+    offset: Math.max(0, Math.min(state.offset, state.value.length)),
+  };
 }
 
 function handleInput(
