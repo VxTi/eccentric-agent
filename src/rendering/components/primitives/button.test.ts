@@ -52,11 +52,11 @@ describe('resolveButtonEvent', () => {
 
   it('ignores presses from buttons other than the left one', () => {
     const rightDown: MouseEvent = {
-      type:   'mouse',
-      kind:   'down',
+      type: 'mouse',
+      kind: 'down',
       button: 2,
-      x:      5,
-      y:      10,
+      x: 5,
+      y: 10,
       cancel: vi.fn(),
     };
 
@@ -65,11 +65,11 @@ describe('resolveButtonEvent', () => {
 
   it('ignores up events even inside the bounds', () => {
     const leftUp: MouseEvent = {
-      type:   'mouse',
-      kind:   'up',
+      type: 'mouse',
+      kind: 'up',
       button: 0,
-      x:      5,
-      y:      10,
+      x: 5,
+      y: 10,
       cancel: vi.fn(),
     };
 
@@ -78,11 +78,11 @@ describe('resolveButtonEvent', () => {
 
   it('maps viewport coordinates through the scroll offset before hit-testing', () => {
     const scrolled: MouseEvent = {
-      type:   'mouse',
-      kind:   'down',
+      type: 'mouse',
+      kind: 'down',
       button: 0,
-      x:      5,
-      y:      4,
+      x: 5,
+      y: 4,
       cancel: vi.fn(),
     };
 

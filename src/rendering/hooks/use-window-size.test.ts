@@ -25,6 +25,15 @@ describe('useMinSize', () => {
     });
   });
 
+  it('does not swap columns and rows', () => {
+    mocks.useWindowSize.mockReturnValue({ columns: 100, rows: 20 });
+
+    expect(useMinSize({ width: 80, height: 40 })).toEqual({
+      width: true,
+      height: false,
+    });
+  });
+
   it('treats an omitted bound as always met', () => {
     mocks.useWindowSize.mockReturnValue({ columns: 0, rows: 0 });
 

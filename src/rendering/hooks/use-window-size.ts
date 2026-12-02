@@ -1,4 +1,4 @@
-import { useWindowSize as __useWindowSize } from 'ink';
+import { useWindowSize } from 'ink';
 
 interface Dimensions {
   width: number;
@@ -6,12 +6,6 @@ interface Dimensions {
 }
 
 type DimensionConformity = Record<keyof Dimensions, boolean>;
-
-export function useWindowSize(): Dimensions {
-  const { rows, columns } = __useWindowSize();
-
-  return { width: columns, height: rows };
-}
 
 /**
  * Whether the terminal is large enough for a given minimum size. `columns`
@@ -21,7 +15,7 @@ export function useMinSize({
   width,
   height,
 }: Partial<Dimensions>): DimensionConformity {
-  const { width: windowColumns, height: windowRows } = useWindowSize();
+  const { columns: windowColumns, rows: windowRows } = useWindowSize();
 
   return {
     width: windowColumns >= (width ?? 0),

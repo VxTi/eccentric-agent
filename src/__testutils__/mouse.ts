@@ -8,8 +8,8 @@ type WheelPayload = EventPayload<WheelEvent>;
 
 /** A left-button move event at viewport coordinates (x, y). */
 export const move = (x: number, y: number): MouseEvent => ({
-  type:   'mouse',
-  kind:   'move',
+  type: 'mouse',
+  kind: 'move',
   button: 0,
   x,
   y,
@@ -18,8 +18,8 @@ export const move = (x: number, y: number): MouseEvent => ({
 
 /** A left-button press event at viewport coordinates (x, y). */
 export const leftDown = (x: number, y: number): MouseEvent => ({
-  type:   'mouse',
-  kind:   'down',
+  type: 'mouse',
+  kind: 'down',
   button: 0,
   x,
   y,

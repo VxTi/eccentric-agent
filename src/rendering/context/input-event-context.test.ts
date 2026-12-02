@@ -17,9 +17,9 @@ describe('createKeyPressDispatcher', () => {
 
     expect(received).toHaveLength(1);
     expect(received[0]).toMatchObject<KeyPressEvent>({
-      type:   'keypress',
-      char:   'e',
-      key:    expect.objectContaining<Partial<Key>>({ ctrl: true }),
+      type: 'keypress',
+      char: 'e',
+      key: expect.objectContaining<Partial<Key>>({ ctrl: true }),
       cancel: expect.toSatisfy(some => typeof some === 'function'),
     });
   });
