@@ -1,5 +1,5 @@
-import type { MouseEvent } from '../../../lib/events/types';
-import { isNil, isNotNil } from '@vxti/typed';
+import type { EventHandler, MouseEvent } from '../../../lib/events/types';
+import { isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { Box, type DOMElement, measureElement } from 'ink';
 import {
   type ReactNode,
@@ -18,9 +18,9 @@ import {
 type BoxProps = Omit<Parameters<typeof Box>[0], 'ref'>;
 
 interface ButtonProps extends BoxProps {
-  onPointerEnter?: (event: MouseEvent) => void;
-  onPointerLeave?: (event: MouseEvent) => void;
-  onMousePress?: (event: MouseEvent) => void;
+  onPointerEnter?: Nullable<EventHandler<MouseEvent>>;
+  onPointerLeave?: Nullable<EventHandler<MouseEvent>>;
+  onMousePress?: Nullable<EventHandler<MouseEvent>>;
   children: ReactNode;
   ref?: RefObject<ButtonState | null>;
 }

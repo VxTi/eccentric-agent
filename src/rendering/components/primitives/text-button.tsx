@@ -1,13 +1,17 @@
+import type { Nullable } from '@vxti/typed';
+import type { ReactNode } from 'react';
+import type { Fn } from '../../../lib/input/suggestions';
 import { Text } from 'ink';
 import { Color } from '../../../lib/ui/colors';
 import { Button, useButtonState } from './button';
 
 interface TextButtonProps {
   label: string;
-  onPress: () => void;
+  onPress?: Nullable<Fn>;
+  children?: ReactNode;
 }
 
-export function TextButton({ label, onPress }: TextButtonProps) {
+export function TextButton({ label, onPress, children }: TextButtonProps) {
   const { ref, hovering } = useButtonState();
   return (
     <Button
@@ -16,7 +20,7 @@ export function TextButton({ label, onPress }: TextButtonProps) {
       onMousePress={onPress}
       paddingX={1}
     >
-      <Text color={Color.DISABLED_FG}>{label}</Text>
+      {children ?? <Text color={Color.DISABLED_FG}>{label}</Text>}
     </Button>
   );
 }

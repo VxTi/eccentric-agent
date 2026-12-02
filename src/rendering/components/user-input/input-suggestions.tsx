@@ -3,15 +3,9 @@ import {
   isNonEmptyArray,
   isNonEmptyString,
   isNotNil,
+  type Nullable,
 } from '@vxti/typed';
-import {
-  Box,
-  type DOMElement,
-  measureElement,
-  Text,
-  useBoxMetrics,
-  useInput,
-} from 'ink';
+import { Box, type DOMElement, Text, useBoxMetrics, useInput } from 'ink';
 import {
   type ReactNode,
   useCallback,
@@ -23,6 +17,7 @@ import {
 } from 'react';
 import { emitMessage } from '../../../lib/events/emitters/messaging';
 import {
+  type Fn,
   processCommand,
   type Suggestion,
   SuggestionType,
@@ -31,8 +26,10 @@ import { MessageType } from '../../../lib/types/messages';
 import { Color } from '../../../lib/ui/colors';
 import { ellipsize, Position } from '../../../lib/utils/string-utils';
 import { useInputArea } from '../../context/user-input-context';
-import { useAgent, useMouse, usePointerFocus, useScroll } from '../../hooks';
+import { useAgent, usePointerFocus, useScroll } from '../../hooks';
+import { PrefixSymbol } from '../primitives/prefix-symbol';
 import { Spinner } from '../primitives/spinner';
+import { TextButton } from '../primitives/text-button';
 
 const MAX_SUGGESTION_COUNT = 10;
 // Breathing room between the suggestion list and the right edge of the
@@ -110,6 +107,15 @@ export function InputSuggestions(): ReactNode {
     [agent, offset, setInput, value]
   );
 
+  const pickHandler = (suggestion: Suggestion): Nullable<Fn> => {
+    if (isNotNil(inputRequest) || suggestion.disabled || isNil(suggestions)) {
+      return undefined;
+    }
+
+    const { type } = suggestions;
+    return () => handlePickSuggestion(type, suggestion.value);
+  };
+
   useInput(
     (_, key) => {
       if (!isNonEmptyArray(suggestions?.values)) return;
@@ -171,35 +177,6 @@ export function InputSuggestions(): ReactNode {
     };
   }, [suggestions, suggestionIndex, maxWidth]);
 
-  // Hovering a row selects it; pressing the left button on a row submits it,
-  // mirroring Tab/Return. Rows are one line tall, so the report's viewport row
-  // minus the container's top (live-region coordinates; the live region starts
-  // at viewport row 0 in alternate-screen mode) is the row under the pointer.
-  useMouse(
-    event => {
-      if (!state || isNotNil(inputRequest) || !suggestions?.values) return;
-
-      const { type, values } = suggestions;
-      const container = containerRef.current;
-      if (!container) return;
-
-      const rowIndex = event.y - measureElement(container).y;
-      if (rowIndex < 0 || rowIndex >= state.shown.length) return;
-
-      if (event.kind === 'move') {
-        setSuggestionIndex(state.offsetIndex + rowIndex);
-        return;
-      }
-      if (event.kind !== 'down' || event.button !== 0) return;
-
-      const suggestion = values[state.offsetIndex + rowIndex];
-      if (isNil(suggestion) || suggestion.disabled) return;
-      const picked = suggestion.value;
-
-      void handlePickSuggestion(type, picked);
-    },
-    [state, suggestions, inputRequest, handlePickSuggestion]
-  );
   // Wheel scrolling steps the highlight like the arrow keys. The lib reports
   // wheel up as 1, so the delta is negated to move the selection with the wheel.
   const containerFocussed = usePointerFocus(containerRef);
@@ -231,6 +208,7 @@ export function InputSuggestions(): ReactNode {
           maxWidth={maxWidth}
           disabled={suggestion.disabled}
           disabledReason={suggestion.disabledReason}
+          onPick={pickHandler(suggestion)}
         >
           {suggestion}
         </SuggestionText>
@@ -247,6 +225,7 @@ interface SuggestionTextProps {
   selected: boolean;
   commandWidth: number;
   maxWidth: number;
+  onPick?: Nullable<Fn>;
   disabled?: boolean;
   disabledReason?: string | undefined;
 }
@@ -256,6 +235,7 @@ function SuggestionText({
   selected,
   commandWidth,
   maxWidth,
+  onPick,
   disabled,
   disabledReason,
 }: SuggestionTextProps): ReactNode {
@@ -270,20 +250,20 @@ function SuggestionText({
       : Color.FG;
 
   return (
-    <Box flexShrink={0} gap={COLUMN_GAP}>
-      <Text color={color}>
-        {selected ? '▶ ' : '  '}
-        {suggestion}
-      </Text>
-      {isNonEmptyString(description, true) && descriptionWidth > 0 && (
-        <Text color={Color.DISABLED_FG} italic>
-          {ellipsize(
-            disabledReason ?? description,
-            descriptionWidth,
-            Position.END
-          )}
-        </Text>
-      )}
-    </Box>
+    <TextButton label={value} onPress={onPick}>
+      <Box flexShrink={0} gap={COLUMN_GAP}>
+        <PrefixSymbol active={selected} color={color} />
+        <Text color={color}>{suggestion}</Text>
+        {isNonEmptyString(description, true) && descriptionWidth > 0 && (
+          <Text color={Color.DISABLED_FG} italic>
+            {ellipsize(
+              disabledReason ?? description,
+              descriptionWidth,
+              Position.END
+            )}
+          </Text>
+        )}
+      </Box>
+    </TextButton>
   );
 }
