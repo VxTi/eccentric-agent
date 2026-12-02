@@ -200,6 +200,11 @@ export function McpScreen(): ReactNode {
           ) : (
             <>
               <Text bold>{selectedEntry.name}</Text>
+              {isNonEmptyString(selectedEntry.sourcePath) && (
+                <Text color={Color.DISABLED_FG}>
+                  {selectedEntry.sourcePath}
+                </Text>
+              )}
               <ServerListView
                 entry={selectedEntry}
                 loading={loading}

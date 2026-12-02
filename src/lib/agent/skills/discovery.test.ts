@@ -3,14 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeSkill, skillMarkdown } from '@__testutils__/agent-fixtures';
 import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
 
-const skillsRootRef: { current?: string } = {};
+const skillsRootPathsRef: { current?: { user?: string; project?: string } } =
+  {};
 
 const testCwd = '/project';
 const skillsRoot = '/skills-test';
+const userSkillsRoot = '/user-skills-test';
 
-vi.mock('../config-discovery', () => ({
-  getSkillsRootDirPath: (cwd: string) =>
-    cwd === testCwd ? skillsRootRef.current : undefined,
+vi.mock('../config/discovery', () => ({
+  getSkillsRootDirPaths: (cwd: string) =>
+    cwd === testCwd ? (skillsRootPathsRef.current ?? {}) : {},
 }));
 
 vi.mock('node:fs', async importOriginal => {
@@ -30,10 +32,52 @@ import { discoverSkillFiles } from './discovery';
 beforeEach(() => {
   resetFakeFs();
   fakeFs.directories.add(skillsRoot);
-  skillsRootRef.current = skillsRoot;
+  skillsRootPathsRef.current = { project: skillsRoot };
 });
 
 describe('discoverSkillFiles', () => {
+  it('discovers skills from both the user and the project root', async () => {
+    skillsRootPathsRef.current = { user: userSkillsRoot, project: skillsRoot };
+    fakeFs.directories.add(userSkillsRoot);
+    fakeFs.files.set(
+      path.join(userSkillsRoot, 'user-skill.md'),
+      skillMarkdown(makeSkill({ name: 'user-skill', content: 'User body.' }))
+    );
+    fakeFs.files.set(
+      path.join(skillsRoot, 'project-skill.md'),
+      skillMarkdown(
+        makeSkill({ name: 'project-skill', content: 'Project body.' })
+      )
+    );
+
+    const skills = await discoverSkillFiles(testCwd);
+
+    expect(skills.map(skill => skill.name).sort()).toEqual([
+      'project-skill',
+      'user-skill',
+    ]);
+  });
+
+  it('a project skill replaces a user skill with the same name', async () => {
+    skillsRootPathsRef.current = { user: userSkillsRoot, project: skillsRoot };
+    fakeFs.directories.add(userSkillsRoot);
+    fakeFs.files.set(
+      path.join(userSkillsRoot, 'shared.md'),
+      skillMarkdown(makeSkill({ name: 'shared', description: 'User version' }))
+    );
+    fakeFs.files.set(
+      path.join(skillsRoot, 'shared.md'),
+      skillMarkdown(
+        makeSkill({ name: 'shared', description: 'Project version' })
+      )
+    );
+
+    const skills = await discoverSkillFiles(testCwd);
+
+    expect(skills).toHaveLength(1);
+    expect(skills[0]?.description).toBe('Project version');
+  });
+
   it('discovers flat file-format skills', async () => {
     fakeFs.files.set(
       path.join(skillsRoot, 'flat-skill.md'),
@@ -180,7 +224,7 @@ describe('discoverSkillFiles', () => {
   });
 
   it('returns no skills when the skills root does not exist', async () => {
-    skillsRootRef.current = path.join(skillsRoot, 'missing');
+    skillsRootPathsRef.current = { project: path.join(skillsRoot, 'missing') };
 
     const skills = await discoverSkillFiles(testCwd);
 

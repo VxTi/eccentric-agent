@@ -1,8 +1,10 @@
+import type { FilePath } from './fs';
 import {
   entries,
   isNonEmptyArray,
   isNonEmptyString,
   isNotNil,
+  type Nullable,
 } from '@vxti/typed';
 import chalk from 'chalk';
 import {
@@ -13,7 +15,6 @@ import {
   MessagePartType,
   MessageType,
 } from '../types/messages';
-import { type FilePath } from '../types/types';
 import {
   diffLanguageForFile,
   generateSideBySideDiff,
@@ -47,7 +48,7 @@ const TOOL_COLLAPSE_SUMMARIES: Partial<
   web_search: count => `searched ${count} ${count === 1 ? 'site' : 'sites'}`,
 };
 
-function isCollapsableTool(tool: string | undefined) {
+function isCollapsableTool(tool: Nullable<string>) {
   switch (tool) {
     case 'prompt_user_options':
     case 'replace_in_file':
@@ -60,7 +61,7 @@ function isCollapsableTool(tool: string | undefined) {
 }
 
 function isCompletedToolCall(
-  message: Message | undefined
+  message: Nullable<Message>
 ): message is GenericMessage & { toolCallId: string } {
   return (
     message?.type === MessageType.GENERIC &&

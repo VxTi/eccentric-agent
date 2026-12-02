@@ -1,12 +1,22 @@
-import { isNil } from '@vxti/typed';
+import { isNil, isNotNil } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { getMemoryFilePath, getMemorySaveFilePath } from './config-discovery';
+import { getMemoryFilePaths, getMemorySaveFilePath } from './config/discovery';
+import { ConfigScope } from './config/types';
 
 export interface Memory {
   title: string;
   summary: string;
+}
+
+export interface SaveMemoryOptions {
+  scope?: ConfigScope;
+}
+
+interface ScopedMemory {
+  scope: ConfigScope;
+  memory: Memory;
 }
 
 const MEMORY_LINE_PATTERN = /^- (.+): (.*)$/;
@@ -29,37 +39,78 @@ function serializeMemories(memories: readonly Memory[]): string {
 }
 
 export class AgentMemory {
-  private readonly _memories: Memory[] = [];
-  private _filePath?: string;
+  private readonly _scopedMemories: ScopedMemory[] = [];
+  private readonly _filePathByScope = new Map<ConfigScope, string>();
 
   constructor(private readonly _cwd: string) {}
 
+  /**
+   * Loads both config levels, user first and project last, so a project
+   * memory replaces a user memory of the same title. An explicit path loads
+   * only that file, treated as project-level.
+   */
   public async load(filePath?: string): Promise<void> {
-    const resolvedPath = filePath ?? getMemoryFilePath(this._cwd);
-    if (isNil(resolvedPath)) return;
+    const scopedPaths = isNotNil(filePath)
+      ? { project: filePath }
+      : getMemoryFilePaths(this._cwd);
 
-    this._filePath = resolvedPath;
-    if (!existsSync(resolvedPath)) return;
+    await Promise.all(
+      Object.values(ConfigScope).map(async scope => {
+        const resolvedPath = scopedPaths[scope];
+        if (isNil(resolvedPath)) return;
 
-    const content = await readFile(resolvedPath, 'utf-8');
-    this._memories.length = 0;
-    this._memories.push(...parseMemoryFile(content));
+        this._filePathByScope.set(scope, resolvedPath);
+        if (!existsSync(resolvedPath)) return;
+
+        const content = await readFile(resolvedPath, 'utf-8');
+        this.addMemories(scope, parseMemoryFile(content));
+      })
+    );
   }
 
-  public async save(memory: Memory): Promise<Memory> {
-    this._memories.push(memory);
-    const filePath = this._filePath ?? getMemorySaveFilePath(this._cwd);
-    this._filePath = filePath;
+  // Memories are written per scope: the file for the target scope only ever
+  // receives memories belonging to that scope, so a user memory loaded for
+  // context is never duplicated into the project file.
+  public async save(
+    memory: Memory,
+    { scope = ConfigScope.PROJECT }: SaveMemoryOptions = {}
+  ): Promise<Memory> {
+    const filePath =
+      this._filePathByScope.get(scope) ??
+      getMemorySaveFilePath(this._cwd, scope);
+    this._filePathByScope.set(scope, filePath);
+
+    this.addMemories(scope, [memory]);
     await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(filePath, serializeMemories(this._memories), 'utf-8');
+    await writeFile(
+      filePath,
+      serializeMemories(this.memoriesIn(scope)),
+      'utf-8'
+    );
     return memory;
   }
 
   public get memories(): readonly Memory[] {
-    return this._memories;
+    return this._scopedMemories.map(entry => entry.memory);
   }
 
   public get isEmpty(): boolean {
-    return this._memories.length === 0;
+    return this._scopedMemories.length === 0;
+  }
+
+  private addMemories(scope: ConfigScope, memories: Memory[]): void {
+    memories.forEach(memory => {
+      const existingIndex = this._scopedMemories.findIndex(
+        entry => entry.memory.title === memory.title
+      );
+      if (existingIndex >= 0) this._scopedMemories.splice(existingIndex, 1);
+      this._scopedMemories.push({ scope, memory });
+    });
+  }
+
+  private memoriesIn(scope: ConfigScope): Memory[] {
+    return this._scopedMemories
+      .filter(entry => entry.scope === scope)
+      .map(entry => entry.memory);
   }
 }

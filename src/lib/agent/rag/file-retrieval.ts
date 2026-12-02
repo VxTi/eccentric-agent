@@ -1,8 +1,8 @@
+import type { FilePath } from '../../utils/fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { isEmptyArray, isNil, isNotNil } from '@vxti/typed';
 import MiniSearch from 'minisearch';
-import { type FilePath } from '../../types/types';
 import { detectLineEnding, LINE_BREAK } from '../../utils/string-utils';
 
 const CHUNK_SIZE = 40;

@@ -1,10 +1,20 @@
 import * as z from 'zod';
 import { Result } from '../../../result';
+
+import { ConfigScope } from '../../config/types';
 import { createTool } from '../tool-definition';
 
 const inputSchema = z.object({
   title: z.string().min(1),
   summary: z.string().min(1),
+  scope: z
+    .enum(ConfigScope)
+    .optional()
+    .describe(
+      'Where to persist: project-level (default) or user-level for memories ' +
+        'that must be global. Only set user when the memory is required to be ' +
+        'saved globally.'
+    ),
 });
 const outputSchema = z.object({
   title: z.string(),
@@ -19,16 +29,20 @@ export const saveMemory = createTool({
     ' workflow, given a short `title` and a one-sentence `summary`. Use this' +
     ' when the user states a preference, a standing instruction, a fact about' +
     ' the project or environment, or anything worth recalling in later' +
-    ' conversations. Do NOT use it for transient conversation state — things' +
+    ' conversations. Memories are saved at project level unless `scope` is' +
+    " set to 'user'. Do NOT use it for transient conversation state — things" +
     ' already in the current exchange, scratch notes, or one-off task details.',
   inputSchema,
   outputSchema,
   quiet: true,
 
   async handle({ input, agent }) {
-    await agent.memory.save(input);
+    await agent.memory.save(
+      { title: input.title, summary: input.summary },
+      { scope: input.scope }
+    );
 
-    return Result.Ok({ data: input });
+    return Result.Ok({ data: { title: input.title, summary: input.summary } });
   },
 
   inputToString: ({ input: { title } }) => `Saving memory \`${title}\``,

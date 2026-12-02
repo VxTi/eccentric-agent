@@ -16,6 +16,7 @@ export interface McpServerEntry {
   status: McpEntryStatus;
   tools: McpTool[];
   failure?: string;
+  sourcePath?: string;
 }
 
 export interface McpRegistrySnapshot {
@@ -35,6 +36,7 @@ export async function buildMcpEntries(
           name: mcp.params.name,
           status: 'loaded',
           tools: await listTools(mcp),
+          sourcePath: mcp.params.sourcePath,
         };
       } catch (err) {
         // A server that connected but fails to list its tools is surfaced as
@@ -44,6 +46,7 @@ export async function buildMcpEntries(
           status: 'failed',
           tools: [],
           failure: failureReason(err),
+          sourcePath: mcp.params.sourcePath,
         };
       }
     })
@@ -52,15 +55,21 @@ export async function buildMcpEntries(
   return [
     ...servers,
     ...registry.failures.map(
-      ({ name, reason }): McpServerEntry => ({
+      ({ name, reason, sourcePath }): McpServerEntry => ({
         name,
         status: 'failed',
         tools: [],
         failure: reason,
+        sourcePath,
       })
     ),
     ...registry.disabled.map(
-      ({ name }): McpServerEntry => ({ name, status: 'disabled', tools: [] })
+      ({ name, sourcePath }): McpServerEntry => ({
+        name,
+        status: 'disabled',
+        tools: [],
+        sourcePath,
+      })
     ),
   ];
 }
@@ -91,18 +100,25 @@ export function useMcpEntries(): {
           name: mcp.params.name,
           status: 'loaded',
           tools: [],
+          sourcePath: mcp.params.sourcePath,
         })
       ),
       ...failures.map(
-        ({ name, reason }): McpServerEntry => ({
+        ({ name, reason, sourcePath }): McpServerEntry => ({
           name,
           status: 'failed',
           tools: [],
           failure: reason,
+          sourcePath,
         })
       ),
       ...disabled.map(
-        ({ name }): McpServerEntry => ({ name, status: 'disabled', tools: [] })
+        ({ name, sourcePath }): McpServerEntry => ({
+          name,
+          status: 'disabled',
+          tools: [],
+          sourcePath,
+        })
       ),
     ]);
 

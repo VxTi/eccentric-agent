@@ -20,8 +20,12 @@ vi.mock(
 
 import { buildMcpEntries, type McpServerEntry } from './use-mcp-entries';
 
-const weatherMcp = { params: { name: 'weather' } } as unknown as MCP;
-const searchMcp = { params: { name: 'search' } } as unknown as MCP;
+const weatherMcp = {
+  params: { name: 'weather', sourcePath: '/project/.agents/mcp.json' },
+} as unknown as MCP;
+const searchMcp = {
+  params: { name: 'search', sourcePath: '/user/.agents/mcp.json' },
+} as unknown as MCP;
 
 const forecastTool = {
   name: 'get_forecast',
@@ -45,8 +49,18 @@ describe('buildMcpEntries', () => {
     );
 
     expect(entries).toEqual<McpServerEntry[]>([
-      { name: 'weather', status: 'loaded', tools: [forecastTool, alertsTool] },
-      { name: 'search', status: 'loaded', tools: [alertsTool] },
+      {
+        name: 'weather',
+        status: 'loaded',
+        tools: [forecastTool, alertsTool],
+        sourcePath: '/project/.agents/mcp.json',
+      },
+      {
+        name: 'search',
+        status: 'loaded',
+        tools: [alertsTool],
+        sourcePath: '/user/.agents/mcp.json',
+      },
     ]);
   });
 
@@ -65,19 +79,33 @@ describe('buildMcpEntries', () => {
         status: 'failed',
         tools: [],
         failure: 'list tools exploded',
+        sourcePath: '/project/.agents/mcp.json',
       },
-      { name: 'search', status: 'loaded', tools: [alertsTool] },
+      {
+        name: 'search',
+        status: 'loaded',
+        tools: [alertsTool],
+        sourcePath: '/user/.agents/mcp.json',
+      },
     ]);
   });
 
   it('appends registry failures and disabled servers after the loaded ones', async () => {
     const failures: McpInitFailure[] = [
-      { name: 'jetbrains', reason: 'connection refused' },
-      { name: 'slack', reason: 'missing token' },
+      {
+        name: 'jetbrains',
+        reason: 'connection refused',
+        sourcePath: '/user/.agents/mcp.json',
+      },
+      {
+        name: 'slack',
+        reason: 'missing token',
+        sourcePath: '/project/.agents/mcp.json',
+      },
     ];
     const disabled: DisabledMcpConfig[] = [
-      { name: 'linear' },
-      { name: 'figma' },
+      { name: 'linear', sourcePath: '/user/.agents/mcp.json' },
+      { name: 'figma', sourcePath: '/project/.agents/mcp.json' },
     ];
 
     const entries = await buildMcpEntries(
@@ -86,16 +114,38 @@ describe('buildMcpEntries', () => {
     );
 
     expect(entries).toEqual<McpServerEntry[]>([
-      { name: 'weather', status: 'loaded', tools: [forecastTool] },
+      {
+        name: 'weather',
+        status: 'loaded',
+        tools: [forecastTool],
+        sourcePath: '/project/.agents/mcp.json',
+      },
       {
         name: 'jetbrains',
         status: 'failed',
         tools: [],
         failure: 'connection refused',
+        sourcePath: '/user/.agents/mcp.json',
       },
-      { name: 'slack', status: 'failed', tools: [], failure: 'missing token' },
-      { name: 'linear', status: 'disabled', tools: [] },
-      { name: 'figma', status: 'disabled', tools: [] },
+      {
+        name: 'slack',
+        status: 'failed',
+        tools: [],
+        failure: 'missing token',
+        sourcePath: '/project/.agents/mcp.json',
+      },
+      {
+        name: 'linear',
+        status: 'disabled',
+        tools: [],
+        sourcePath: '/user/.agents/mcp.json',
+      },
+      {
+        name: 'figma',
+        status: 'disabled',
+        tools: [],
+        sourcePath: '/project/.agents/mcp.json',
+      },
     ]);
   });
 });

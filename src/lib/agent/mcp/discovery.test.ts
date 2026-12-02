@@ -5,15 +5,16 @@ import type { mcp } from './types';
 
 const testCwd = '/project';
 const mcpFilePath = path.join(testCwd, '.agents', 'mcp.json');
+const userMcpFilePath = path.join('/user-mcp-test', '.agents', 'mcp.json');
 const missingEnvVar = 'ECA_PROBE_MISSING_SECRET';
 const presentEnvVar = 'ECA_PROBE_PRESENT_SECRET';
 
-const mcpFilePathRef: { current?: string } = {};
+const mcpFilePathsRef: { current?: { user?: string; project?: string } } = {};
 const emitMessageMock = vi.fn<(message: unknown) => void>();
 
-vi.mock('../config-discovery', () => ({
-  getMcpFilePath: (cwd: string) =>
-    cwd === testCwd ? mcpFilePathRef.current : undefined,
+vi.mock('../config/discovery', () => ({
+  getMcpFilePaths: (cwd: string) =>
+    cwd === testCwd ? (mcpFilePathsRef.current ?? {}) : {},
 }));
 
 vi.mock('../../events/messaging', () => ({
@@ -38,15 +39,47 @@ function writeMcpConfig(servers: Record<string, unknown>): void {
   fakeFs.files.set(mcpFilePath, JSON.stringify({ mcpServers: servers }));
 }
 
+function writeUserMcpConfig(servers: Record<string, unknown>): void {
+  fakeFs.files.set(userMcpFilePath, JSON.stringify({ mcpServers: servers }));
+}
+
 beforeEach(() => {
   resetFakeFs();
   delete process.env[missingEnvVar];
   delete process.env[presentEnvVar];
   emitMessageMock.mockClear();
-  mcpFilePathRef.current = mcpFilePath;
+  mcpFilePathsRef.current = { project: mcpFilePath };
 });
 
 describe('discoverMcpConfigs', () => {
+  it('merges user-level and project-level servers with project precedence', async () => {
+    mcpFilePathsRef.current = { user: userMcpFilePath, project: mcpFilePath };
+    writeUserMcpConfig({
+      shared: { url: 'https://user.example.com/mcp' },
+      userOnly: { url: 'https://user-only.example.com/mcp' },
+    });
+    writeMcpConfig({
+      shared: { url: 'https://project.example.com/mcp' },
+    });
+
+    const { configs } = await discoverMcpConfigs(testCwd);
+
+    const byName = new Map(
+      configs.map(config => [config.name, config.config as mcp.UrlConfig])
+    );
+    expect([...byName.keys()].sort()).toEqual(['shared', 'userOnly']);
+    expect(byName.get('shared')?.url).toBe('https://project.example.com/mcp');
+    expect(byName.get('userOnly')?.url).toBe(
+      'https://user-only.example.com/mcp'
+    );
+
+    const sourceByServer = new Map(
+      configs.map(config => [config.name, config.sourcePath])
+    );
+    expect(sourceByServer.get('shared')).toBe(mcpFilePath);
+    expect(sourceByServer.get('userOnly')).toBe(userMcpFilePath);
+  });
+
   it('skips env resolution for disabled servers', async () => {
     writeMcpConfig({
       jetbrains: {
@@ -77,7 +110,7 @@ describe('discoverMcpConfigs', () => {
 
     expect(configs.map(config => config.name)).toEqual(['weather']);
     expect(failures).toEqual([]);
-    expect(disabled).toEqual([{ name: 'jetbrains' }]);
+    expect(disabled).toEqual([{ name: 'jetbrains', sourcePath: mcpFilePath }]);
   });
 
   it('reports a failing server and still loads the remaining ones', async () => {
@@ -94,6 +127,7 @@ describe('discoverMcpConfigs', () => {
     expect(configs.map(config => config.name)).toEqual(['weather']);
     expect(failures).toHaveLength(1);
     expect(failures[0]?.name).toBe('broken');
+    expect(failures[0]?.sourcePath).toBe(mcpFilePath);
   });
 
   it('resolves env placeholders in stdio command, args and env', async () => {

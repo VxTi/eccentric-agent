@@ -1,21 +1,29 @@
+import { type FilePath } from '../../utils/fs';
 import type { mcp } from './types';
-import { isNil } from '@vxti/typed';
+import { isNil, isNotNil } from '@vxti/typed';
 import { mapValues } from 'lodash-es';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { emitMessage } from '../../events/emitters/messaging';
 import { MessageType } from '../../types/messages';
 import { requiredEnv } from '../../env';
-import { getMcpFilePath } from '../config-discovery';
+import { getMcpFilePaths, type ScopedConfigPaths } from '../config/discovery';
 import { mcpConfigSchema, mcpServerConfigSchema } from './models';
 
 export interface DiscoveredMcpConfig {
   name: string;
   config: mcp.Config;
+  sourcePath: FilePath;
 }
 
 export interface DisabledMcpConfig {
   name: string;
+  sourcePath: string;
+}
+
+interface ScopedServerConfig {
+  value: unknown;
+  sourcePath: string;
 }
 
 export interface DiscoveredMcpConfigs {
@@ -27,10 +35,45 @@ export interface DiscoveredMcpConfigs {
 export async function discoverMcpConfigs(
   cwd: string
 ): Promise<DiscoveredMcpConfigs> {
-  const filePath = getMcpFilePath(cwd);
-  if (isNil(filePath) || !existsSync(filePath))
-    return { configs: [], failures: [], disabled: [] };
+  const servers = await readMcpServerConfigs(getMcpFilePaths(cwd));
+  if (isNil(servers)) return { configs: [], failures: [], disabled: [] };
 
+  return partitionServerConfigs(servers);
+}
+
+// User-level config first, project-level last, so a server name defined in
+// both levels resolves to the project definition.
+async function readMcpServerConfigs(
+  paths: ScopedConfigPaths
+): Promise<Record<string, ScopedServerConfig> | undefined> {
+  const filePaths = existingPaths([paths.user, paths.project]);
+  if (filePaths.length === 0) return;
+
+  const serverMaps = await Promise.all(
+    filePaths.map(async filePath => ({
+      filePath,
+      servers: await readServerConfigMap(filePath),
+    }))
+  );
+
+  const merged: Record<string, ScopedServerConfig> = {};
+  serverMaps.forEach(({ filePath, servers }) =>
+    Object.entries(servers).forEach(([name, value]) => {
+      merged[name] = { value, sourcePath: filePath };
+    })
+  );
+  return merged;
+}
+
+function existingPaths(paths: Array<string | undefined>): string[] {
+  return paths.filter(
+    (filePath): filePath is string => isNotNil(filePath) && existsSync(filePath)
+  );
+}
+
+async function readServerConfigMap(
+  filePath: string
+): Promise<Record<string, unknown>> {
   const content = await readFile(filePath, 'utf8');
   const json: unknown = JSON.parse(content);
   const parsed = mcpConfigSchema.safeParse(json);
@@ -39,15 +82,16 @@ export async function discoverMcpConfigs(
     return Promise.reject(parsed.error);
   }
 
-  return partitionServerConfigs(parsed.data.mcpServers);
+  return parsed.data.mcpServers;
 }
 
 export interface McpInitFailure {
   name: string;
   reason: string;
+  sourcePath: string;
 }
 
-function partitionServerConfigs(servers: Record<string, unknown>): {
+function partitionServerConfigs(servers: Record<string, ScopedServerConfig>): {
   configs: DiscoveredMcpConfig[];
   failures: McpInitFailure[];
   disabled: DisabledMcpConfig[];
@@ -56,15 +100,15 @@ function partitionServerConfigs(servers: Record<string, unknown>): {
   const disabled: DisabledMcpConfig[] = [];
 
   const configs = Object.entries(servers)
-    .map(([name, value]): DiscoveredMcpConfig | undefined => {
+    .map(([name, { value, sourcePath }]): DiscoveredMcpConfig | undefined => {
       // Disabled servers are skipped before parsing so their env vars are
       // never resolved — a missing var in a disabled entry must not fail
       // the file.
       if (isExplicitlyDisabled(value)) {
-        disabled.push({ name });
+        disabled.push({ name, sourcePath });
         return undefined;
       }
-      return parseServerConfig(name, value, failed);
+      return parseServerConfig(name, value, sourcePath, failed);
     })
     .filter((entry): entry is DiscoveredMcpConfig => !isNil(entry));
 
@@ -74,18 +118,23 @@ function partitionServerConfigs(servers: Record<string, unknown>): {
 function parseServerConfig(
   name: string,
   value: unknown,
+  sourcePath: string,
   failed: McpInitFailure[]
 ): DiscoveredMcpConfig | undefined {
   const parsed = mcpServerConfigSchema.safeParse(value);
   if (!parsed.success) {
-    failed.push({ name, reason: parsed.error.message });
+    failed.push({ name, reason: parsed.error.message, sourcePath });
     return undefined;
   }
 
   try {
-    return { name, config: resolveConfigEnv(parsed.data) };
+    return {
+      name,
+      config: resolveConfigEnv(parsed.data),
+      sourcePath,
+    };
   } catch (err) {
-    failed.push({ name, reason: failureReason(err) });
+    failed.push({ name, reason: failureReason(err), sourcePath });
     return undefined;
   }
 }

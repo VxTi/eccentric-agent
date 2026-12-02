@@ -1,32 +1,37 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgent } from '@__testutils__/agent-fixtures';
 import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentMemory } from './agent-memory';
+import { ConfigScope } from './config/types';
 
 const configDiscovery = vi.hoisted(() => ({
   cwd: undefined as string | undefined,
   baseDir: undefined as string | undefined,
+  userDir: undefined as string | undefined,
 }));
 
-vi.mock('./config-discovery', async () => {
+vi.mock('./config/discovery', async () => {
   const { existsSync } = await import('node:fs');
+
+  const memoryPathIn = (dir: string | undefined) => {
+    if (dir === undefined) return undefined;
+    const filePath = `${dir}/MEMORY.md`;
+    return existsSync(filePath) ? filePath : undefined;
+  };
   return {
-    getConfigBaseDir: (cwd: string) =>
-      cwd === configDiscovery.cwd ? configDiscovery.baseDir : undefined,
-    getMemoryFilePath: (cwd: string) => {
-      if (
-        cwd !== configDiscovery.cwd ||
-        configDiscovery.baseDir === undefined
-      ) {
-        return undefined;
-      }
-      const filePath = `${configDiscovery.baseDir}/MEMORY.md`;
-      return existsSync(filePath) ? filePath : undefined;
-    },
-    getMemorySaveFilePath: (cwd: string) =>
+    getMemoryFilePaths: (cwd: string) =>
       cwd === configDiscovery.cwd
-        ? `${configDiscovery.baseDir}/MEMORY.md`
-        : `${cwd}/.agents/MEMORY.md`,
+        ? {
+            user: memoryPathIn(configDiscovery.userDir),
+            project: memoryPathIn(configDiscovery.baseDir),
+          }
+        : {},
+    getMemorySaveFilePath: (cwd: string, scope?: string) =>
+      scope === 'user'
+        ? `${configDiscovery.userDir ?? '/user-home/.agents'}/MEMORY.md`
+        : cwd === configDiscovery.cwd && configDiscovery.baseDir !== undefined
+          ? `${configDiscovery.baseDir}/MEMORY.md`
+          : `${cwd}/.agents/MEMORY.md`,
   };
 });
 
@@ -44,6 +49,7 @@ vi.mock('node:fs/promises', async importOriginal => {
 
 const memoryCwd = '/project';
 const memoryDir = '/memory-test';
+const userMemoryDir = '/user-memory-test';
 
 beforeEach(() => {
   resetFakeFs();
@@ -149,12 +155,102 @@ describe('AgentMemory', () => {
   });
 });
 
+describe('AgentMemory across config levels', () => {
+  beforeEach(() => {
+    configDiscovery.cwd = memoryCwd;
+    configDiscovery.baseDir = memoryDir;
+    configDiscovery.userDir = userMemoryDir;
+  });
+
+  it('aggregates user-level and project-level memories', async () => {
+    fakeFs.files.set(
+      `${userMemoryDir}/MEMORY.md`,
+      '# Memory\n\n- Global: yes\n'
+    );
+    fakeFs.files.set(
+      `${memoryDir}/MEMORY.md`,
+      '# Memory\n\n- Local: also yes\n'
+    );
+
+    const memory = new AgentMemory(memoryCwd);
+    await memory.load();
+
+    expect(memory.memories).toEqual([
+      { title: 'Global', summary: 'yes' },
+      { title: 'Local', summary: 'also yes' },
+    ]);
+  });
+
+  it('a project memory replaces a user memory with the same title', async () => {
+    fakeFs.files.set(
+      `${userMemoryDir}/MEMORY.md`,
+      '# Memory\n\n- Dup: user version\n'
+    );
+    fakeFs.files.set(
+      `${memoryDir}/MEMORY.md`,
+      '# Memory\n\n- Dup: project version\n'
+    );
+
+    const memory = new AgentMemory(memoryCwd);
+    await memory.load();
+
+    expect(memory.memories).toEqual([
+      { title: 'Dup', summary: 'project version' },
+    ]);
+  });
+
+  it('a user-scoped save writes only the user file', async () => {
+    fakeFs.files.set(`${memoryDir}/MEMORY.md`, '# Memory\n\n- Local: kept\n');
+
+    const memory = new AgentMemory(memoryCwd);
+    await memory.load();
+    await memory.save(
+      { title: 'Global', summary: 'for every project' },
+      { scope: ConfigScope.USER }
+    );
+
+    expect(fakeFs.files.get(`${userMemoryDir}/MEMORY.md`)).toContain('Global');
+    expect(fakeFs.files.get(`${memoryDir}/MEMORY.md`)).toBe(
+      '# Memory\n\n- Local: kept\n'
+    );
+  });
+
+  it('a project-scoped save does not copy user memories into the project file', async () => {
+    fakeFs.files.set(
+      `${userMemoryDir}/MEMORY.md`,
+      '# Memory\n\n- Global: yes\n'
+    );
+
+    const memory = new AgentMemory(memoryCwd);
+    await memory.load();
+    await memory.save({ title: 'Local', summary: 'project only' });
+
+    const projectContent = fakeFs.files.get(`${memoryDir}/MEMORY.md`);
+    expect(projectContent).toContain('Local');
+    expect(projectContent).not.toContain('Global');
+  });
+
+  it('bootstraps the user save path when no user memory file exists', async () => {
+    const memory = new AgentMemory(memoryCwd);
+    await memory.load();
+    await memory.save(
+      { title: 'Global', summary: 'first global memory' },
+      { scope: ConfigScope.USER }
+    );
+
+    expect(fakeFs.files.get(`${userMemoryDir}/MEMORY.md`)).toContain(
+      'first global memory'
+    );
+  });
+});
+
 describe('Agent.memory', () => {
   const configDir = '/memory-config';
 
   beforeEach(() => {
     configDiscovery.cwd = configDir;
     configDiscovery.baseDir = configDir;
+    configDiscovery.userDir = undefined;
   });
 
   it('returns an AgentMemory instance', () => {

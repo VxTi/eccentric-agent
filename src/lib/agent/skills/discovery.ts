@@ -1,25 +1,52 @@
-import type { AgentSkill } from './model';
+import type { FilePath } from '../../utils/fs';
+import type { AgentSkill, SkillName } from './model';
 import { emitMessage } from '../../events/emitters/messaging';
 import { MessageType } from '../../types/messages';
-import { compact, isNil } from '@vxti/typed';
+import { compact, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { getSkillsRootDirPath } from '../config-discovery';
+import {
+  getSkillsRootDirPaths,
+  type ScopedConfigPaths,
+} from '../config/discovery';
 import { readSkillFile } from './parser';
 
 const SKILL_FILE_NAME = 'SKILL.md';
 
 export async function discoverSkillFiles(cwd: string): Promise<AgentSkill[]> {
-  const directoryPath = getSkillsRootDirPath(cwd);
-  if (isNil(directoryPath) || !existsSync(directoryPath)) {
-    return [];
-  }
+  const rootDirPaths = getScopedRootDirs(getSkillsRootDirPaths(cwd));
+  if (rootDirPaths.length === 0) return [];
 
+  const skillsPerRoot = await Promise.all(rootDirPaths.map(readSkillsFromPath));
+
+  return overrideByName(skillsPerRoot);
+}
+
+// User-level skills first, project-level last, so a skill name defined in
+// both levels resolves to the project definition.
+function getScopedRootDirs(paths: ScopedConfigPaths): string[] {
+  return [paths.user, paths.project].filter(
+    (directoryPath): directoryPath is string =>
+      isNotNil(directoryPath) && existsSync(directoryPath)
+  );
+}
+
+function overrideByName(skillGroups: AgentSkill[][]): AgentSkill[] {
+  const byName = new Map<SkillName, AgentSkill>();
+  skillGroups.forEach(group =>
+    group.forEach(skill => byName.set(skill.name, skill))
+  );
+  return [...byName.values()];
+}
+
+async function readSkillsFromPath(
+  directoryPath: FilePath
+): Promise<AgentSkill[]> {
   const entries = await readdir(directoryPath, { withFileTypes: true });
 
-  const skillFilePaths: string[] = [];
-  const skillDirPaths: string[] = [];
+  const skillFilePaths: FilePath[] = [];
+  const skillDirPaths: FilePath[] = [];
 
   entries.forEach(entry => {
     if (entry.isFile() && entry.name.endsWith('.md')) {
@@ -38,9 +65,9 @@ export async function discoverSkillFiles(cwd: string): Promise<AgentSkill[]> {
 }
 
 async function readDirectorySkill(
-  dirPath: string
-): Promise<AgentSkill | undefined> {
-  const skillFilePath = path.join(dirPath, SKILL_FILE_NAME);
+  dirPath: FilePath
+): Promise<Nullable<AgentSkill>> {
+  const skillFilePath: FilePath = path.join(dirPath, SKILL_FILE_NAME);
   if (!existsSync(skillFilePath)) return;
 
   const skill = await readSkillFile(skillFilePath);

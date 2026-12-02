@@ -1,4 +1,4 @@
-import { isNil } from '@vxti/typed';
+import { isNil, type Nullable } from '@vxti/typed';
 import fs from 'node:fs/promises';
 import { type AgentSkill, FrontMatterSchema } from './model';
 import { fromMarkdown } from 'mdast-util-from-markdown';
@@ -8,7 +8,7 @@ import { parse as parseYaml } from 'yaml';
 
 export async function readSkillFile(
   path: string
-): Promise<AgentSkill | undefined> {
+): Promise<Nullable<AgentSkill>> {
   const content = await fs.readFile(path, 'utf8');
 
   const tree = fromMarkdown(content, {

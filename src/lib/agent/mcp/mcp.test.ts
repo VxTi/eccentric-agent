@@ -56,6 +56,7 @@ function mockDiscoveredServers(
     configs: Object.entries(servers).map(([name, config]) => ({
       name,
       config,
+      sourcePath: `${testCwd}/.agents/mcp.json`,
     })),
     failures: [],
     disabled,
@@ -93,7 +94,14 @@ describe('loadMcpConfig', () => {
     );
 
     expect(servers.map(server => server.params.name)).toEqual(['weather']);
-    expect(failures).toEqual([{ name: 'broken', reason: 'connect failed' }]);
+    expect(servers[0]!.params.sourcePath).toBe(`${testCwd}/.agents/mcp.json`);
+    expect(failures).toEqual([
+      {
+        name: 'broken',
+        reason: 'connect failed',
+        sourcePath: `${testCwd}/.agents/mcp.json`,
+      },
+    ]);
     const failureMessage = emitMessageMock.mock.calls
       .map(([message]) => message as { content: string })
       .find(message => message.content.includes('broken'));
@@ -124,8 +132,8 @@ describe('loadMcpConfig', () => {
 
   it('passes through the disabled list from discovery unchanged', async () => {
     const disabled: DisabledMcpConfig[] = [
-      { name: 'jetbrains' },
-      { name: 'figma' },
+      { name: 'jetbrains', sourcePath: `${testCwd}/.agents/mcp.json` },
+      { name: 'figma', sourcePath: `${testCwd}/.agents/mcp.json` },
     ];
     mockDiscoveredServers(
       {
@@ -204,6 +212,7 @@ describe('MCP.close', () => {
     const mcp = new MCP({
       config: { url: 'https://example.com', transport: McpUrlTransport.HTTP },
       name: 'weather',
+      sourcePath: `${testCwd}/.agents/mcp.json`,
       client: { close: clientClose } as unknown as Client,
       transport: { close: transportClose } as unknown as Transport,
     });
@@ -219,6 +228,7 @@ describe('MCP.close', () => {
     const mcp = new MCP({
       config: { url: 'https://example.com', transport: McpUrlTransport.HTTP },
       name: 'weather',
+      sourcePath: `${testCwd}/.agents/mcp.json`,
       client: { close: clientClose } as unknown as Client,
       transport: {
         close: vi.fn().mockRejectedValue(new Error('transport close failed')),

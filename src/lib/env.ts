@@ -1,5 +1,5 @@
+import type { FilePath } from './utils/fs';
 import * as z from 'zod';
-import type { FilePath } from './types/types';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';

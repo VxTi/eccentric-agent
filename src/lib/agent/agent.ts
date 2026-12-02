@@ -1,4 +1,4 @@
-import type { FilePath } from '../types/types';
+import type { FilePath } from '../utils/fs';
 import {
   type EmittableMessage,
   type Message,

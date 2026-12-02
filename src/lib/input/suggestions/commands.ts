@@ -30,20 +30,24 @@ const SUPPORTED_COMMANDS = [
 ] as const satisfies Suggestion[];
 
 export function getCommandSuggestions(agent: Agent): Suggestion[] {
+  const builtIn: Suggestion[] = [...SUPPORTED_COMMANDS];
+  const skills: Suggestion[] = agent.skills.map(s => ({
+    value: s.name,
+    ...(s.inclusion === SkillInclusion.ALWAYS
+      ? {
+          disabled: true,
+          disabledReason: 'This skill is always enabled',
+        }
+      : {}),
+    description: ellipsize(s.description, 100, Position.END),
+  }));
+  const byName = (a: Suggestion, b: Suggestion) =>
+    a.value.localeCompare(b.value);
+
   return [
-    ...SUPPORTED_COMMANDS,
-    ...agent.skills.map(
-      (s): Suggestion => ({
-        value: s.name,
-        ...(s.inclusion === SkillInclusion.ALWAYS
-          ? {
-              disabled: true,
-              disabledReason: 'This skill is always enabled',
-            }
-          : {}),
-        description: ellipsize(s.description, 100, Position.END),
-      })
-    ),
+    ...builtIn.sort(byName),
+    ...skills.filter(s => !s.disabled).sort(byName),
+    ...skills.filter(s => s.disabled).sort(byName),
   ];
 }
 

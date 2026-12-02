@@ -43,12 +43,16 @@ export async function loadMcpConfig(
   const mcpList: MCP[] = [];
   const { configs, failures, disabled } = await discoverMcpConfigs(cwd);
 
-  for (const { name, config } of configs) {
-    const mcpResult = await MCP.create(name, config, signal);
+  for (const { name, config, sourcePath } of configs) {
+    const mcpResult = await MCP.create(name, config, sourcePath, signal);
     if (mcpResult.ok) {
       mcpList.push(mcpResult.data);
     } else {
-      failures.push({ name, reason: failureReason(mcpResult.error) });
+      failures.push({
+        name,
+        reason: failureReason(mcpResult.error),
+        sourcePath,
+      });
     }
   }
 
@@ -59,6 +63,7 @@ export async function loadMcpConfig(
 interface McpParams {
   config: mcp.Config;
   name: string;
+  sourcePath: string;
   client: Client;
   transport: Transport;
   authProvider?: LocalFileOAuthProvider;
@@ -114,6 +119,7 @@ export class MCP extends EventEmitter {
   static async create(
     name: string,
     config: mcp.Config,
+    sourcePath: string,
     signal: AbortSignal
   ): Promise<Result<MCP, unknown>> {
     try {
@@ -123,7 +129,14 @@ export class MCP extends EventEmitter {
         signal
       );
 
-      const mcp = new MCP({ config, name, client, transport, authProvider });
+      const mcp = new MCP({
+        config,
+        name,
+        sourcePath,
+        client,
+        transport,
+        authProvider,
+      });
 
       return Result.Ok(mcp);
     } catch (err: unknown) {

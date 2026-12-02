@@ -1,4 +1,5 @@
 import type { NotifierChannel } from '../../../../lib/events/notifier';
+import { ConfigScope } from '../../config/types';
 import type { ToolChannelParams } from '../tool-definition';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgent } from '@__testutils__/agent-fixtures';
@@ -7,22 +8,30 @@ import { saveMemory } from './memory';
 
 const configDiscovery = vi.hoisted(() => ({
   baseDir: undefined as string | undefined,
+  userDir: undefined as string | undefined,
 }));
 
-vi.mock('../../config-discovery', async () => {
+vi.mock('../../config/discovery', async () => {
   const { existsSync } = await import('node:fs');
+  const memoryPathIn = (dir: string | undefined) => {
+    if (dir === undefined) return undefined;
+    const filePath = `${dir}/MEMORY.md`;
+    return existsSync(filePath) ? filePath : undefined;
+  };
   return {
-    getConfigBaseDir: (cwd: string) =>
-      cwd === configDiscovery.baseDir ? configDiscovery.baseDir : undefined,
-    getMemoryFilePath: (cwd: string) => {
-      if (cwd !== configDiscovery.baseDir) return undefined;
-      const filePath = `${configDiscovery.baseDir}/MEMORY.md`;
-      return existsSync(filePath) ? filePath : undefined;
-    },
-    getMemorySaveFilePath: (cwd: string) =>
+    getMemoryFilePaths: (cwd: string) =>
       cwd === configDiscovery.baseDir
-        ? `${configDiscovery.baseDir}/MEMORY.md`
-        : `${cwd}/.agents/MEMORY.md`,
+        ? {
+            user: memoryPathIn(configDiscovery.userDir),
+            project: memoryPathIn(configDiscovery.baseDir),
+          }
+        : {},
+    getMemorySaveFilePath: (cwd: string, scope?: string) =>
+      scope === 'user'
+        ? `${configDiscovery.userDir ?? '/user-home/.agents'}/MEMORY.md`
+        : cwd === configDiscovery.baseDir
+          ? `${configDiscovery.baseDir}/MEMORY.md`
+          : `${cwd}/.agents/MEMORY.md`,
   };
 });
 
@@ -49,7 +58,7 @@ const fakeCwd = '/memory-tool-test';
 
 function run(
   agent: Parameters<typeof saveMemory.handle>[0]['agent'],
-  input: { title: string; summary: string }
+  input: { title: string; summary: string; scope?: ConfigScope }
 ): Promise<HandleResult> {
   return Promise.resolve(
     saveMemory.handle({
@@ -156,5 +165,33 @@ describe('save_memory across sessions', () => {
     const content = fakeFs.files.get(`${fakeCwd}/MEMORY.md`);
     expect(content).toContain('first');
     expect(content).toContain('second');
+  });
+
+  it('saves to the user-level file when the scope is user', async () => {
+    configDiscovery.userDir = '/user-memory-tool-test';
+    const agent = createAgent(fakeCwd);
+
+    await run(agent, {
+      title: 'Global',
+      summary: 'required to be global',
+      scope: ConfigScope.USER,
+    });
+
+    expect(fakeFs.files.get('/user-memory-tool-test/MEMORY.md')).toContain(
+      'required to be global'
+    );
+    expect(fakeFs.files.get(`${fakeCwd}/MEMORY.md`)).toBeUndefined();
+  });
+
+  it('saves to the project file when the scope is omitted', async () => {
+    configDiscovery.userDir = '/user-memory-tool-test';
+    const agent = createAgent(fakeCwd);
+
+    await run(agent, { title: 'Local', summary: 'project only' });
+
+    expect(fakeFs.files.get(`${fakeCwd}/MEMORY.md`)).toContain('project only');
+    expect(
+      fakeFs.files.get('/user-memory-tool-test/MEMORY.md')
+    ).toBeUndefined();
   });
 });
