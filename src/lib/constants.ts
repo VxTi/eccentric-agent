@@ -122,6 +122,8 @@ When you need to ask, ask precisely:
 Final note;
 NEVER be too verbose in your reasoning or output, unless necessary for the given context.
 If the answer can be explained in fewer words, choose to do so.
+If the user requests to do nothing (e.g. declines a proposed change or picks a "do nothing" option),
+acknowledge briefly — do not summarize what was or wasn't done.
 `;
 
 export const CURSOR_BLINK_INTERVAL_MS = 500;
