@@ -11,6 +11,7 @@ import { StatusFlag } from '../../../lib/agent/agent-base';
 import type { McpTool } from '../../../lib/agent/mcp/mcp';
 import { exitApp } from '../../../lib/state';
 import { Color } from '../../../lib/ui/colors';
+import { abbreviatePath, getProjectRoot } from '../../../lib/utils/fs';
 import { ellipsize, Position } from '../../../lib/utils/string-utils';
 import { useAppView } from '../../context/app-view-context';
 import { useAgentStatus } from '../../hooks';
@@ -32,8 +33,8 @@ enum McpView {
 const LEFT_PANE_PERCENT = 45;
 const MARKER_WIDTH = 2;
 const MIN_SUFFIX_WIDTH = 12;
-const VIEW_CHROME_ROWS = 6;
-const DETAIL_CHROME_ROWS = 3;
+const VIEW_CHROME_ROWS = 5;
+const PANE_BORDER_ROWS = 2;
 
 const STATUS_MARKERS: Record<McpEntryStatus, string> = {
   loaded: '●',
@@ -64,7 +65,12 @@ export function McpScreen(): ReactNode {
   const selectedIndex = clampIndex(selected, entries.length);
   const selectedEntry = entries[selectedIndex];
   const listRows = Math.max(1, rows - VIEW_CHROME_ROWS);
-  const detailRows = Math.max(1, listRows - DETAIL_CHROME_ROWS);
+  const detailHeaderRows =
+    1 + (isNonEmptyString(selectedEntry?.sourcePath) ? 1 : 0);
+  const detailRows = Math.max(
+    1,
+    listRows - PANE_BORDER_ROWS - detailHeaderRows
+  );
   const maxDetailScroll = Math.max(
     0,
     (selectedEntry?.tools.length ?? 0) - detailRows
@@ -182,7 +188,6 @@ export function McpScreen(): ReactNode {
           )}
         </Box>
         <Box
-          ref={detailContainerRef}
           flexGrow={1}
           minHeight={0}
           flexDirection="column"
@@ -202,16 +207,24 @@ export function McpScreen(): ReactNode {
               <Text bold>{selectedEntry.name}</Text>
               {isNonEmptyString(selectedEntry.sourcePath) && (
                 <Text color={Color.DISABLED_FG}>
-                  {selectedEntry.sourcePath}
+                  {abbreviatePath(selectedEntry.sourcePath, getProjectRoot())}
                 </Text>
               )}
-              <ServerListView
-                entry={selectedEntry}
-                loading={loading}
-                top={detailTopClamped}
-                onScrollTopChange={setDetailTop}
-                containerRef={detailContainerRef}
-              />
+              <Box
+                ref={detailContainerRef}
+                flexGrow={1}
+                minHeight={0}
+                flexDirection="column"
+                overflow="hidden"
+              >
+                <ServerListView
+                  entry={selectedEntry}
+                  loading={loading}
+                  top={detailTopClamped}
+                  onScrollTopChange={setDetailTop}
+                  containerRef={detailContainerRef}
+                />
+              </Box>
             </>
           )}
         </Box>

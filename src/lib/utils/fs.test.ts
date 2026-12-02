@@ -1,8 +1,9 @@
 import { readFile, writeFile } from 'fs/promises';
+import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
-import { FileMutex } from './fs';
+import { abbreviatePath, FileMutex, getProjectRoot } from './fs';
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -112,5 +113,64 @@ describe('FileGate', () => {
     await expect(
       gate.lockFiles([filePath, filePath], () => Promise.resolve('ok'))
     ).resolves.toBe('ok');
+  });
+});
+
+describe('abbreviatePath', () => {
+  const home = homedir();
+  const project = '/work/app';
+
+  it('replaces the project root with <project>', () => {
+    expect(abbreviatePath('/work/app/.agents/mcp.json', project)).toBe(
+      '<project>/.agents/mcp.json'
+    );
+  });
+
+  it('replaces the home directory with ~', () => {
+    expect(abbreviatePath(`${home}/.agents/mcp.json`, project)).toBe(
+      '~/.agents/mcp.json'
+    );
+  });
+
+  it('prefers <project> when the path is inside both home and project', () => {
+    expect(
+      abbreviatePath(
+        `${home}/Projects/app/.agents/mcp.json`,
+        `${home}/Projects/app`
+      )
+    ).toBe('<project>/.agents/mcp.json');
+  });
+
+  it('leaves paths outside home and project untouched', () => {
+    expect(abbreviatePath('/opt/tools/mcp.json', project)).toBe(
+      '/opt/tools/mcp.json'
+    );
+  });
+
+  it('does not match bases that only share leading characters', () => {
+    expect(abbreviatePath('/work/app2/mcp.json', project)).toBe(
+      '/work/app2/mcp.json'
+    );
+  });
+
+  it('replaces a path that is exactly the project root', () => {
+    expect(abbreviatePath(project, project)).toBe('<project>');
+  });
+});
+
+describe('getProjectRoot', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('prefers ECA_CWD over the process working directory', () => {
+    vi.stubEnv('ECA_CWD', '/work/app');
+    expect(getProjectRoot()).toBe('/work/app');
+  });
+
+  it('falls back to CWD when ECA_CWD is unset', () => {
+    vi.stubEnv('ECA_CWD', undefined);
+    vi.stubEnv('CWD', '/work/fallback');
+    expect(getProjectRoot()).toBe('/work/fallback');
   });
 });
