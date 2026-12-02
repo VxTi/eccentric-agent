@@ -15,15 +15,21 @@ vi.mock('@modelcontextprotocol/client', () => ({
     connect = connectMock;
     async close(): Promise<void> {}
   },
-  SSEClientTransport: class {},
-  StreamableHTTPClientTransport: class {},
+  SSEClientTransport: class {
+    async close(): Promise<void> {}
+  },
+  StreamableHTTPClientTransport: class {
+    async close(): Promise<void> {}
+  },
   UnauthorizedError: class extends Error {},
   createMiddleware: (middleware: unknown) => middleware,
   applyMiddlewares: () => (fetchFn: unknown) => fetchFn,
 }));
 
 vi.mock('@modelcontextprotocol/client/stdio', () => ({
-  StdioClientTransport: class {},
+  StdioClientTransport: class {
+    async close(): Promise<void> {}
+  },
 }));
 
 vi.mock('./oauth-provider', () => ({
@@ -171,7 +177,7 @@ describe('connectClient', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
-  it('rethrows the original error when the caller aborts', async () => {
+  it('closes the transport and rethrows when the caller aborts', async () => {
     const controller = new AbortController();
     controller.abort();
     const client = {
@@ -179,13 +185,48 @@ describe('connectClient', () => {
         init.signal.aborted
           ? Promise.reject(new Error('aborted'))
           : Promise.resolve(),
+      close: vi.fn().mockResolvedValue(undefined),
     } as unknown as Client;
-    const close = vi.fn();
+    const close = vi.fn().mockResolvedValue(undefined);
     const transport = { close } as unknown as Transport;
 
     await expect(
       connectClient(client, transport, controller.signal, 10_000)
     ).rejects.toThrow('aborted');
-    expect(close).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+  });
+});
+
+describe('MCP.close', () => {
+  it('closes both the transport and the client', async () => {
+    const transportClose = vi.fn().mockResolvedValue(undefined);
+    const clientClose = vi.fn().mockResolvedValue(undefined);
+    const mcp = new MCP({
+      config: { url: 'https://example.com', transport: McpUrlTransport.HTTP },
+      name: 'weather',
+      client: { close: clientClose } as unknown as Client,
+      transport: { close: transportClose } as unknown as Transport,
+    });
+
+    await expect(mcp.close()).resolves.toBeUndefined();
+
+    expect(transportClose).toHaveBeenCalledOnce();
+    expect(clientClose).toHaveBeenCalledOnce();
+  });
+
+  it('still closes the client when closing the transport fails', async () => {
+    const clientClose = vi.fn().mockResolvedValue(undefined);
+    const mcp = new MCP({
+      config: { url: 'https://example.com', transport: McpUrlTransport.HTTP },
+      name: 'weather',
+      client: { close: clientClose } as unknown as Client,
+      transport: {
+        close: vi.fn().mockRejectedValue(new Error('transport close failed')),
+      } as unknown as Transport,
+    });
+
+    await expect(mcp.close()).resolves.toBeUndefined();
+
+    expect(clientClose).toHaveBeenCalledOnce();
   });
 });

@@ -16,25 +16,31 @@ export interface GitInfo {
   ignored: Set<string>; // Serialized as an array for Redux safety
 }
 
+// Inferred (not `ExecOptions`) so promisify picks the `stdout: string` overload.
+function execOpts(cwd: string, signal?: AbortSignal) {
+  return { cwd, timeout: 2000, signal };
+}
+
 export async function getCurrentBranch(
-  cwd: string
+  cwd: string,
+  signal?: AbortSignal
 ): Promise<Nullable<NonEmptyString>> {
-  const execOpts = { cwd, timeout: 2000 };
-  return await execute('git branch --show-current', execOpts)
+  return await execute('git branch --show-current', execOpts(cwd, signal))
     .then(res => toNonEmptyString(res.stdout.trim()))
     .catch(() => undefined);
 }
 
-export async function getGitInfo(cwd: string): Promise<GitInfo> {
-  const execOpts = { cwd, timeout: 2000 };
-
+export async function getGitInfo(
+  cwd: string,
+  signal?: AbortSignal
+): Promise<GitInfo> {
   const [currentBranch, repoName, gitIgnored] = await Promise.all([
-    getCurrentBranch(cwd),
-    execute('git rev-parse --show-toplevel', execOpts)
+    getCurrentBranch(cwd, signal),
+    execute('git rev-parse --show-toplevel', execOpts(cwd, signal))
       .then(res => toNonEmptyString(path.basename(res.stdout.trim())))
       .catch(() => undefined),
 
-    execute('git check-ignore *', execOpts)
+    execute('git check-ignore *', execOpts(cwd, signal))
       .then(
         res =>
           new Set(

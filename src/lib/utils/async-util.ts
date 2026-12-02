@@ -1,4 +1,4 @@
-import { isNil } from '@vxti/typed';
+import { isNil, isNotNil } from '@vxti/typed';
 
 export function sleepFor(ms: number, signal?: AbortSignal): Promise<void> {
   if (isNil(signal)) {
@@ -19,6 +19,24 @@ export function sleepFor(ms: number, signal?: AbortSignal): Promise<void> {
     };
     signal.addEventListener('abort', onAbort, { once: true });
   });
+}
+
+export interface RunIntervalParams {
+  task: () => Promise<void> | void;
+  intervalMs: number;
+  signal?: AbortSignal;
+}
+
+export async function runInterval({
+  task,
+  intervalMs,
+  signal,
+}: RunIntervalParams): Promise<void> {
+  if (isNotNil(signal) && signal.aborted) throw abortErrorOf(signal);
+  for (;;) {
+    await sleepFor(intervalMs, signal);
+    await task();
+  }
 }
 
 function abortErrorOf(signal: AbortSignal): Error {

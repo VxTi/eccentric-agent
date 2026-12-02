@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sleepFor } from './async-util';
+import { runInterval, sleepFor } from './async-util';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -43,5 +43,59 @@ describe('sleepFor', () => {
     controller.abort();
     await sleep.catch((error: unknown) => error);
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('runInterval', () => {
+  it('runs the task once per interval tick', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    let runs = 0;
+    const interval = runInterval({
+      task: () => {
+        runs += 1;
+      },
+      intervalMs: 1_000,
+      signal: controller.signal,
+    });
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(runs).toBe(3);
+
+    controller.abort();
+    await expect(interval).rejects.toMatchInlineSnapshot(
+      `[AbortError: This operation was aborted]`
+    );
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps running while the task is awaited before the next tick', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const completionOrder: string[] = [];
+    const interval = runInterval({
+      task: async () => {
+        await Promise.resolve();
+        completionOrder.push('tick');
+      },
+      intervalMs: 1_000,
+      signal: controller.signal,
+    });
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(completionOrder).toEqual(['tick', 'tick']);
+
+    controller.abort();
+    await interval.catch((error: unknown) => error);
+  });
+
+  it('rejects immediately when the signal is already aborted', async () => {
+    await expect(
+      runInterval({
+        task: () => undefined,
+        intervalMs: 1_000,
+        signal: AbortSignal.abort(),
+      })
+    ).rejects.toMatchInlineSnapshot(`[AbortError: This operation was aborted]`);
   });
 });

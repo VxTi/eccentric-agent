@@ -49,6 +49,13 @@ interface QueuedMessage extends SubmitMessageOptions {
   message: string;
 }
 
+interface AgentProps {
+  signal: AbortSignal;
+  cwd: string;
+  gitIgnore?: Set<string>;
+  sessionId?: string;
+}
+
 export class Agent extends AgentBase {
   // Per-turn abort signal: lets the UI interrupt the active request without
   // tearing down the process, which the app-lifetime signal does.
@@ -57,13 +64,13 @@ export class Agent extends AgentBase {
   private _requestController?: AbortController;
   public readonly sessionId: string;
 
-  public constructor(
-    appSignal: AbortSignal,
-    cwd: string,
-    gitIgnore: Set<string> = new Set(),
-    sessionId?: string
-  ) {
-    super({ signal: appSignal, cwd, toolset: {} });
+  public constructor({
+    sessionId,
+    signal,
+    gitIgnore = new Set(),
+    cwd,
+  }: AgentProps) {
+    super({ signal, cwd, toolset: {} });
     this.sessionId = sessionId ?? uuid();
     this._toolset = makeToolSet(
       toolRegistry,
@@ -81,11 +88,9 @@ export class Agent extends AgentBase {
         memories: this.memory.memories,
       })
     );
-    appSignal.addEventListener(
-      'abort',
-      () => this._requestController?.abort(),
-      { once: true }
-    );
+    signal.addEventListener('abort', () => this._requestController?.abort(), {
+      once: true,
+    });
   }
 
   public clear(): void {

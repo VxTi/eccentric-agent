@@ -97,6 +97,20 @@ export class MCP extends EventEmitter {
     }
   }
 
+  /**
+   * Closes the transport before the client so a stdio child process is
+   * terminated by its own transport and the client does not observe a
+   * half-closed connection while shutting down.
+   */
+  async close(): Promise<void> {
+    // Best-effort teardown: a failed close must not mask the next one or
+    // abort the shutdown of the remaining servers.
+    await Promise.allSettled([
+      this.params.transport.close(),
+      this.params.client.close(),
+    ]);
+  }
+
   static async create(
     name: string,
     config: mcp.Config,
@@ -108,11 +122,6 @@ export class MCP extends EventEmitter {
         config,
         signal
       );
-
-      signal.addEventListener('abort', async () => {
-        await transport.close();
-        await client.close();
-      });
 
       const mcp = new MCP({ config, name, client, transport, authProvider });
 
@@ -229,8 +238,8 @@ export class MCP extends EventEmitter {
 /**
  * Connects with a hard timeout so a server that never completes the MCP
  * handshake (e.g. a stdio server running in HTTP mode) cannot stall the
- * whole pipeline. Only a timeout closes the transport; a caller abort is
- * handled by the abort listener registered in `MCP.create`.
+ * whole pipeline. Any connect failure — including a caller abort — closes
+ * the transport; teardown after a successful connect is `MCP.close`.
  */
 export async function connectClient(
   client: Client,
@@ -259,10 +268,7 @@ export async function connectClient(
   try {
     await Promise.race([connectPromise, timeoutPromise]);
   } catch (err) {
-    if (signal.aborted || !timeout.aborted) throw err;
-
-    await transport.close();
-    await client.close();
+    await Promise.allSettled([transport.close(), client.close()]);
     throw err;
   }
 }

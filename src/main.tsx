@@ -11,6 +11,7 @@ import { EventWrapperProvider } from './rendering/context/input-event-context';
 import { App } from './rendering/components/app';
 import { terminalRenderer } from './rendering/terminal-markdown-renderer/markdown-renderer';
 import { createInkStdin } from './lib/mouse-input';
+import { v7 as uuid } from 'uuid';
 import { loadEnv } from './lib/env';
 import chalk from 'chalk';
 
@@ -33,9 +34,18 @@ async function main(): Promise<void> {
   if (!stdin.isTTY) {
     throw new Error('stdin not a TTY. CLI need interactive terminal.\n');
   }
-  defaultController.signal.addEventListener('abort', () => handleExit());
 
-  const agent = new Agent(defaultController.signal, workingDirectory);
+  const sessionId = process.env.ECA_SESSION_ID ?? uuid();
+
+  const agent = new Agent({
+    signal: defaultController.signal,
+    cwd: workingDirectory,
+    sessionId,
+  });
+
+  defaultController.signal.addEventListener('abort', () => {
+    void exitGracefully(agent);
+  });
 
   const { waitUntilExit } = render(
     <Provider store={store}>
@@ -94,8 +104,21 @@ main()
     process.exit(1);
   });
 
-function handleExit(statusCode = 0): void {
+// Every quit path (Ctrl+C, `/exit`, SIGINT/SIGTERM) aborts the shared app
+// controller, so this is the single shutdown point. It must close the MCP
+// connections before `process.exit`, which does not wait for pending async
+// work — a stdio server would otherwise be left running.
+const SHUTDOWN_TIMEOUT_MS = 5_000;
+
+async function exitGracefully(agent: Agent): Promise<void> {
   // Signal-driven exits skip the post-`waitUntilExit()` reset above.
   stdout.write(DISABLE_MOUSE_REPORTING);
-  process.exit(statusCode);
+
+  const closeAll = agent.mcpRegistry.close();
+  const timeout = new Promise<void>(resolve => {
+    setTimeout(resolve, SHUTDOWN_TIMEOUT_MS).unref();
+  });
+
+  await Promise.race([closeAll, timeout]);
+  process.exit(0);
 }

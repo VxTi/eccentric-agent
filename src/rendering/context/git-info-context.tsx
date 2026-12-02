@@ -5,11 +5,15 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { isNil } from '@vxti/typed';
+import { runInterval } from '../../lib/utils/async-util';
 import {
   getCurrentBranch,
   getGitInfo,
   type GitInfo,
 } from '../../lib/utils/git';
+
+const BRANCH_REFRESH_INTERVAL_MS = 5000;
 
 export interface GitInfoContextInstance {
   gitInfo?: GitInfo;
@@ -32,29 +36,38 @@ export function GitInfoProvider({
   });
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
 
-    getGitInfo(cwd)
+    getGitInfo(cwd, signal)
       .then(gitInfo => {
-        if (!cancelled) setState({ gitInfo, loading: false });
+        if (!signal.aborted) setState({ gitInfo, loading: false });
       })
       .catch(() => {
-        if (!cancelled) setState({ loading: false });
+        if (!signal.aborted) setState({ loading: false });
       });
 
-    setTimeout(() => {
-      getCurrentBranch(cwd)
-        .then(branch => {
-          if (!cancelled) setState(prev => ({ ...prev, branch }));
-        })
-        .catch(() => {
-          if (!cancelled) setState(prev => ({ ...prev, branch: undefined }));
-        });
-    }, 5000);
+    void runInterval({
+      task: async () => {
+        const branch = await getCurrentBranch(cwd, signal).catch(
+          () => undefined
+        );
+        if (signal.aborted) return;
+        setState(prev => ({
+          ...prev,
+          gitInfo: isNil(prev.gitInfo)
+            ? undefined
+            : { ...prev.gitInfo, currentBranch: branch },
+        }));
+      },
+      intervalMs: BRANCH_REFRESH_INTERVAL_MS,
+      signal,
+    }).catch(() => {
+      // Aborting on cleanup is the only rejection path: the task handles
+      // its own git errors.
+    });
 
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [cwd]);
 
   const value = useMemo(() => state, [state]);

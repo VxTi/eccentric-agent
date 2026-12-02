@@ -14,7 +14,7 @@ export function mockSuccessfulStream(
 }
 
 export function createAgent(cwd: string = '/tmp/eccentric-test'): Agent {
-  return new Agent(new AbortController().signal, cwd);
+  return new Agent({ signal: new AbortController().signal, cwd });
 }
 
 export function makeSkill(input: {

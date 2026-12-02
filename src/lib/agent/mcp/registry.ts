@@ -6,19 +6,19 @@ export class McpRegistry {
   private _failures: McpInitFailure[] = [];
   private _disabled: DisabledMcpConfig[] = [];
 
-  register(server: MCP): void {
+  public register(server: MCP): void {
     this._servers.add(server);
   }
 
-  get servers(): MCP[] {
+  public get servers(): MCP[] {
     return Array.from(this._servers);
   }
 
-  get failures(): McpInitFailure[] {
+  public get failures(): McpInitFailure[] {
     return this._failures;
   }
 
-  get disabled(): DisabledMcpConfig[] {
+  public get disabled(): DisabledMcpConfig[] {
     return this._disabled;
   }
 
@@ -26,12 +26,16 @@ export class McpRegistry {
    * Clears previously reported failures up front so a failed load leaves an
    * empty failure list (prior servers are kept, matching existing behavior).
    */
-  async load(cwd: string, signal: AbortSignal): Promise<void> {
+  public async load(cwd: string, signal: AbortSignal): Promise<void> {
     this._failures = [];
     this._disabled = [];
     const { servers, failures, disabled } = await loadMcpConfig(cwd, signal);
     this._failures = failures;
     this._disabled = disabled;
     servers.forEach(server => this.register(server));
+  }
+
+  public async close(): Promise<void> {
+    await Promise.allSettled(this.servers.map(server => server.close()));
   }
 }
