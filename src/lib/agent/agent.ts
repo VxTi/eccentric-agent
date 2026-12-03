@@ -61,7 +61,6 @@ export class Agent extends AgentBase {
   // tearing down the process, which the app-lifetime signal does.
   private readonly _messageQueue: Queue<QueuedMessage> =
     new Queue<QueuedMessage>();
-  private _requestController?: AbortController;
   public readonly sessionId: string;
 
   public constructor({
@@ -108,15 +107,6 @@ export class Agent extends AgentBase {
       this._signal,
       'Context compacted — earlier conversation summarized.'
     );
-  }
-
-  /**
-   * Interrupts the in-flight turn, if any. The partial response is discarded
-   * and the agent returns to idle, ready for the next message.
-   */
-  public cancelStreaming(): void {
-    this._requestController?.abort();
-    this.status.clear(StatusFlag.STREAMING);
   }
 
   public get streaming(): boolean {

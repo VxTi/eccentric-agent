@@ -18,7 +18,7 @@ import { exitApp } from '../../../lib/state';
 import { Color } from '../../../lib/ui/colors';
 import { useInputArea } from '../../context/user-input-context';
 import { useInputRequest } from '../../context/user-input-request-context';
-import { useAgent, useKeyPress } from '../../hooks';
+import { useKeyPress } from '../../hooks';
 import { parseMarkdown } from '../../terminal-markdown-renderer/markdown-renderer';
 import { Button, useButtonState } from '../primitives/button';
 import { DotSeparator } from '../primitives/separator';
@@ -35,7 +35,6 @@ import { TextButton } from '../primitives/text-button';
 const PARSE_WIDTH_BORDER_RESERVE = 2;
 
 export function UserInputRequestDialog(): ReactNode {
-  const { agent } = useAgent();
   const { setInputRequest } = useInputArea();
   const {
     request: { allowMultiple, allowTextInput, cancellable, options, channelId },
@@ -89,13 +88,13 @@ export function UserInputRequestDialog(): ReactNode {
     [channelId, resetInputRequestState]
   );
 
-  // Dismisses without answering: the awaiting caller is settled as cancelled
-  // and the agent's in-flight turn is interrupted.
+  // Dismisses without answering: the awaiting caller is settled as cancelled.
+  // Interrupting the agent is the caller's decision — e.g. the prompt tool
+  // cancels streaming when its request is dismissed — not the dialog's.
   const cancelInputRequest = useCallback(() => {
     emitEvent(EventName.INPUT_RESPONSE, [{ cancelled: true }], channelId);
-    agent.cancelStreaming();
     resetInputRequestState();
-  }, [agent, channelId, resetInputRequestState]);
+  }, [channelId, resetInputRequestState]);
 
   const handleSubmit = useCallback(() => {
     const selectedIndices = [...activeIndices.entries()]

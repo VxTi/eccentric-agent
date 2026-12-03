@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   emitEvent,
   EventName,
@@ -18,10 +18,11 @@ const input = {
   selectMultiple: false,
 };
 
+const cancelStreaming = vi.fn();
 const handleProps: Omit<HandleInput, 'input'> = {
   channel: {} as never,
   signal: new AbortController().signal,
-  agent: {} as never,
+  agent: { cancelStreaming } as never,
 };
 
 async function runTool(emitResponse: (channelId: string) => void) {
@@ -45,6 +46,7 @@ async function runTool(emitResponse: (channelId: string) => void) {
 describe('promptUserOptions', () => {
   afterEach(() => {
     handleProps.signal = new AbortController().signal;
+    cancelStreaming.mockClear();
   });
 
   it('returns the selected id and label', async () => {
@@ -65,9 +67,10 @@ describe('promptUserOptions', () => {
         context: { question: 'Which approach?' },
       },
     });
+    expect(cancelStreaming).not.toHaveBeenCalled();
   });
 
-  it('returns an error result when the user cancels the dialog', async () => {
+  it('interrupts the agent stream when the user cancels the dialog', async () => {
     const result = await runTool(channelId =>
       emitEvent(EventName.INPUT_RESPONSE, [{ cancelled: true }], channelId)
     );
@@ -76,6 +79,7 @@ describe('promptUserOptions', () => {
       ok: false,
       error: 'User cancelled the input request.',
     });
+    expect(cancelStreaming).toHaveBeenCalledOnce();
   });
 
   it('returns an error result when the signal aborts', async () => {

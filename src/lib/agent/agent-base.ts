@@ -121,6 +121,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   protected readonly _signal: AbortSignal;
 
   protected _toolset?: ToolSet;
+  protected _requestController?: AbortController;
   protected _status: BitSet<StatusFlag> = new BitSet<StatusFlag>(
     StatusFlag.NONE
   );
@@ -393,6 +394,15 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
 
   public get status(): BitSet<StatusFlag> {
     return this._status;
+  }
+
+  /**
+   * Interrupts the in-flight turn, if any. The partial response is discarded
+   * and the agent returns to idle, ready for the next message.
+   */
+  public cancelStreaming(): void {
+    this._requestController?.abort();
+    this.status.clear(StatusFlag.STREAMING);
   }
 }
 

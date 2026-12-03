@@ -80,7 +80,11 @@ export const promptUserOptions = createTool({
   inputSchema,
   outputSchema,
 
-  async handle({ input: { options, question, selectMultiple }, signal }) {
+  async handle({
+    input: { options, question, selectMultiple },
+    signal,
+    agent,
+  }) {
     const duplicatesRes = checkForDuplicates(options);
     if (!duplicatesRes.ok) return duplicatesRes;
 
@@ -95,7 +99,10 @@ export const promptUserOptions = createTool({
     }).catch(() => undefined);
 
     // A user cancellation resolves (not rejects) with a `[cancelled: true]`
-    // entry whose value/label are undefined — treat it as an error result.
+    // entry whose value/label are undefined — treat it as an error result,
+    // and interrupt the turn: the user dismissed the prompt to stop the agent.
+    if (chosen?.[0].cancelled) agent.cancelStreaming();
+
     if (!chosen || chosen[0].cancelled) {
       return Result.Error(
         signal.aborted
