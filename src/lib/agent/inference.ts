@@ -1,4 +1,5 @@
 import {
+  type Experimental_DecisionQuestion,
   type LanguageModel,
   generateText as aisdkGenerateText,
   Output,
@@ -107,9 +108,14 @@ export async function generateText<T>({
   return output;
 }
 
-export function decide(...args: Parameters<typeof experimental_decide>) {
+export function decide<
+  const Questions extends Record<string, Experimental_DecisionQuestion>,
+>(...args: Parameters<typeof experimental_decide<Questions>>) {
   return experimental_decide(...args);
 }
+
+/** Default decision model for cheap classification calls (`decide`). */
+export const DECISION_MODEL_ID = 'typesafe-ai/jev-1.14.0';
 
 const SIMPLE_MODEL_ID = 'zai/glm-5.3-flash';
 const COMPLEX_MODEL_ID = 'alibaba/qwen3.8-omni-flash';

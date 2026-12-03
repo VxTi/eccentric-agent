@@ -6,24 +6,8 @@
         "IJ_MCP_SERVER_PROJECT_PATH": "/Users/luca/Projects/Personal/eccentric-agent"
       }
     },
-    "atlassian-jira": {
-      "disabled": false,
-      "command": "npx",
-      "args": [
-        "-y",
-        "mcp-remote@latest",
-        "https://mcp.atlassian.com/v1/mcp/authv2"
-      ],
-      "autoApprove": [
-        "getJiraIssue",
-        "getJiraProjectIssueTypesMetadata",
-        "getIssueLinkTypes",
-        "getJiraIssueTypeMetaWithFields",
-        "getTransitionsForJiraIssue"
-      ]
-    },
     "github": {
-      "disabled": true,
+      "disabled": false,
       "url": "https://api.githubcopilot.com/mcp/",
       "headers": {
         "Authorization": "Bearer $GITHUB_PAT"

@@ -1,13 +1,7 @@
-import {
-  hasArrayLength,
-  isEmptyArray,
-  isNil,
-  isNonEmptyString,
-  isNotNil,
-} from '@vxti/typed';
+import { hasArrayLength, isEmptyArray, isNil, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
 import { Result } from '../../../../result';
-import { generateText, TaskComplexity } from '../../../inference';
+import { DECISION_MODEL_ID, decide } from '../../../inference';
 import { getMCPServer, type MCP, type McpTool } from '../../../mcp/mcp';
 import { createTool } from '../../tool-definition';
 
@@ -36,17 +30,81 @@ const outputSchema = z.object({
   resolvedBy: z.enum(['only-tool', 'exact-name', 'llm', 'none']),
 });
 
-const selectionSchema = z.object({
-  toolName: z
-    .string()
-    .nullable()
-    .describe(
-      "The exact 'name' of the chosen tool from the provided list, or null if none plausibly fits."
-    ),
-  reasoning: z
-    .string()
-    .describe('Concise justification, one or two sentences.'),
-});
+const DECISION_TIMEOUT_MS = 10_000;
+const SELECTION_CONFIDENCE_THRESHOLD = 0.6;
+/** Not a valid MCP tool name, so it can never collide with a real tool. */
+const NO_MATCH_OPTION = '(none of these tools)';
+
+interface DecisionSelection {
+  tool: McpTool | undefined;
+  probability: number | undefined;
+}
+
+interface SelectToolWithDecisionModelParams {
+  mcpServer: string;
+  task: string;
+  tools: McpTool[];
+  signal: AbortSignal;
+}
+
+function buildToolCatalog(tools: McpTool[]): Record<string, string | null> {
+  return Object.fromEntries(
+    tools.map(t => [t.name, t.description?.trim().replace(/\s+/g, ' ') ?? null])
+  );
+}
+
+function formatConfidence(probability: number | undefined): string {
+  return isNil(probability) ? 'unknown' : `${Math.round(probability * 100)}%`;
+}
+
+function isConfidentSelection(probability: number | undefined): boolean {
+  // A provider that omits calibrated probabilities still returns a choice
+  // constrained to the catalog, so an absent score passes rather than
+  // failing every discovery call.
+  return isNil(probability) || probability >= SELECTION_CONFIDENCE_THRESHOLD;
+}
+
+/**
+ * Asks the decision model which tool best fits the task. The answer is
+ * constrained to the catalog plus a no-match option, so the model cannot
+ * invent tool names.
+ */
+async function selectToolWithDecisionModel({
+  mcpServer,
+  task,
+  tools,
+  signal,
+}: SelectToolWithDecisionModelParams): Promise<DecisionSelection> {
+  const { answers } = await decide({
+    model: DECISION_MODEL_ID,
+    state: `MCP server: ${mcpServer}\nTask: ${task}`,
+    questions: {
+      tool: {
+        type: 'choice' as const,
+        instructions:
+          'Which tool on this MCP server best fits the task? Choose the no-match option when nothing plausibly fits.',
+        criteria: {
+          ...buildToolCatalog(tools),
+          [NO_MATCH_OPTION]:
+            'No tool on this server plausibly matches the task.',
+        },
+      },
+    },
+    abortSignal: AbortSignal.any([
+      signal,
+      AbortSignal.timeout(DECISION_TIMEOUT_MS),
+    ]),
+    providerOptions: {
+      gateway: { zeroDataRetention: true },
+    },
+  });
+
+  const answer = answers.tool;
+  return {
+    tool: tools.find(t => t.name === answer.choice),
+    probability: answer.probabilities?.[answer.choice],
+  };
+}
 
 export async function listMcpTools(mcpServer: MCP): Promise<McpTool[]> {
   const all = new Map<string, McpTool>();
@@ -124,33 +182,20 @@ export const discoverMcpTool = createTool({
       });
     }
 
-    const catalog = tools
-      .map(
-        t =>
-          `- ${t.name}: ${t.description?.trim().replace(/\s+/g, ' ') ?? '(no description)'}`
-      )
-      .join('\n');
-
-    const { toolName, reasoning } = await generateText({
-      complexity: TaskComplexity.SIMPLE,
-      schema: selectionSchema,
+    const selection = await selectToolWithDecisionModel({
+      mcpServer,
+      task,
+      tools,
       signal,
-      systemPrompt:
-        'You select the single best MCP tool for a given task. Choose only from the provided list. If no tool is a plausible match, return null. Never invent tool names.',
-      prompt: `MCP server: ${mcpServer}\nTask: ${task}\n\nAvailable tools:${catalog}`,
     });
 
-    const selected = isNonEmptyString(toolName)
-      ? tools.find(t => t.name === toolName)
-      : undefined;
-
-    if (!selected) {
+    if (!selection.tool || !isConfidentSelection(selection.probability)) {
       return Result.Ok({
         data: {
           mcpServer,
-          reasoning: isNonEmptyString(reasoning)
-            ? reasoning
-            : 'No tool on this server plausibly matches the task.',
+          reasoning: isNil(selection.tool)
+            ? 'No tool on this server plausibly matches the task.'
+            : `Decision model picked "${selection.tool.name}" at only ${formatConfidence(selection.probability)} confidence.`,
           resolvedBy: 'none',
         },
       });
@@ -159,9 +204,9 @@ export const discoverMcpTool = createTool({
     return Result.Ok({
       data: {
         mcpServer,
-        toolName: selected.name,
-        description: selected.description,
-        reasoning,
+        toolName: selection.tool.name,
+        description: selection.tool.description,
+        reasoning: `Selected by decision model with ${formatConfidence(selection.probability)} confidence.`,
         resolvedBy: 'llm',
       },
     });

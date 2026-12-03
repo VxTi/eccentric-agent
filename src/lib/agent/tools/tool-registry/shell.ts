@@ -6,6 +6,7 @@ import * as z from 'zod';
 import { Result } from '../../../result';
 import { ellipsize, Position } from '../../../utils/string-utils';
 import { ConfigKey } from '../../agent-base';
+import { DECISION_MODEL_ID } from '../../inference';
 import { createTool, ToolSelectionOption } from '../tool-definition';
 
 const inputSchema = z.object({
@@ -44,8 +45,6 @@ const outputSchema = z.object({
     .describe('The exit code of the command. 0 indicates success.'),
 });
 
-/** Decision model used to classify command safety in Auto mode. */
-const DECISION_MODEL = 'typesafe-ai/jev-1.14.0';
 const DECISION_TIMEOUT_MS = 10_000;
 const COMMAND_CONFIDENCE_THRESHOLD = 0.6;
 const ALLOWED_COMMAND_PATTERNS: string[] = [];
@@ -65,7 +64,7 @@ export function isAllowedCommand(command: string): boolean {
  */
 async function isCommandSafe(command: string): Promise<boolean> {
   return await experimental_decide({
-    model: DECISION_MODEL,
+    model: DECISION_MODEL_ID,
     state: command,
     questions: {
       safe: {
