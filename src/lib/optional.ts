@@ -1,16 +1,13 @@
-import { isNil } from '@vxti/typed';
-
 export interface Optional<T> {
   hasValue: boolean;
-
   value(): T;
 }
 
-export function optional<T>(value: T | undefined = undefined): Optional<T> {
+export function optional<T>(value?: T): Optional<T> {
   return {
     hasValue: value !== undefined,
     value: () => {
-      if (isNil(value)) throw new Error('Optional value is undefined');
+      if (value === undefined) throw new Error('Optional value is undefined');
       return value;
     },
   };

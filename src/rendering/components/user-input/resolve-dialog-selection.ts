@@ -9,7 +9,7 @@ import {
   type InputOption,
   type SelectedInputOptionResult,
 } from '../../../lib/events/events';
-import { optional, type Optional } from '../../../lib/optional';
+import { type Optional, wrapOptional } from '../../../lib/optional';
 
 interface ResolveDialogSelectionProps {
   options: InputOption[];
@@ -34,23 +34,27 @@ export function resolveDialogSelection({
 }: ResolveDialogSelectionProps): Optional<
   NonEmptyArray<SelectedInputOptionResult>
 > {
-  const toggled = [...activeIndices.entries()]
-    .filter(([, active]) => active)
-    .map(([index]) => index);
-  const targets = isNonEmptyArray(toggled) ? toggled : [highlightedIndex];
-  const selectable = targets.filter(index => !isDisabledRow(index, options));
-  if (!isNonEmptyArray(selectable)) return optional();
+  return wrapOptional(() => {
+    const toggled = [...activeIndices.entries()]
+      .filter(([, active]) => active)
+      .map(([index]) => index);
+    const targets = isNonEmptyArray(toggled) ? toggled : [highlightedIndex];
+    const selectable = targets.filter(index => !isDisabledRow(index, options));
 
-  const textRowIndex = allowTextInput ? options.length : -1;
-  const optionResults = selectable
-    .filter(index => index !== textRowIndex)
-    .map(index => options[index])
-    .filter((option): option is InputOption => isNotNil(option));
-  if (isNonEmptyArray(optionResults)) return optional(optionResults);
+    if (!isNonEmptyArray(selectable)) return undefined;
 
-  return isNonEmptyString(textInput)
-    ? optional([{ value: FREE_TEXT_INPUT_ID, label: textInput }])
-    : optional();
+    const textRowIndex = allowTextInput ? options.length : -1;
+    const optionResults = selectable
+      .filter(index => index !== textRowIndex)
+      .map(index => options[index])
+      .filter((option): option is InputOption => isNotNil(option));
+
+    if (isNonEmptyArray(optionResults)) return optionResults;
+
+    return isNonEmptyString(textInput)
+      ? [{ value: FREE_TEXT_INPUT_ID, label: textInput }]
+      : undefined;
+  });
 }
 
 function isDisabledRow(index: number, options: InputOption[]): boolean {

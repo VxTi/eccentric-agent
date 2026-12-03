@@ -1,7 +1,7 @@
 import type { FilePath } from '../../utils/fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { isEmptyArray, isNil, isNotNil } from '@vxti/typed';
+import { isEmptyArray, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import MiniSearch from 'minisearch';
 import { detectLineEnding, LINE_BREAK } from '../../utils/string-utils';
 
@@ -50,6 +50,8 @@ interface LineSpan {
   end: number;
 }
 
+export type FileSnippet = string & {};
+
 const INDEXED_FILE_CACHE_LIMIT = 256;
 type CacheKey = string;
 const indexedFileCache = new Map<CacheKey, IndexedFile>();
@@ -58,9 +60,9 @@ export function resetFileExcerptCache(): void {
   indexedFileCache.clear();
 }
 
-export function extractMentionedPaths(input: string): string[] {
+export function extractMentionedPaths(input: string): FilePath[] {
   const seen = new Set<string>();
-  const paths: string[] = [];
+  const paths: FilePath[] = [];
 
   for (const match of input.matchAll(MENTION_PATTERN)) {
     const mentionToken = match[1];
@@ -80,7 +82,7 @@ export async function retrieveFileExcerpts(
   paths: FilePath[],
   query: string,
   cwd: string
-): Promise<string | undefined> {
+): Promise<Nullable<FileSnippet>> {
   const uniquePaths = Array.from(new Set(paths));
   const queryWithoutMentions = queryWithoutMentionTokens(query, uniquePaths);
   const indexedFiles = (

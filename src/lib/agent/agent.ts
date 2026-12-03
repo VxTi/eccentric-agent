@@ -9,6 +9,7 @@ import {
   isNonEmptyArray,
   isNonEmptyString,
   isNotNil,
+  type Nullable,
 } from '@vxti/typed';
 import {
   type AsyncIterableStream,
@@ -38,7 +39,7 @@ import {
   StatusFlag,
 } from './agent-base';
 import { contextCompactionNotice } from './context-compaction';
-import { retrieveFileExcerpts } from './rag/file-retrieval';
+import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
 import { toolRegistry } from './tools/registry';
 
 export interface SubmitMessageOptions {
@@ -133,7 +134,11 @@ export class Agent extends AgentBase {
     this.updateSkillsInContext();
     this._context.appendUserMessage(message);
     store.dispatch(pushMessageHistoryItem(message));
-    await this.processRequest(message, messageId, options?.referencedFiles);
+    await this.processRequest({
+      message,
+      messageId,
+      referencedFiles: options?.referencedFiles,
+    });
 
     const next = this.getNextMessageInQueue();
     if (isNotNil(next)) {
@@ -149,24 +154,25 @@ export class Agent extends AgentBase {
   private async retrieveExcerpts(
     message: string,
     referencedFiles: FilePath[]
-  ): Promise<string | undefined> {
-    try {
-      return await retrieveFileExcerpts(referencedFiles, message, this.cwd);
-    } catch (err: unknown) {
-      this.emitMessageEvent({
-        type: MessageType.GENERIC,
-        failure: true,
-        content: `Could not attach referenced files: ${String(err)}`,
-      });
-      return undefined;
-    }
+  ): Promise<Nullable<FileSnippet>> {
+    return await retrieveFileExcerpts(referencedFiles, message, this.cwd).catch(
+      (err: unknown) => {
+        this.emitMessageEvent({
+          type: MessageType.GENERIC,
+          failure: true,
+          content: `Could not attach referenced files: ${String(err)}`,
+        });
+        return undefined;
+      }
+    );
   }
 
-  private async processRequest(
-    message: string,
-    messageId: string,
-    referencedFiles?: FilePath[]
-  ): Promise<void> {
+  private async processRequest(props: {
+    message: string;
+    messageId: string;
+    referencedFiles?: FilePath[];
+  }): Promise<void> {
+    const { message, messageId, referencedFiles } = props;
     // Created before the loading flag flips so a `cancel()` racing in right
     // after the status change still finds a controller to abort.
     const controller = new AbortController();
@@ -178,14 +184,13 @@ export class Agent extends AgentBase {
 
     // Retrieved after the streaming flag is set: file reads can take long
     // enough for a second submission to arrive, and that must queue.
-    const excerpts =
-      isNil(referencedFiles) || referencedFiles.length === 0
-        ? undefined
-        : await this.retrieveExcerpts(message, referencedFiles);
+    const attachments = isNonEmptyArray(referencedFiles)
+      ? await this.retrieveExcerpts(message, referencedFiles)
+      : undefined;
 
     // Only announced once retrieval succeeded: the user message is re-emitted
     // under the same id, so the store updates it in place.
-    if (isNonEmptyArray(referencedFiles) && isNotNil(excerpts)) {
+    if (isNonEmptyArray(referencedFiles) && isNotNil(attachments)) {
       this.emitMessageEvent({
         type: MessageType.USER,
         id: messageId,
@@ -205,9 +210,9 @@ export class Agent extends AgentBase {
         }),
         messages: [
           { content: await this.getSystemPrompt(), role: 'system' },
-          ...(isNil(excerpts)
+          ...(isNil(attachments)
             ? this._context.messages
-            : attachExcerpts(this._context.messages, excerpts)),
+            : attachExcerpts(this._context.messages, attachments)),
         ],
         prepareStep: ({ messages }) => ({
           messages: this._context.materialize(messages),
