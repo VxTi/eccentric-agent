@@ -1,9 +1,21 @@
-import { type ReactNode, createContext, useContext } from 'react';
+import {
+  type ReactNode,
+  createContext,
+  useContext,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { type UserInputRequest } from '../../lib/events/events';
 
 export interface UserInputRequestContextInstance {
   request: UserInputRequest;
   requestId: string;
+  textInput: string;
+  setTextInput: Dispatch<SetStateAction<string>>;
+  activeIndices: Map<number, boolean>;
+  setActiveIndices: Dispatch<SetStateAction<Map<number, boolean>>>;
+  hasTextAreaSelected: boolean;
 }
 
 export const UserInputRequestContext = createContext<
@@ -17,7 +29,7 @@ export const UserInputRequestContext = createContext<
  * @returns The current `UserInputRequestContextInstance` for reading and
  * dismissing the pending input request.
  */
-export function useInputRequest(): UserInputRequest {
+export function useInputRequest() {
   const context = useContext(UserInputRequestContext);
 
   if (!context) {
@@ -25,7 +37,7 @@ export function useInputRequest(): UserInputRequest {
       'useInputRequest must be used within a UserInputRequestProvider'
     );
   }
-  return context.request;
+  return context;
 }
 
 export function UserInputRequestProvider({
@@ -37,11 +49,24 @@ export function UserInputRequestProvider({
   request: UserInputRequest;
   requestId: string;
 }) {
+  const [textInput, setTextInput] = useState<string>('');
+  const [activeIndices, setActiveIndices] = useState(
+    new Map<number, boolean>()
+  );
+
+  const hasTextAreaSelected =
+    !!request.allowTextInput && !!activeIndices.get(request.options.length);
+
   return (
     <UserInputRequestContext.Provider
       value={{
         request,
         requestId,
+        textInput,
+        setTextInput,
+        activeIndices,
+        setActiveIndices,
+        hasTextAreaSelected,
       }}
     >
       {children}
