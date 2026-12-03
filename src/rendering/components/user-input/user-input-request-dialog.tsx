@@ -1,16 +1,11 @@
 import type { Fn } from '../../../lib/types/types';
-import {
-  isNonEmptyArray,
-  isNonEmptyString,
-  type NonEmptyArray,
-} from '@vxti/typed';
+import { isNonEmptyString, type NonEmptyArray } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { LIST_ITEM_SELECTED_SYMBOL } from '../../../lib/constants';
 import {
   emitEvent,
   EventName,
-  FREE_TEXT_INPUT_ID,
   type InputOption,
   type SelectedInputOptionResult,
 } from '../../../lib/events/events';
@@ -20,6 +15,7 @@ import { useInputArea } from '../../context/user-input-context';
 import { useInputRequest } from '../../context/user-input-request-context';
 import { useKeyPress } from '../../hooks';
 import { parseMarkdown } from '../../terminal-markdown-renderer/markdown-renderer';
+import { resolveDialogSelection } from './resolve-dialog-selection';
 import { Button, useButtonState } from '../primitives/button';
 import { DotSeparator } from '../primitives/separator';
 import { TextButton } from '../primitives/text-button';
@@ -97,20 +93,23 @@ export function UserInputRequestDialog(): ReactNode {
   }, [channelId, resetInputRequestState]);
 
   const handleSubmit = useCallback(() => {
-    const selectedIndices = [...activeIndices.entries()]
-      .filter(([, active]) => active)
-      .map(([idx]) => idx);
-    const requested = isNonEmptyArray(selectedIndices)
-      ? selectedIndices
-      : [userSelectedInputIndex];
-    const selectable = requested.filter(idx => !isDisabledRow(idx));
-    if (!isNonEmptyArray(selectable)) return;
-    submit(
-      selectable.map(
-        idx => options[idx]
-      ) as NonEmptyArray<SelectedInputOptionResult>
-    );
-  }, [activeIndices, isDisabledRow, options, submit, userSelectedInputIndex]);
+    const response = resolveDialogSelection({
+      options,
+      allowTextInput,
+      activeIndices,
+      highlightedIndex: userSelectedInputIndex,
+      textInput,
+    });
+    if (!response.hasValue) return;
+    submit(response.value());
+  }, [
+    activeIndices,
+    allowTextInput,
+    options,
+    submit,
+    textInput,
+    userSelectedInputIndex,
+  ]);
 
   // Toggles the selection of one row; shared by the space key (which targets
   // the highlighted row) and mouse clicks on a row (which target that row).
@@ -192,9 +191,7 @@ export function UserInputRequestDialog(): ReactNode {
         return;
       }
       if (key.return || key.tab) {
-        if (isNonEmptyString(textInput)) {
-          submit([{ value: FREE_TEXT_INPUT_ID, label: textInput }]);
-        }
+        handleSubmit();
         return;
       }
       if (key.backspace || key.delete) {

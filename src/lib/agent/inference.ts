@@ -118,7 +118,7 @@ export function decide<
 export const DECISION_MODEL_ID = 'typesafe-ai/jev-1.14.0';
 
 const SIMPLE_MODEL_ID = 'zai/glm-5.3-flash';
-const COMPLEX_MODEL_ID = 'alibaba/qwen3.8-omni-flash';
+const COMPLEX_MODEL_ID = 'zai/glm-5.3-flash'; //'alibaba/qwen3.8-omni-flash';
 
 export function getAppropriateModel(complexity: TaskComplexity): LanguageModel {
   return getModelDefinition(complexity).id;

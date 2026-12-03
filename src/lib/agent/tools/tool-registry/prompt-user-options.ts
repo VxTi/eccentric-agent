@@ -1,5 +1,7 @@
 import * as z from 'zod';
+import { isNil } from '@vxti/typed';
 import { requestUserInput } from '../../../events/emitters/user-input';
+import { type SelectedInputOption } from '../../../events/events';
 import { Result } from '../../../result';
 import { createTool } from '../tool-definition';
 
@@ -98,17 +100,24 @@ export const promptUserOptions = createTool({
       signal,
     }).catch(() => undefined);
 
+    if (isNil(chosen)) {
+      return Result.Error(
+        'Cancelled: the agent stream was aborted while awaiting user input.'
+      );
+    }
+
     // A user cancellation resolves (not rejects) with a `[cancelled: true]`
     // entry whose value/label are undefined — treat it as an error result,
     // and interrupt the turn: the user dismissed the prompt to stop the agent.
-    if (chosen?.[0].cancelled) agent.cancelStreaming();
+    if (isCancelledResponse(chosen[0])) {
+      agent.cancelStreaming();
+      return Result.Error('User cancelled the input request.');
+    }
 
-    if (!chosen || chosen[0].cancelled) {
-      return Result.Error(
-        signal.aborted
-          ? 'Cancelled: the agent stream was aborted while awaiting user input.'
-          : 'User cancelled the input request.'
-      );
+    // A response with missing entries (e.g. a dialog bug submitting an
+    // out-of-range row) is not a selection; report it instead of crashing.
+    if (chosen.some(match => isNil(match))) {
+      return Result.Error('The input dialog returned an invalid selection.');
     }
 
     return Result.Ok({
@@ -146,4 +155,8 @@ function checkForDuplicates(
   }
 
   return Result.Ok(undefined);
+}
+
+function isCancelledResponse(match: SelectedInputOption | undefined): boolean {
+  return match?.cancelled === true;
 }

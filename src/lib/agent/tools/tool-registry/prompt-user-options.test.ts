@@ -99,4 +99,16 @@ describe('promptUserOptions', () => {
         'Cancelled: the agent stream was aborted while awaiting user input.',
     });
   });
+
+  it('rejects a response containing an undefined entry without crashing', async () => {
+    const result = await runTool(channelId =>
+      emitEvent(EventName.INPUT_RESPONSE, [undefined as never], channelId)
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'The input dialog returned an invalid selection.',
+    });
+    expect(cancelStreaming).not.toHaveBeenCalled();
+  });
 });
