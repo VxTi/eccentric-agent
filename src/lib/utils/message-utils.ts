@@ -70,12 +70,44 @@ function isCompletedToolCall(
   );
 }
 
+function isAbsorbableToolCall(
+  message: Nullable<Message>
+): message is GenericMessage & { toolCallId: string } {
+  return (
+    isCompletedToolCall(message) &&
+    message.failure !== true &&
+    isCollapsableTool(message.toolCallId)
+  );
+}
+
+function getCollapsedToolCalls(
+  message: GenericMessage & {
+    toolCallId: string;
+  }
+): CollapsedToolCalls {
+  return message.collapsed ?? { count: 1, tools: { [message.toolCallId]: 1 } };
+}
+
+function mergeTotals(
+  group: CollapsedToolCalls,
+  extra: CollapsedToolCalls
+): CollapsedToolCalls {
+  const tools: Partial<Record<string, number>> = { ...group.tools };
+  entries(extra.tools).forEach(([name, count]) => {
+    tools[name] = (tools[name] ?? 0) + (count ?? 0);
+  });
+  return { count: group.count + extra.count, tools };
+}
+
 /**
  * Collapse the message at `index` into the preceding message when both are
  * completed tool-call messages, replacing the pair with a single aggregate
  * line ("N tool calls — …"). Messages still loading stay expanded so the
- * spinner and the running tool remain visible. Mutates `messages` in place;
- * with an immer draft this still registers as a state update.
+ * spinner and the running tool remain visible. Completed tool calls that
+ * directly follow the merged group — typically kept separate while an
+ * intermediate call was still loading — are absorbed into it as well.
+ * Mutates `messages` in place; with an immer draft this still registers as a
+ * state update.
  */
 export function collapseCompletedToolCalls(
   messages: Message[],
@@ -97,22 +129,29 @@ export function collapseCompletedToolCalls(
 
   if (!isCollapsableTool(prevCall) || !isCollapsableTool(msgCall)) return;
 
-  const toolCallCount: Partial<Record<string, number>> = {
-    ...(previous.collapsed?.tools ?? { [prevCall]: 1 }),
-  };
-  toolCallCount[msgCall] = (toolCallCount[msgCall] ?? 0) + 1;
-  const count = (previous.collapsed?.count ?? 1) + 1;
+  let collapsed = mergeTotals(
+    getCollapsedToolCalls(previous),
+    getCollapsedToolCalls(message)
+  );
+  let last = index;
+  let tail = message;
+  let next = messages[last + 1];
+  while (isAbsorbableToolCall(next)) {
+    collapsed = mergeTotals(collapsed, getCollapsedToolCalls(next));
+    tail = next;
+    last++;
+    next = messages[last + 1];
+  }
 
-  const collapsed: CollapsedToolCalls = { count, tools: toolCallCount };
   messages[index - 1] = {
     type: MessageType.GENERIC,
     id: previous.id,
     loading: false,
-    toolCallId: msgCall,
+    toolCallId: tail.toolCallId,
     collapsed,
     content: formatCollapsedToolCalls(collapsed),
   };
-  messages.splice(index, 1);
+  messages.splice(index, last - index + 1);
 }
 
 function formatCollapsedToolCalls(collapsed: CollapsedToolCalls): string {

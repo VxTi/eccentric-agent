@@ -47,6 +47,103 @@ describe('collapseCompletedToolCalls', () => {
     expect(collapsed.content).toContain('Looked for 2 patterns');
   });
 
+  it('consolidates a group stranded behind a loading tool call', () => {
+    const messages: Message[] = [
+      toolMessage('a', 'read_file'),
+      toolMessage('b', 'read_file'),
+    ];
+    collapseCompletedToolCalls(messages, 1); // first group: 2 tool calls
+    messages.push(toolMessage('c', 'grep', { loading: true }));
+    collapseCompletedToolCalls(messages, 1); // skipped: c still loading
+    messages.push(toolMessage('d', 'grep'));
+    collapseCompletedToolCalls(messages, 2); // skipped: previous c still loading
+    messages.push(toolMessage('e', 'shell'));
+    collapseCompletedToolCalls(messages, 3); // e + d → second group of 2
+    messages[1] = toolMessage('c', 'grep'); // c completes
+    collapseCompletedToolCalls(messages, 1);
+
+    expect(messages).toHaveLength(1);
+    const collapsed = messages[0] as GenericMessage;
+    expect(collapsed.id).toBe('a');
+    expect(collapsed.collapsed?.count).toBe(5);
+    expect(collapsed.collapsed?.tools).toEqual({
+      read_file: 2,
+      grep: 2,
+      shell: 1,
+    });
+    expect(collapsed.content).toContain('Read 2 files');
+    expect(collapsed.content).toContain('looked for 2 patterns');
+    expect(collapsed.content).toContain('ran 1 command');
+  });
+
+  it('stops consolidating at a failed tool call', () => {
+    const messages: Message[] = [
+      toolMessage('a', 'read_file'),
+      toolMessage('b', 'read_file'),
+    ];
+    collapseCompletedToolCalls(messages, 1); // first group: 2 tool calls
+    messages.push(toolMessage('c', 'grep', { loading: true }));
+    collapseCompletedToolCalls(messages, 1); // skipped: c still loading
+    messages.push(toolMessage('d', 'shell', { failure: true }));
+    collapseCompletedToolCalls(messages, 2); // skipped: previous c still loading
+    messages.push(toolMessage('e', 'shell'));
+    collapseCompletedToolCalls(messages, 3); // skipped: previous d failed
+    messages[1] = toolMessage('c', 'grep'); // c completes
+    collapseCompletedToolCalls(messages, 1);
+
+    expect(messages).toHaveLength(3);
+    expect((messages[0] as GenericMessage).collapsed?.count).toBe(3);
+    expect(messages[1]).toMatchObject({ id: 'd', failure: true });
+    expect(messages[2]).toMatchObject({ id: 'e' });
+  });
+
+  it('stops consolidating at a non-collapsable tool call', () => {
+    const messages: Message[] = [
+      toolMessage('a', 'read_file'),
+      toolMessage('b', 'read_file'),
+    ];
+    collapseCompletedToolCalls(messages, 1); // first group: 2 tool calls
+    messages.push(toolMessage('c', 'grep', { loading: true }));
+    collapseCompletedToolCalls(messages, 1); // skipped: c still loading
+    messages.push(toolMessage('d', 'prompt_user_options'));
+    collapseCompletedToolCalls(messages, 2); // skipped: previous c still loading
+    messages.push(toolMessage('e', 'shell'));
+    collapseCompletedToolCalls(messages, 3); // skipped: d not collapsable
+    messages[1] = toolMessage('c', 'grep'); // c completes
+    collapseCompletedToolCalls(messages, 1);
+
+    expect(messages).toHaveLength(3);
+    expect((messages[0] as GenericMessage).collapsed?.count).toBe(3);
+    expect(messages[1]).toMatchObject({
+      id: 'd',
+      toolCallId: 'prompt_user_options',
+    });
+    expect(messages[2]).toMatchObject({ id: 'e' });
+  });
+
+  it('stops consolidating at a non-tool message', () => {
+    const messages: Message[] = [
+      toolMessage('a', 'read_file'),
+      toolMessage('b', 'read_file'),
+    ];
+    collapseCompletedToolCalls(messages, 1); // first group: 2 tool calls
+    messages.push(toolMessage('c', 'grep', { loading: true }));
+    collapseCompletedToolCalls(messages, 1); // skipped: c still loading
+    messages.push({ id: 'as1', type: MessageType.ASSISTANT, content: 'text' });
+    messages.push(toolMessage('e', 'shell'));
+    collapseCompletedToolCalls(messages, 3); // skipped: previous not a tool call
+    messages[1] = toolMessage('c', 'grep'); // c completes
+    collapseCompletedToolCalls(messages, 1);
+
+    expect(messages).toHaveLength(3);
+    expect((messages[0] as GenericMessage).collapsed?.count).toBe(3);
+    expect(messages[1]).toMatchObject({
+      id: 'as1',
+      type: MessageType.ASSISTANT,
+    });
+    expect(messages[2]).toMatchObject({ id: 'e' });
+  });
+
   it('does not collapse across a non-tool message', () => {
     const messages: Message[] = [
       toolMessage('a', 'read_file'),

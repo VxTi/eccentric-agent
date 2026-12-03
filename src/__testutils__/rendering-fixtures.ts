@@ -1,6 +1,6 @@
-import chalk from 'chalk';
-import { type MaybePromise } from '../lib/types/types';
+import type { MaybePromise } from '../lib/types/types';
 import type { RenderableMessageBlock } from '../rendering/terminal-markdown-renderer/markdown-renderer';
+import chalk from 'chalk';
 
 /**
  * `highlightCode` short-circuits while formatting is disabled, so every test
@@ -30,7 +30,9 @@ export async function withoutFormatting(
 }
 
 /** Unwraps a rendered lines block, asserting its kind. */
-export function linesOf(block: RenderableMessageBlock | undefined): string[] {
+export function getLinesFromMessageBlock(
+  block: RenderableMessageBlock | undefined
+): string[] {
   if (block?.kind !== 'lines') throw new Error('expected a lines block');
   return block.lines;
 }

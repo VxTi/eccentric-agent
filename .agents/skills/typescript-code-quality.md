@@ -56,6 +56,24 @@ arguments.get(name);  // Not arguments.getArgument(name)
 users.find(id);       // Not users.findUser(id)
 ```
 
+**Good (verb-first, no `...Of` suffix):**
+```typescript
+function getCollapsedTotals(message: GenericMessage): CollapsedToolCalls {
+  return message.collapsed ?? { count: 1, tools: { [message.toolCallId]: 1 } };
+}
+
+const totals = getCollapsedTotals(message);
+```
+
+**Bad (noun phrase with `...Of` suffix):**
+```typescript
+function collapsedTotalsOf(message: GenericMessage): CollapsedToolCalls {
+  return message.collapsed ?? { count: 1, tools: { [message.toolCallId]: 1 } };
+}
+
+const totals = collapsedTotalsOf(message);
+```
+
 ## Type Safety
 
 **Use explicit types and avoid `any`:**
@@ -208,6 +226,7 @@ function callLibrary(input: string): LibraryResponse {
 **Write small, focused functions that do one thing well:**
 
 - Function names must use verbs to describe the action, e.g., `getSomething`, `setSomething`, `extractSomething`.
+- Never name functions with an `...Of` suffix (e.g., `collapsedTotalsOf`, `countOf`, `sumOf`). An "X of Y" noun phrase is not a verb; keep the verb first and make the subject explicit instead.
 - Minimize parameters - ideally no more than two
 - Avoid boolean parameters - they invite conditional logic
 - Keep functions small: ideally no more than 8 meaningful lines of code

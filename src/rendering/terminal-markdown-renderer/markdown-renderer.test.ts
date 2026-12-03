@@ -18,7 +18,7 @@ import {
   MessagePartType,
   type DiffMessagePart,
 } from '../../lib/types/messages';
-import { linesOf } from '@__testutils__/rendering-fixtures';
+import { getLinesFromMessageBlock } from '@__testutils__/rendering-fixtures';
 
 const previous = 'line 1\nline 2\nline 3\n';
 const current = 'line 1\nchanged\nline 3\n';
@@ -38,7 +38,9 @@ describe('renderMessageBlocks', () => {
     );
 
     expect(blocks).toHaveLength(2);
-    expect(linesOf(blocks[0]).join('\n')).toContain('Edited file.ts');
+    expect(getLinesFromMessageBlock(blocks[0]).join('\n')).toContain(
+      'Edited file.ts'
+    );
     expect(blocks[1]).toEqual({ kind: 'diff', part: diffPart });
   });
 
@@ -50,7 +52,7 @@ describe('renderMessageBlocks', () => {
     );
 
     expect(blocks).toHaveLength(2);
-    expect(linesOf(blocks[1]).join('\n')).toContain('tail');
+    expect(getLinesFromMessageBlock(blocks[1]).join('\n')).toContain('tail');
   });
 
   it('drops diff parts without rows', () => {
@@ -68,7 +70,9 @@ describe('renderMessageBlocks', () => {
     const blocks = makeRenderableMessageParts('plain text', undefined, 120);
 
     expect(blocks).toHaveLength(1);
-    expect(linesOf(blocks[0]).join('\n')).toContain('plain text');
+    expect(getLinesFromMessageBlock(blocks[0]).join('\n')).toContain(
+      'plain text'
+    );
   });
 });
 
@@ -195,7 +199,9 @@ describe('markdown rendering', () => {
       80
     );
 
-    const codeLines = linesOf(block).filter(line => line !== ' ');
+    const codeLines = getLinesFromMessageBlock(block).filter(
+      line => line !== ' '
+    );
     expect(codeLines.length).toBeGreaterThan(0);
     for (const line of codeLines) {
       // The renderer indents code blocks by `config.indentation` (2); the
@@ -215,7 +221,9 @@ describe('markdown rendering', () => {
         80
       );
 
-      const codeLines = linesOf(block).filter(line => line !== ' ');
+      const codeLines = getLinesFromMessageBlock(block).filter(
+        line => line !== ' '
+      );
       expect(codeLines.length).toBeGreaterThan(0);
       for (const line of codeLines) {
         // Escape codes are not whitespace: trimEnd must leave them in place.

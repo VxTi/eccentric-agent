@@ -35,7 +35,7 @@ export interface KeyPressEvent extends IEvent<'keypress'> {
 export type Event = MouseEvent | WheelEvent | KeyPressEvent;
 export type EventType = Event['type'];
 export type EventPayload<M extends Event = Event> = M extends unknown
-  ? Omit<M, 'stopPropagation'>
+  ? Omit<M, 'cancel'>
   : never;
 
 export type EventHandler<T extends Event = Event> = (event: T) => void;
