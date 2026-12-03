@@ -92,13 +92,13 @@ export class ContextStore {
         if (part.type !== 'tool-result') return;
 
         const location = { messageIndex, partIndex };
-        const read = this.fileReadOf(part);
+        const read = this.parseFileRead(part);
         if (isNotNil(read)) {
           events.push({ kind: 'read', location, read });
           return;
         }
 
-        const mutatedPath = mutatedPathOf(part, mutationCallInputs);
+        const mutatedPath = getMutatedPath(part, mutationCallInputs);
         if (isNotNil(mutatedPath)) {
           events.push({ kind: 'mutation', path: this.resolve(mutatedPath) });
         }
@@ -108,15 +108,15 @@ export class ContextStore {
     return events;
   }
 
-  private fileReadOf(part: ToolResultPart): FileRead | undefined {
+  private parseFileRead(part: ToolResultPart): FileRead | undefined {
     if (this._fileReadByPart.has(part)) return this._fileReadByPart.get(part);
 
-    const payload = readPayloadOf(part);
+    const payload = getReadPayload(part);
     const read = isNil(payload)
       ? undefined
       : {
           path: this.resolve(payload.filePath),
-          lines: lineRangeOf(payload.content),
+          lines: parseLineRange(payload.content),
           isStub: payload.content.startsWith(STUB_PREFIX),
         };
     this._fileReadByPart.set(part, read);
@@ -233,17 +233,17 @@ function findElisions(events: readonly FileEvent[]): Elision[] {
     const { read, location } = event;
     if (read.isStub) continue;
 
-    const rangesOfFile = getOrInsert(laterRanges, read.path);
-    const reason = elisionReasonOf(read, mutatedLater, rangesOfFile);
+    const laterRangesForPath = getOrInsert(laterRanges, read.path);
+    const reason = getElisionReason(read, mutatedLater, laterRangesForPath);
     if (isNotNil(reason)) elisions.push({ location, read, reason });
 
-    if (isNotNil(read.lines)) rangesOfFile.push(read.lines);
+    if (isNotNil(read.lines)) laterRangesForPath.push(read.lines);
   }
 
   return elisions;
 }
 
-function elisionReasonOf(
+function getElisionReason(
   read: FileRead,
   mutatedLater: ReadonlySet<string>,
   laterRanges: readonly LineRange[]
@@ -282,7 +282,7 @@ function getOrInsert<K, V>(map: Map<K, V[]>, key: K): V[] {
  * wraps as `output: { type: 'json', value: { ok, data } }`; anything else —
  * a `Result.Error`, a thrown error, a denied call — changed nothing on disk.
  */
-function successDataOf(part: ToolResultPart): unknown {
+function getSuccessData(part: ToolResultPart): unknown {
   if (part.output.type !== 'json') return undefined;
   const value = part.output.value as { ok?: unknown; data?: unknown } | null;
   return value?.ok === true ? value.data : undefined;
@@ -294,11 +294,11 @@ function stringField(source: unknown, key: string): string | undefined {
   return typeof field === 'string' ? field : undefined;
 }
 
-function readPayloadOf(
+function getReadPayload(
   part: ToolResultPart
 ): { filePath: string; content: string } | undefined {
   if (part.toolName !== READ_TOOL) return undefined;
-  const data = successDataOf(part);
+  const data = getSuccessData(part);
   const filePath = stringField(data, 'filePath');
   const content = stringField(data, 'content');
   return isNil(filePath) || isNil(content) ? undefined : { filePath, content };
@@ -309,12 +309,12 @@ function readPayloadOf(
  * result payload, else from the originating call's arguments (`create_file`
  * reports only `success`).
  */
-function mutatedPathOf(
+function getMutatedPath(
   part: ToolResultPart,
   mutationCallInputs: ReadonlyMap<string, unknown>
 ): string | undefined {
   if (!MUTATING_TOOLS.has(part.toolName)) return undefined;
-  const data = successDataOf(part);
+  const data = getSuccessData(part);
   if (isNil(data)) return undefined;
 
   const input = mutationCallInputs.get(part.toolCallId);
@@ -332,7 +332,7 @@ const LINE_NUMBER_PREFIX = /^ *(\d+)\t/;
  * prefixed `<n>\t` and numbered consecutively — so the last number follows
  * from the line count without splitting the content.
  */
-function lineRangeOf(content: string): LineRange | undefined {
+function parseLineRange(content: string): LineRange | undefined {
   const first = LINE_NUMBER_PREFIX.exec(content);
   if (isNil(first)) return undefined;
   const start = Number(first[1]);
