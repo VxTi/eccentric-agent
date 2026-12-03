@@ -2,8 +2,13 @@ import { isNil } from '@vxti/typed';
 import { Box, Text } from 'ink';
 import { useState } from 'react';
 import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
+import {
+  openEffortMenu,
+  openModelMenu,
+} from '../../lib/input/suggestions/commands';
 import { Color } from '../../lib/ui/colors';
 import { useAgent, useAgentStatus, useGitInfo, useKeyPress } from '../hooks';
+import { TextButton } from './primitives/text-button';
 import { DotSeparator } from './primitives/separator';
 import { QueuedMessages } from './queued-messages';
 import { ReasoningIndicator } from './reasoning-indicator';
@@ -56,10 +61,7 @@ function StatusFlags() {
 }
 
 export function TopInfoBar() {
-  const {
-    reasoningEffort,
-    agent: { model },
-  } = useAgent();
+  const { reasoningEffort, agent } = useAgent();
 
   return (
     <Box
@@ -76,14 +78,24 @@ export function TopInfoBar() {
         <ReasoningIndicator />
       </Box>
       <Box gap={1}>
-        <Text color={Color.PRIMARY_FG} bold>
-          {model.label}
-        </Text>
+        <TextButton
+          label={agent.model.label}
+          onPress={() => openModelMenu(agent)}
+        >
+          <Text color={Color.PRIMARY_FG} bold>
+            {agent.model.label}
+          </Text>
+        </TextButton>
         <DotSeparator shape="circle" />
-        <Text color={Color.DISABLED_FG}>
-          {reasoningEffortChars[getReasoningEffortIdx(reasoningEffort)]}{' '}
-          {reasoningEffort}
-        </Text>
+        <TextButton
+          label={reasoningEffort}
+          onPress={() => openEffortMenu(agent)}
+        >
+          <Text color={Color.DISABLED_FG}>
+            {reasoningEffortChars[getReasoningEffortIdx(reasoningEffort)]}{' '}
+            {reasoningEffort}
+          </Text>
+        </TextButton>
       </Box>
     </Box>
   );

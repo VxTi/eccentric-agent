@@ -51,6 +51,57 @@ export function getCommandSuggestions(agent: Agent): Suggestion[] {
   ];
 }
 
+export function openEffortMenu(agent: Agent) {
+  void requestUserInput({
+    title: 'Reasoning effort',
+    description:
+      'Select the reasoning effort level to use for subsequent requests.',
+    options: Object.values(ReasoningEffort).map(level => ({
+      label: level === agent.reasoningEffort ? `${level} (current)` : level,
+      value: level,
+    })),
+    cancellable: true,
+  }).then(([result]) => {
+    if (isNil(result)) return;
+
+    if (result.cancelled) {
+      return;
+    }
+
+    agent.setConfigValue(ConfigKey.REASONING_EFFORT, result.value);
+    emitMessage({
+      type: MessageType.GENERIC,
+      content: `Reasoning effort set to \`${result.value}\``,
+    });
+  });
+}
+
+export function openModelMenu(agent: Agent) {
+  void requestUserInput({
+    title: 'Model',
+    description: 'Select the model to use for subsequent requests.',
+    options: MODEL_CATALOG.map(model => ({
+      label:
+        model.id === agent.model.id ? `${model.label} (current)` : model.label,
+      value: model,
+    })),
+    cancellable: true,
+  }).then(([result]) => {
+    if (isNil(result)) return;
+
+    if (result.cancelled) {
+      return;
+    }
+    agent.model = result.value;
+    emitMessage({
+      type: MessageType.GENERIC,
+      // A catalog entry's `id` is a provider model-id string, though the
+      // `LanguageModel` union also admits model instances.
+      content: `Model set to \`${result.value.id as string}\``,
+    });
+  });
+}
+
 export async function processCommand(command: string, agent: Agent) {
   const commands = getCommandSuggestions(agent);
   if (!commands.some(c => c.value === command)) {
@@ -70,61 +121,12 @@ export async function processCommand(command: string, agent: Agent) {
     case 'compact':
       void agent.compact();
       break;
-    case 'effort': {
-      const EFFORT_LEVELS = Object.values(ReasoningEffort);
-
-      void requestUserInput({
-        title: 'Reasoning effort',
-        description:
-          'Select the reasoning effort level to use for subsequent requests.',
-        options: EFFORT_LEVELS.map(level => ({
-          label: level === agent.reasoningEffort ? `${level} (current)` : level,
-          value: level,
-        })),
-        cancellable: true,
-      }).then(([result]) => {
-        if (isNil(result)) return;
-
-        if (result.cancelled) {
-          return;
-        }
-
-        agent.setConfigValue(ConfigKey.REASONING_EFFORT, result.value);
-        emitMessage({
-          type: MessageType.GENERIC,
-          content: `Reasoning effort set to \`${result.value}\``,
-        });
-      });
+    case 'effort':
+      openEffortMenu(agent);
       break;
-    }
-    case 'model': {
-      void requestUserInput({
-        title: 'Model',
-        description: 'Select the model to use for subsequent requests.',
-        options: MODEL_CATALOG.map(model => ({
-          label:
-            model.id === agent.model.id
-              ? `${model.label} (current)`
-              : model.label,
-          value: model,
-        })),
-        cancellable: true,
-      }).then(([result]) => {
-        if (isNil(result)) return;
-
-        if (result.cancelled) {
-          return;
-        }
-        agent.model = result.value;
-        emitMessage({
-          type: MessageType.GENERIC,
-          // A catalog entry's `id` is a provider model-id string, though the
-          // `LanguageModel` union also admits model instances.
-          content: `Model set to \`${result.value.id as string}\``,
-        });
-      });
+    case 'model':
+      openModelMenu(agent);
       break;
-    }
     case 'mcp': {
       requestAppView(AppView.MCP_OVERVIEW);
       break;
