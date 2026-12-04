@@ -29,8 +29,12 @@ export const saveMemory = createTool({
     ' workflow, given a short `title` and a one-sentence `summary`. Use this' +
     ' when the user states a preference, a standing instruction, a fact about' +
     ' the project or environment, or anything worth recalling in later' +
-    ' conversations. Memories are saved at project level unless `scope` is' +
-    " set to 'user'. Do NOT use it for transient conversation state — things" +
+    ' conversations. If a memory with the same title already exists, it is' +
+    ' updated in place — the summary replaces the previous one — so use this' +
+    ' to correct or refresh a stale memory instead of inventing a new title.' +
+    " Memories are saved at project level unless `scope` is set to 'user'; a" +
+    ' save with a different scope also removes the stale copy from the old' +
+    " level's file. Do NOT use it for transient conversation state — things" +
     ' already in the current exchange, scratch notes, or one-off task details.',
   inputSchema,
   outputSchema,

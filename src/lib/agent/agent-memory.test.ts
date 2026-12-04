@@ -230,6 +230,57 @@ describe('AgentMemory across config levels', () => {
     expect(projectContent).not.toContain('Global');
   });
 
+  it('updating a memory to the user scope removes it from the project file', async () => {
+    fakeFs.files.set(
+      `${memoryDir}/MEMORY.md`,
+      '# Memory\n\n- Local: stale summary\n- Other: kept\n'
+    );
+
+    const memory = new AgentMemory(memoryCwd);
+    await memory.load();
+    await memory.save(
+      { title: 'Local', summary: 'fresh summary' },
+      { scope: ConfigScope.USER }
+    );
+
+    expect(fakeFs.files.get(`${userMemoryDir}/MEMORY.md`)).toContain(
+      'fresh summary'
+    );
+    const projectContent = fakeFs.files.get(`${memoryDir}/MEMORY.md`);
+    expect(projectContent).not.toContain('Local');
+    expect(projectContent).toContain('Other: kept');
+  });
+
+  it('updating a memory to the project scope removes it from the user file', async () => {
+    fakeFs.files.set(
+      `${userMemoryDir}/MEMORY.md`,
+      '# Memory\n\n- Global: stale summary\n- Other: kept\n'
+    );
+
+    const memory = new AgentMemory(memoryCwd);
+    await memory.load();
+    await memory.save({ title: 'Global', summary: 'fresh summary' });
+
+    expect(fakeFs.files.get(`${memoryDir}/MEMORY.md`)).toContain(
+      'fresh summary'
+    );
+    const userContent = fakeFs.files.get(`${userMemoryDir}/MEMORY.md`);
+    expect(userContent).not.toContain('Global');
+    expect(userContent).toContain('Other: kept');
+  });
+
+  it('re-saving a memory with the same title replaces its summary on disk', async () => {
+    const memory = new AgentMemory(memoryCwd);
+    await memory.load();
+    await memory.save({ title: 'T', summary: 'old' });
+    await memory.save({ title: 'T', summary: 'new' });
+
+    const content = fakeFs.files.get(`${memoryDir}/MEMORY.md`);
+    expect(content).toContain('T: new');
+    expect(content).not.toContain('old');
+    expect(content?.match(/^- T:/gm)).toHaveLength(1);
+  });
+
   it('bootstraps the user save path when no user memory file exists', async () => {
     const memory = new AgentMemory(memoryCwd);
     await memory.load();

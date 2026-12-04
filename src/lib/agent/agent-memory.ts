@@ -33,7 +33,7 @@ function parseMemoryFile(content: string): Memory[] {
   return memories;
 }
 
-function serializeMemories(memories: readonly Memory[]): string {
+function serializeMemories(memories: Memory[]): string {
   const lines = memories.map(memory => `- ${memory.title}: ${memory.summary}`);
   return `# Memory\n\n${lines.join('\n')}\n`;
 }
@@ -70,23 +70,19 @@ export class AgentMemory {
 
   // Memories are written per scope: the file for the target scope only ever
   // receives memories belonging to that scope, so a user memory loaded for
-  // context is never duplicated into the project file.
+  // context is never duplicated into the project file. When a save replaces a
+  // memory that lived in another scope, that scope's file is rewritten too, so
+  // the stale copy cannot win the next load (project overrides user).
   public async save(
     memory: Memory,
     { scope = ConfigScope.PROJECT }: SaveMemoryOptions = {}
   ): Promise<Memory> {
-    const filePath =
-      this._filePathByScope.get(scope) ??
-      getMemorySaveFilePath(this._cwd, scope);
-    this._filePathByScope.set(scope, filePath);
-
+    const previousScope = this.findMemoryScope(memory.title);
     this.addMemories(scope, [memory]);
-    await mkdir(dirname(filePath), { recursive: true });
-    await writeFile(
-      filePath,
-      serializeMemories(this.memoriesIn(scope)),
-      'utf-8'
-    );
+    await this.writeScope(scope);
+    if (isNotNil(previousScope) && previousScope !== scope) {
+      await this.writeScope(previousScope);
+    }
     return memory;
   }
 
@@ -108,7 +104,27 @@ export class AgentMemory {
     });
   }
 
-  private memoriesIn(scope: ConfigScope): Memory[] {
+  private findMemoryScope(title: string): ConfigScope | undefined {
+    const entry = this._scopedMemories.find(
+      scoped => scoped.memory.title === title
+    );
+    return entry?.scope;
+  }
+
+  private async writeScope(scope: ConfigScope): Promise<void> {
+    const filePath =
+      this._filePathByScope.get(scope) ??
+      getMemorySaveFilePath(this._cwd, scope);
+    this._filePathByScope.set(scope, filePath);
+
+    const scopedMemories = this.getMemoriesInScope(scope);
+    const content = serializeMemories(scopedMemories);
+
+    await mkdir(dirname(filePath), { recursive: true });
+    await writeFile(filePath, content, 'utf-8');
+  }
+
+  private getMemoriesInScope(scope: ConfigScope): Memory[] {
     return this._scopedMemories
       .filter(entry => entry.scope === scope)
       .map(entry => entry.memory);
