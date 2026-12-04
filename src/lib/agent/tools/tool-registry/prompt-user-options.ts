@@ -1,7 +1,11 @@
 import * as z from 'zod';
-import { isNil } from '@vxti/typed';
+import { isNil, isNotNil } from '@vxti/typed';
 import { requestUserInput } from '../../../events/emitters/user-input';
-import { type SelectedInputOption } from '../../../events/events';
+import {
+  type CancelledOptionResult,
+  FREE_TEXT_INPUT_ID,
+  type SelectedInputOption,
+} from '../../../events/events';
 import { Result } from '../../../result';
 import { createTool } from '../tool-definition';
 
@@ -134,7 +138,11 @@ export const promptUserOptions = createTool({
   inputToString: ({ input: { question } }) => `Asking user \`${question}\``,
   outputToString({ output: { selectedOptions }, context: { question } }) {
     const selected = selectedOptions
-      .map(opt => `${opt.selectedLabel}`)
+      .map(opt =>
+        opt.selectedId === FREE_TEXT_INPUT_ID && isNotNil(opt.selectedLabel)
+          ? sanitizeUserText(opt.selectedLabel)
+          : opt.selectedLabel
+      )
       .join(', ');
 
     return `${question}:\n\`${selected}\``;
@@ -157,6 +165,15 @@ function checkForDuplicates(
   return Result.Ok(undefined);
 }
 
-function isCancelledResponse(match: SelectedInputOption | undefined): boolean {
+function isCancelledResponse(
+  match: SelectedInputOption | undefined
+): match is CancelledOptionResult {
   return match?.cancelled === true;
+}
+
+// The result string renders inside a backtick code span, where backslash
+// escapes are inert — swapping ticks for apostrophes is the only way to keep
+// user-typed text from breaking the markdown renderer.
+function sanitizeUserText(text: string): string {
+  return text.replaceAll('`', "'");
 }

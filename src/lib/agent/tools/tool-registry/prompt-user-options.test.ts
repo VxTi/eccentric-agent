@@ -70,6 +70,50 @@ describe('promptUserOptions', () => {
     expect(cancelStreaming).not.toHaveBeenCalled();
   });
 
+  it('keeps raw free text in the result but sanitizes it in the output string', async () => {
+    const result = await runTool(channelId =>
+      emitEvent(
+        EventName.INPUT_RESPONSE,
+        [{ value: 'free-text', label: 'use `pnpm` here' }],
+        channelId
+      )
+    );
+
+    if (!result.ok) throw new Error('expected a successful handle result');
+    expect(result.data.data).toEqual({
+      selectedOptions: [
+        { selectedId: 'free-text', selectedLabel: 'use `pnpm` here' },
+      ],
+    });
+    expect(
+      promptUserOptions.outputToString({
+        output: result.data.data,
+        channel: handleProps.channel,
+        context: { question: input.question },
+        agent: handleProps.agent,
+      })
+    ).toBe("Which approach?:\n`use 'pnpm' here`");
+  });
+
+  it('leaves predefined option labels untouched', async () => {
+    const result = await runTool(channelId =>
+      emitEvent(
+        EventName.INPUT_RESPONSE,
+        [{ value: 'a', label: 'Option `A`' }],
+        channelId
+      )
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        data: {
+          selectedOptions: [{ selectedId: 'a', selectedLabel: 'Option `A`' }],
+        },
+      },
+    });
+  });
+
   it('interrupts the agent stream when the user cancels the dialog', async () => {
     const result = await runTool(channelId =>
       emitEvent(EventName.INPUT_RESPONSE, [{ cancelled: true }], channelId)
