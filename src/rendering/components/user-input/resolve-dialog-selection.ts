@@ -57,6 +57,6 @@ export function resolveDialogSelection({
   });
 }
 
-function isDisabledRow(index: number, options: InputOption[]): boolean {
+export function isDisabledRow(index: number, options: InputOption[]): boolean {
   return index < options.length && options[index]?.disabled === true;
 }

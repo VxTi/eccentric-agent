@@ -1,0 +1,94 @@
+import { isNonEmptyString } from '@vxti/typed';
+import type { InputOption } from '../../../lib/events/events';
+import type { KeyPressEvent } from '../../../lib/events/types';
+import { isDisabledRow } from './resolve-dialog-selection';
+
+export interface DialogKeyState {
+  options: InputOption[];
+  cancellable: boolean | undefined;
+  allowTextInput: boolean | undefined;
+  highlightedIndex: number;
+  textAreaSelected: boolean;
+  textInput: string;
+}
+
+export type DialogKeyAction =
+  | { type: 'exit' }
+  | { type: 'cancel' }
+  | { type: 'submit' }
+  | { type: 'move-highlight'; to: number }
+  | { type: 'toggle-row'; index: number }
+  | { type: 'append-text'; char: string }
+  | { type: 'delete-last-char' }
+  | { type: 'ignore' };
+
+/**
+ * Turns a key press into the dialog state transition to perform. The free-text
+ * row is entered implicitly: typing while it is merely highlighted starts text
+ * entry — no explicit activation with space is needed. Space still toggles so
+ * multi-select users can add the text row to their selection without typing.
+ */
+export function handleDialogKeyPress(
+  { char, key }: KeyPressEvent,
+  state: DialogKeyState
+): DialogKeyAction {
+  if (key.ctrl && char === 'c') return { type: 'exit' };
+  if (key.escape && state.cancellable) return { type: 'cancel' };
+
+  if (state.textAreaSelected) return handleTextAreaKeyPress(char, key, state);
+
+  const isTextRowHighlighted =
+    state.allowTextInput && state.highlightedIndex === state.options.length;
+
+  if (char === ' ') {
+    return { type: 'toggle-row', index: state.highlightedIndex };
+  }
+  if (
+    isTextRowHighlighted &&
+    isDeletion(key) &&
+    isNonEmptyString(state.textInput)
+  ) {
+    return { type: 'delete-last-char' };
+  }
+  if (isTextRowHighlighted && isPrintable(char, key)) {
+    return { type: 'append-text', char };
+  }
+
+  if (key.upArrow) return moveHighlight(state, -1);
+  if (key.downArrow) return moveHighlight(state, 1);
+  if (key.return || key.tab) return { type: 'submit' };
+  return { type: 'ignore' };
+}
+
+function handleTextAreaKeyPress(
+  char: string,
+  key: KeyPressEvent['key'],
+  state: DialogKeyState
+): DialogKeyAction {
+  if (key.upArrow) return moveHighlight(state, -1);
+  if (key.downArrow) return moveHighlight(state, 1);
+  if (key.return || key.tab) return { type: 'submit' };
+  if (isDeletion(key)) return { type: 'delete-last-char' };
+  if (isPrintable(char, key)) return { type: 'append-text', char };
+  return { type: 'ignore' };
+}
+
+function moveHighlight(
+  { options, allowTextInput, highlightedIndex }: DialogKeyState,
+  step: 1 | -1
+): DialogKeyAction {
+  const rowCount = options.length + (allowTextInput ? 1 : 0);
+  let next = highlightedIndex;
+  do {
+    next = (next + step + rowCount) % rowCount;
+  } while (isDisabledRow(next, options) && next !== highlightedIndex);
+  return { type: 'move-highlight', to: next };
+}
+
+function isDeletion(key: KeyPressEvent['key']): boolean {
+  return key.backspace || key.delete;
+}
+
+function isPrintable(char: string, key: KeyPressEvent['key']): boolean {
+  return !key.ctrl && !key.meta && !key.escape && char.length === 1;
+}

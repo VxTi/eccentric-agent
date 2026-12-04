@@ -15,7 +15,11 @@ import { useInputArea } from '../../context/user-input-context';
 import { useInputRequest } from '../../context/user-input-request-context';
 import { useKeyPress } from '../../hooks';
 import { parseMarkdown } from '../../terminal-markdown-renderer/markdown-renderer';
-import { resolveDialogSelection } from './resolve-dialog-selection';
+import { handleDialogKeyPress } from './handle-dialog-keypress';
+import {
+  isDisabledRow,
+  resolveDialogSelection,
+} from './resolve-dialog-selection';
 import { Button, useButtonState } from '../primitives/button';
 import { DotSeparator } from '../primitives/separator';
 import { TextButton } from '../primitives/text-button';
@@ -50,24 +54,13 @@ export function UserInputRequestDialog(): ReactNode {
 
   // The optional free-text row lives right after the predefined options and is
   // navigated with the same highlight index.
-  const rowCount = options.length + (allowTextInput ? 1 : 0);
+  const textRowIndex = allowTextInput ? options.length : -1;
 
-  const isDisabledRow = useCallback(
-    (index: number): boolean =>
-      index < options.length && options[index]?.disabled === true,
-    [options]
-  );
-
-  const stepHighlight = useCallback(
-    (from: number, step: 1 | -1): number => {
-      let next = from;
-      do {
-        next = (next + step + rowCount) % rowCount;
-      } while (isDisabledRow(next) && next !== from);
-      return next;
-    },
-    [isDisabledRow, rowCount]
-  );
+  const ensureTextAreaSelected = useCallback(() => {
+    setActiveIndices(prev =>
+      prev.get(textRowIndex) ? prev : new Map(prev).set(textRowIndex, true)
+    );
+  }, [setActiveIndices, textRowIndex]);
 
   const resetInputRequestState = useCallback(() => {
     setInputRequest(undefined);
@@ -120,7 +113,7 @@ export function UserInputRequestDialog(): ReactNode {
   // map: that entry is what flips the dialog into text-input mode.
   const toggleRowSelection = useCallback(
     (index: number) => {
-      if (isDisabledRow(index)) return;
+      if (isDisabledRow(index, options)) return;
 
       if (!allowMultiple && index < options.length) {
         setUserSelectedInputIndex(index);
@@ -137,20 +130,14 @@ export function UserInputRequestDialog(): ReactNode {
         return new Map(prev).set(index, true);
       });
     },
-    [
-      allowMultiple,
-      isDisabledRow,
-      options.length,
-      setActiveIndices,
-      setUserSelectedInputIndex,
-    ]
+    [allowMultiple, options, setActiveIndices, setUserSelectedInputIndex]
   );
 
   // Mouse idiom for single-select: clicking the already-selected row confirms
   // it, radio-button style. Clicking any other row just selects it.
   const handleRowClick = useCallback(
     (index: number) => {
-      if (isDisabledRow(index)) return;
+      if (isDisabledRow(index, options)) return;
       if (
         !allowMultiple &&
         index < options.length &&
@@ -164,61 +151,44 @@ export function UserInputRequestDialog(): ReactNode {
     [
       allowMultiple,
       handleSubmit,
-      isDisabledRow,
-      options.length,
+      options,
       toggleRowSelection,
       userSelectedInputIndex,
     ]
   );
 
-  useKeyPress(({ char, key }) => {
-    if (key.ctrl && char === 'c') {
-      exitApp();
-      return;
-    }
-    if (key.escape && cancellable) {
-      cancelInputRequest();
-      return;
-    }
-
-    if (hasTextAreaSelected) {
-      if (key.upArrow) {
-        setUserSelectedInputIndex(prev => stepHighlight(prev, -1));
+  useKeyPress(press => {
+    const action = handleDialogKeyPress(press, {
+      options,
+      cancellable,
+      allowTextInput,
+      highlightedIndex: userSelectedInputIndex,
+      textAreaSelected: hasTextAreaSelected,
+      textInput,
+    });
+    switch (action.type) {
+      case 'exit':
+        exitApp();
         return;
-      }
-      if (key.downArrow) {
-        setUserSelectedInputIndex(prev => stepHighlight(prev, 1));
+      case 'cancel':
+        cancelInputRequest();
         return;
-      }
-      if (key.return || key.tab) {
+      case 'submit':
         handleSubmit();
         return;
-      }
-      if (key.backspace || key.delete) {
-        setTextInput(prev => prev.slice(0, Math.max(0, prev.length - 1)));
+      case 'move-highlight':
+        setUserSelectedInputIndex(action.to);
         return;
-      }
-      if (!key.ctrl && !key.meta && !key.escape && char.length === 1) {
-        setTextInput(prev => prev + char);
-      }
-      return;
-    }
-
-    if (char === ' ') {
-      toggleRowSelection(userSelectedInputIndex);
-      return;
-    }
-
-    if (key.upArrow) {
-      setUserSelectedInputIndex(prev => stepHighlight(prev, -1));
-      return;
-    }
-    if (key.downArrow) {
-      setUserSelectedInputIndex(prev => stepHighlight(prev, 1));
-      return;
-    }
-    if (key.return || key.tab) {
-      handleSubmit();
+      case 'toggle-row':
+        toggleRowSelection(action.index);
+        return;
+      case 'append-text':
+        ensureTextAreaSelected();
+        setTextInput(prev => prev + action.char);
+        return;
+      case 'delete-last-char':
+        setTextInput(prev => prev.slice(0, -1));
+        return;
     }
   });
 
@@ -309,23 +279,22 @@ function OptionList({
           onToggleRow={onToggleRow}
         />
       ))}
-      <TextInputRow />
+      <TextInputRow highlightingIndex={highlightingIndex} />
     </Box>
   );
 }
 
-function TextInputRow() {
+function TextInputRow({ highlightingIndex }: { highlightingIndex: number }) {
   const {
-    request: { allowTextInput },
+    request: { allowTextInput, options },
     textInput,
-    hasTextAreaSelected,
   } = useInputRequest();
   if (!allowTextInput) return;
 
   return (
     <InputOption
       selected={false}
-      highlighted={hasTextAreaSelected}
+      highlighted={highlightingIndex === options.length}
       label={
         isNonEmptyString(textInput)
           ? `❯ ${textInput}`

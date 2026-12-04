@@ -97,7 +97,7 @@ export function openModelMenu(agent: Agent) {
       type: MessageType.GENERIC,
       // A catalog entry's `id` is a provider model-id string, though the
       // `LanguageModel` union also admits model instances.
-      content: `Model set to \`${result.value.id as string}\``,
+      content: `Model set to \`${result.value.label}\``,
     });
   });
 }
