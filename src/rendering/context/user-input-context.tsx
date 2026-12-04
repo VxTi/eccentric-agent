@@ -11,7 +11,7 @@ import {
   isNotNil,
   type Nullable,
 } from '@vxti/typed';
-import { type DOMElement, type Key, usePaste } from 'ink';
+import { type DOMElement, usePaste } from 'ink';
 import {
   createContext,
   type Dispatch,
@@ -35,9 +35,12 @@ import { extractMentionedPaths } from '../../lib/agent/rag/file-retrieval';
 import {
   type CursorPosition,
   getCursorPosition,
-  moveCursorVertically,
 } from '../../lib/cursor-position';
-import { type Optional, wrapOptional } from '../../lib/optional';
+import {
+  applyChunk,
+  handleInput,
+  isChunkEvent,
+} from '../../lib/input/handle-input';
 import { useAppSelector } from '../../lib/state';
 import { AppView } from '../../lib/types/ui';
 import { formatReferencedFiles } from '../../lib/utils/message-utils';
@@ -201,6 +204,25 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     setInput({ value: '', offset: 0 });
   };
 
+  // A coalesced chunk can carry Enter presses inside it (the parsed key has no
+  // `return` flag then), so its segments are folded over the input state in
+  // order: text inserts, submits, more inserts into the fresh input.
+  const applyChunkToInput = (chunk: string): void => {
+    const { value, offset } = inputStateRef.current;
+
+    for (const action of applyChunk(chunk, value, offset)) {
+      if (action.type === 'submit') {
+        handleSubmitMessage(action.text);
+        continue;
+      }
+
+      if (isNonEmptyString(action.value)) {
+        historyIndex.current = null;
+      }
+      setInput({ value: action.value, offset: action.offset });
+    }
+  };
+
   /**
    * Recalls previously submitted prompts with the arrow keys. Up enters
    * history mode from an empty input and steps towards older entries; Down
@@ -310,6 +332,11 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    if (isChunkEvent(inputChar, key)) {
+      applyChunkToInput(inputChar);
+      return;
+    }
+
     const change = handleInput(inputChar, value, offset, key);
 
     if (change.hasValue) {
@@ -350,122 +377,4 @@ function clampOffset(state: InputStateUpdate): InputStateUpdate {
     ...state,
     offset: Math.max(0, Math.min(state.offset, state.value.length)),
   };
-}
-
-function handleInput(
-  inputChar: string,
-  input: string,
-  cursorOffset: number,
-  key: Key
-): Optional<{ value?: string; offset: number }> {
-  return wrapOptional(() => {
-    const skipWord = key.ctrl || key.meta || key.super;
-
-    // macOS terminals with "Option as Meta" send Option+Left/Right as
-    // Meta+b / Meta+f (ESC b / ESC f) rather than as arrow escape sequences,
-    // so the arrow flags are not set. Treat those as word-wise movement too.
-    const metaWord =
-      key.meta && !key.leftArrow && !key.rightArrow
-        ? inputChar === 'b'
-          ? -1
-          : inputChar === 'f'
-            ? 1
-            : 0
-        : 0;
-
-    // Word deletion: Option+Delete (meta+backspace) removes the word before
-    // the cursor; Option+fn+Delete (meta+delete) removes the word after it.
-    const deleteWord = skipWord ? (key.backspace ? -1 : key.delete ? 1 : 0) : 0;
-
-    if (key.upArrow || key.downArrow) {
-      const offset = moveCursorVertically(
-        input,
-        cursorOffset,
-        key.upArrow ? -1 : 1
-      );
-      return isNil(offset) ? undefined : { offset };
-    }
-
-    const direction = key.leftArrow
-      ? -1
-      : key.rightArrow
-        ? 1
-        : metaWord !== 0
-          ? metaWord
-          : deleteWord;
-
-    if (direction !== 0 && !skipWord) {
-      // If ctrl is not pressed we just move the cursor by one
-      return {
-        offset: Math.max(0, Math.min(cursorOffset + direction, input.length)),
-      };
-    }
-
-    // No change if already at the start and going left
-    if (direction === -1 && cursorOffset === 0) return undefined;
-
-    if (skipWord && direction !== 0) {
-      const nextIndex = findWordBoundary(input, cursorOffset, direction);
-      const isDelete = key.backspace || key.delete;
-
-      if (direction === -1) {
-        return {
-          offset: nextIndex,
-          ...(isDelete
-            ? { value: input.slice(0, nextIndex) + input.slice(cursorOffset) }
-            : {}),
-        };
-      }
-
-      return {
-        offset: isDelete ? cursorOffset : nextIndex,
-        ...(isDelete
-          ? { value: input.slice(0, cursorOffset) + input.slice(nextIndex) }
-          : {}),
-      };
-    }
-
-    // Deleting characters
-    if (key.backspace) {
-      if (cursorOffset === 0) return;
-
-      return {
-        offset: cursorOffset - 1,
-        value: input.slice(0, cursorOffset - 1) + input.slice(cursorOffset),
-      };
-    }
-
-    const insert = key.return && key.shift ? '\n' : inputChar;
-
-    // Handle regular input
-    const newValue =
-      input.slice(0, cursorOffset) + insert + input.slice(cursorOffset);
-    return {
-      value: newValue,
-      offset: cursorOffset + 1,
-    };
-  });
-}
-
-/**
- * Finds the cursor position one word away from `cursorOffset`. Going left skips
- * any spaces immediately before the cursor, then the word before those; going
- * right skips any spaces at the cursor, then the word after them.
- */
-function findWordBoundary(
-  input: string,
-  cursorOffset: number,
-  direction: number
-): number {
-  let index = cursorOffset;
-
-  if (direction < 0) {
-    while (index > 0 && input[index - 1] === ' ') index--;
-    while (index > 0 && input[index - 1] !== ' ') index--;
-  } else {
-    while (index < input.length && input[index] === ' ') index++;
-    while (index < input.length && input[index] !== ' ') index++;
-  }
-
-  return index;
 }
