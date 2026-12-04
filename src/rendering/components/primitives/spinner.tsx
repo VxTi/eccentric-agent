@@ -1,21 +1,10 @@
-import { Text } from 'ink';
-import { useEffect, useState } from 'react';
+import { Text, useAnimation } from 'ink';
 
 const frames: string[] = ['⁘', '∷', '⁘', '∵'];
+const ANIMATION_INTERVAL_MS = 250;
 
 export function Spinner() {
-  const [frame, setFrame] = useState(frames[0]);
+  const { frame } = useAnimation({ interval: ANIMATION_INTERVAL_MS });
 
-  useEffect(() => {
-    let frameIdx = 0;
-
-    const interval = setInterval(() => {
-      frameIdx = (frameIdx + 1) % frames.length;
-      setFrame(frames[frameIdx]);
-    }, 250);
-
-    return () => clearInterval(interval);
-  }, []);
-
-  return <Text>{frame}</Text>;
+  return <Text>{frames[frame % frames.length]}</Text>;
 }
