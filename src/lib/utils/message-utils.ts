@@ -10,10 +10,10 @@ import chalk from 'chalk';
 import {
   type CollapsedToolCalls,
   type DiffMessagePart,
-  type GenericMessage,
   type Message,
   MessagePartType,
   MessageType,
+  type ToolCallMessage,
 } from '../types/messages';
 import {
   diffLanguageForFile,
@@ -62,17 +62,13 @@ function isCollapsableTool(tool: Nullable<string>) {
 
 function isCompletedToolCall(
   message: Nullable<Message>
-): message is GenericMessage & { toolCallId: string } {
-  return (
-    message?.type === MessageType.GENERIC &&
-    isNotNil(message.toolCallId) &&
-    message.loading !== true
-  );
+): message is ToolCallMessage & { toolCallId: string } {
+  return message?.type === MessageType.TOOL_CALL && message.loading !== true;
 }
 
 function isAbsorbableToolCall(
   message: Nullable<Message>
-): message is GenericMessage & { toolCallId: string } {
+): message is ToolCallMessage & { toolCallId: string } {
   return (
     isCompletedToolCall(message) &&
     message.failure !== true &&
@@ -81,7 +77,7 @@ function isAbsorbableToolCall(
 }
 
 function getCollapsedToolCalls(
-  message: GenericMessage & {
+  message: ToolCallMessage & {
     toolCallId: string;
   }
 ): CollapsedToolCalls {
@@ -144,7 +140,7 @@ export function collapseCompletedToolCalls(
   }
 
   messages[index - 1] = {
-    type: MessageType.GENERIC,
+    type: MessageType.TOOL_CALL,
     id: previous.id,
     loading: false,
     toolCallId: tail.toolCallId,

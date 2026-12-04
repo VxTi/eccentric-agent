@@ -139,16 +139,17 @@ function makeTool(
 
       const channel = notifier.subscribe(
         toolCallId,
-        (message: ToolChannelParams) =>
+        (message: ToolChannelParams) => {
           emitMessage({
             ...message,
-            type: MessageType.GENERIC,
+            type: MessageType.TOOL_CALL,
             // Mark every message from a tool channel so the UI can collapse
             // consecutive completed tool calls into a single line.
             toolCallId: tool.internalName,
             content: message.content.trim(),
             id: toolCallId,
-          })
+          });
+        }
       );
 
       const quiet = tool.quiet === true;

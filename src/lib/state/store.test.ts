@@ -11,6 +11,15 @@ import { setController, exit } from './app';
 import { TaskStatus } from '../agent/tasks';
 import { type Message, MessageType } from '../types/messages';
 
+/** Narrows a stored message to its conversational content; deferred-task
+ *  messages carry no `content`. */
+function getMessageContentAtIndex(
+  agentState: Pick<ReturnType<typeof store.getState>['agent'], 'messages'>,
+  index: number
+): string | undefined {
+  return agentState.messages[index]?.content;
+}
+
 describe('Redux Store and Slices', () => {
   describe('Agent Slice', () => {
     it('should manage messages', () => {
@@ -27,7 +36,7 @@ describe('Redux Store and Slices', () => {
 
       store.dispatch(setMessages([msg1]));
       expect(store.getState().agent.messages).toHaveLength(1);
-      expect(store.getState().agent.messages[0]?.content).toBe('hello');
+      expect(getMessageContentAtIndex(store.getState().agent, 0)).toBe('hello');
 
       store.dispatch(addMessage(msg2));
       expect(store.getState().agent.messages).toHaveLength(2);
@@ -38,7 +47,9 @@ describe('Redux Store and Slices', () => {
         content: 'hello world',
       };
       store.dispatch(setMessage(msg1Updated));
-      expect(store.getState().agent.messages[0]?.content).toBe('hello world');
+      expect(getMessageContentAtIndex(store.getState().agent, 0)).toBe(
+        'hello world'
+      );
 
       store.dispatch(clearMessages());
       expect(store.getState().agent.messages).toHaveLength(0);

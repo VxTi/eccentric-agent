@@ -1,4 +1,3 @@
-import type { TaskComplexity } from '../agent/inference';
 import type { MakeOptional } from './types';
 import type { SideBySideDiff } from '../utils/diff-utils';
 
@@ -8,6 +7,23 @@ export enum MessageType {
   USER = 'user',
   ASSISTANT = 'assistant',
   GENERIC = 'generic',
+  TOOL_CALL = 'tool-call',
+  DEFERRED_TASK = 'deferred-task',
+}
+
+export enum DeferredTaskStatus {
+  PENDING = 'pending',
+  RUNNING = 'running',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+}
+
+export interface DeferredTask {
+  goal: string;
+  status: DeferredTaskStatus;
+  /** The task agent's latest reported activity, shown as the task's status;
+   *  absent means derive the label from `status`. */
+  report?: string;
 }
 
 interface IMessage {
@@ -52,13 +68,12 @@ export interface DiffMessagePart {
 
 export type MessagePart = TextMessagePart | DiffMessagePart;
 
-export interface GenericMessage extends IMessage, ILoadable {
-  type: MessageType.GENERIC;
+export interface ToolCallMessage extends IMessage, ILoadable {
+  type: MessageType.TOOL_CALL;
   failure?: boolean;
-  /** Present when the message was emitted by a tool execution; the tool's
-   *  internal name. Absent for other generic messages (debug output, agent
-   *  failures, command feedback), which must never participate in collapsing. */
-  toolCallId?: ToolInternalId;
+  /** The tool's internal name: every tool-call message is stamped with it at
+   *  emit time. */
+  toolCallId: ToolInternalId;
   /** Present on messages that aggregate (collapse) consecutive completed tool
    *  calls into a single line. */
   collapsed?: CollapsedToolCalls;
@@ -67,19 +82,22 @@ export interface GenericMessage extends IMessage, ILoadable {
   parts?: MessagePart[];
 }
 
-/** Mirrors the `delegate_task` tool's task specification. */
-export interface DelegatedTaskSpec {
-  name: string;
-  goal: string;
-  dependsOn?: string[];
-  complexity?: TaskComplexity;
+/** UI-only record of the tasks a tool deferred to sub-agents
+ *  (`delegate_task`), keyed by task name. Emitted alongside the tool-call
+ *  message it belongs to and updated in place, because all deferred-task
+ *  messages of one tool execution share the same id. */
+export interface DeferredTaskMessage {
+  type: MessageType.DEFERRED_TASK;
+  id: string;
+  deferredTasks: Record<string, DeferredTask>;
+  content?: never;
 }
 
-/** Mirrors the `delegate_task` tool's per-task result. */
-export interface DelegatedTaskResult {
-  taskName: string;
-  taskResult: string;
-  success: boolean;
+/** Plain notices: debug output, agent failures, interruptions, compaction
+ *  notices, command feedback. Must never participate in tool-call collapsing. */
+export interface GenericMessage extends IMessage, ILoadable {
+  type: MessageType.GENERIC;
+  failure?: boolean;
 }
 
 export interface CollapsedToolCalls {
@@ -90,7 +108,12 @@ export interface CollapsedToolCalls {
   tools: Partial<Record<ToolInternalId, number>>;
 }
 
-export type Message = UserMessage | AssistantMessage | GenericMessage;
+export type Message =
+  | UserMessage
+  | AssistantMessage
+  | GenericMessage
+  | ToolCallMessage
+  | DeferredTaskMessage;
 
 /** A `Message` with `id` optional, keeping each variant's own fields intact.
  *  Must distribute over the union: applying `MakeOptional` to the union

@@ -128,9 +128,7 @@ describe('Agent.compact', () => {
 
     await agent.compact();
 
-    expect(deltas.some(message => message.content.includes('summarized'))).toBe(
-      true
-    );
+    expect(deltas.some(msg => msg.content?.includes('summarized'))).toBe(true);
   });
 });
 

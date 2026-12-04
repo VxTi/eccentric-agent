@@ -38,11 +38,17 @@ const PRIMARY_GOAL_TOOL_NAME = 'complete_goal';
 const GOAL_TOOL_STOP_CONDITION = hasToolCall(PRIMARY_GOAL_TOOL_NAME);
 
 export interface SubAgentOptions {
-  summary: string;
   goal: string;
   callback: (data: Result<string, Error>) => void;
   signal: AbortSignal;
   channel: NotifierChannel<ToolChannelParams>;
+  /**
+   * Invoked when the task agent reports its current activity (via
+   * `report_task_status`). The delegating scheduler merges the report into
+   * the deferred-task record and re-emits it.
+   */
+  onStatusChange?: (status: string) => void;
+
   /** Tools the sub-agent may use. Defaults to the read-only research set. */
   tools?: SomeTool[];
   /**
@@ -72,23 +78,22 @@ export class SubAgent extends AgentBase {
   private stepFailure: unknown;
 
   private readonly goal: string;
-  private readonly summary: string;
+  /** Public so `report_task_status` can read the hook structurally (and so
+   *  the never-internally-read field does not trip `noUnusedLocals`); a
+   *  tool-registry module importing this class would create an import cycle. */
   private readonly callback: (data: Result<string, Error>) => void;
   private readonly signal: AbortSignal;
   private readonly channel: NotifierChannel<ToolChannelParams>;
   private readonly complexity: TaskComplexity | undefined;
   private readonly tools: SomeTool[];
   private readonly primaryAgent: AgentBase;
-  private summaryInterceptor!: (
-    message: ToolChannelParams
-  ) => ToolChannelParams;
   private modelDefinition!: ModelDefinition;
   private stopConditions!: StopCondition<ToolSet>[];
   private detachPrimaryConfigListener!: () => void;
 
   constructor({
     goal,
-    summary,
+    onStatusChange,
     callback,
     signal,
     channel,
@@ -99,13 +104,13 @@ export class SubAgent extends AgentBase {
   }: SubAgentOptions) {
     super({ signal, cwd });
     this.goal = goal;
-    this.summary = summary;
     this.callback = callback;
     this.signal = signal;
     this.channel = channel;
     this.complexity = complexity;
     this.tools = tools;
     this.primaryAgent = primaryAgent;
+    this.registerHook(HookType.STATUS_UPDATE, onStatusChange);
     this.registerHook(HookType.SYSTEM_PROMPT_INITIALIZATION, () =>
       this.constructSystemPrompt()
     );
@@ -128,7 +133,6 @@ export class SubAgent extends AgentBase {
     this._toolset = this.constructToolset(this.tools);
     this._context.appendUserMessage(this.goal);
 
-    this.attachSummaryInterceptor();
     this.processAgentTaskLoop()
       .then(result => this.settleAgentTaskResult(Result.Ok(result)))
       .catch((error: Error) => this.settleAgentTaskResult(Result.Error(error)));
@@ -142,21 +146,8 @@ export class SubAgent extends AgentBase {
     );
   }
 
-  private attachSummaryInterceptor(): void {
-    // Preserve the notified message's own `loading`/`failure` state; only the
-    // content is decorated with the goal. Forcing `loading: true` here would
-    // override the terminal `loading: false` notification core.ts emits when the
-    // tool resolves, leaving the aggregated message spinning forever.
-    this.summaryInterceptor = message => ({
-      ...message,
-      content: `\`${this.summary}\` • ${message.content}`,
-    });
-    this.channel.addInterceptor(this.summaryInterceptor);
-  }
-
   private settleAgentTaskResult(result: Result<string, Error>): void {
     this.detachPrimaryConfigListener();
-    this.channel.removeInterceptor(this.summaryInterceptor);
     this.callback(result);
   }
 
@@ -203,9 +194,6 @@ export class SubAgent extends AgentBase {
       },
       onError: ({ error }) => {
         this.stepFailure = error;
-        this.channel.notify({
-          content: `An error occurred in agent task - ${String(error)}`,
-        });
       },
       onStepError: ({ error }) => {
         this.stepFailure = error;
@@ -224,9 +212,6 @@ export class SubAgent extends AgentBase {
     const failure = this.stepFailure;
     this.stepFailure = undefined;
     if (isNotNil(failure)) {
-      this.channel.notify({
-        content: `An error occurred in agent task - ${String(failure)}`,
-      });
       // Feed the failure back to the model, otherwise the next iteration
       // replays byte-identical messages and deterministically repeats the
       // same failing call until the step budget is exhausted.
@@ -270,10 +255,12 @@ export class SubAgent extends AgentBase {
       // The snapshot predates compaction; keep it from re-triggering on the
       // shrunken history until a fresh step reports occupancy again.
       this.lastStepUsage = undefined;
-    } catch (error: unknown) {
+    } catch (error) {
       if (this.signal.aborted) this.throwIfAborted();
       this.channel.notify({
-        content: `Context compaction failed - ${String(error)}`,
+        loading: false,
+        failure: true,
+        content: `Context compaction failed: ${String(error)}.`,
       });
     }
   }
@@ -308,6 +295,7 @@ export class SubAgent extends AgentBase {
       `- When, and only when, the goal is completely satisfied, call the \`${PRIMARY_GOAL_TOOL_NAME}\` tool with the final result. This terminates the loop.`,
       `- Do not call \`${PRIMARY_GOAL_TOOL_NAME}\` prematurely. If any required step is still pending, continue working.`,
       `- You have a budget of ${SUB_AGENT_MAX_STEPS} model steps in total; work efficiently and avoid redundant calls.`,
+      `- Whenever your focus shifts, call \`report_task_status\` with a short, present-tense status (e.g. \`reading files\`, \`running the test suite\`); it is shown next to your task in the delegating task list. Your task displays as Pending until its dependencies finish, so report early and often. Do not use it to signal completion — finishing is signalled by \`${PRIMARY_GOAL_TOOL_NAME}\`.`,
     ].join('\n');
   }
 
@@ -331,20 +319,6 @@ export class SubAgent extends AgentBase {
       inputSchema,
       outputSchema,
       execute: async (input: unknown) => {
-        this.channel.notify({
-          content: tool.inputToString({
-            input,
-            channel: this.channel,
-            agent: this,
-          }),
-        });
-
-        // Sub-agents share the primary agent's approval flow, so delegated
-        // tools are gated by the same prompts as inline ones.
-        // The sub-agent's signal settles a pending approval prompt on abort,
-        // so a cancelled task can never hang on a user who never answers.
-        // An unanswered prompt also settles via the 1-minute default timeout,
-        // surfacing to the sub-agent as a denial it can report and work around.
         const approvalResult = await approveToolUse({
           tool,
           input,
@@ -365,33 +339,9 @@ export class SubAgent extends AgentBase {
             agent: this,
           })
         );
-        if (!output.ok) {
-          this.channel.notify({
-            content: `Failed to invoke tool \`${tool.name}\` - ${output.error}`,
-          });
-          return output;
-        }
+        if (!output.ok) return output;
 
-        const { data, context = {} } = output.data;
-
-        this.channel.notify({
-          content: tool.outputToString({
-            output: data,
-            channel: this.channel,
-            context,
-            agent: this,
-          }),
-          parts: tool.outputToParts?.({
-            output: data,
-            channel: this.channel,
-            context,
-            agent: this,
-          }),
-        });
-
-        // Context stays out of the model window: it exists only to feed
-        // `outputToString`/`outputToParts`, as in `tools/core.ts`.
-        return data;
+        return output.data.data;
       },
     });
   }

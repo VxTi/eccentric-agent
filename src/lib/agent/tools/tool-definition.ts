@@ -1,7 +1,7 @@
 import type { NonEmptyArray } from '@vxti/typed';
 import type * as z from 'zod';
 import type { Result } from '../../result';
-import type { GenericMessage, MessagePart } from '../../types/messages';
+import type { MessagePart, ToolCallMessage } from '../../types/messages';
 import type { NotifierChannel } from '../../events/notifier';
 import type { MakeOptional, MaybePromise } from '../../types/types';
 import type { AgentBase } from '../agent-base';
@@ -38,7 +38,10 @@ export type ToolCallResult<TData, TContext> = Result<
   string
 >;
 
-export type ToolChannelParams = Omit<GenericMessage, 'id' | 'type'>;
+export type ToolChannelParams = Omit<
+  ToolCallMessage,
+  'id' | 'type' | 'toolCallId'
+>;
 
 export type SomeTool = IToolDefinition;
 

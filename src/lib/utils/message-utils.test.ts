@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  type GenericMessage,
   type Message,
   MessagePartType,
   MessageType,
+  type ToolCallMessage,
 } from '../types/messages';
 import {
   attachedFilesNote,
@@ -23,7 +23,7 @@ describe('collapseCompletedToolCalls', () => {
     collapseCompletedToolCalls(messages, messages.length - 1);
 
     expect(messages).toHaveLength(2);
-    const collapsed = messages[1] as GenericMessage;
+    const collapsed = messages[1] as ToolCallMessage;
     expect(collapsed.id).toBe('a');
     expect(collapsed.loading).toBe(false);
     expect(collapsed.collapsed?.count).toBe(2);
@@ -37,12 +37,12 @@ describe('collapseCompletedToolCalls', () => {
     messages.push(toolMessage('b', 'grep', { loading: true }));
     collapseCompletedToolCalls(messages, messages.length - 1);
     expect(messages).toHaveLength(2);
-    expect((messages[1] as GenericMessage).loading).toBe(true);
+    expect((messages[1] as ToolCallMessage).loading).toBe(true);
 
     messages[1] = toolMessage('b', 'grep');
     collapseCompletedToolCalls(messages, 1);
     expect(messages).toHaveLength(1);
-    const collapsed = messages[0] as GenericMessage;
+    const collapsed = messages[0] as ToolCallMessage;
     expect(collapsed.collapsed?.count).toBe(2);
     expect(collapsed.content).toContain('Looked for 2 patterns');
   });
@@ -63,7 +63,7 @@ describe('collapseCompletedToolCalls', () => {
     collapseCompletedToolCalls(messages, 1);
 
     expect(messages).toHaveLength(1);
-    const collapsed = messages[0] as GenericMessage;
+    const collapsed = messages[0] as ToolCallMessage;
     expect(collapsed.id).toBe('a');
     expect(collapsed.collapsed?.count).toBe(5);
     expect(collapsed.collapsed?.tools).toEqual({
@@ -92,7 +92,7 @@ describe('collapseCompletedToolCalls', () => {
     collapseCompletedToolCalls(messages, 1);
 
     expect(messages).toHaveLength(3);
-    expect((messages[0] as GenericMessage).collapsed?.count).toBe(3);
+    expect((messages[0] as ToolCallMessage).collapsed?.count).toBe(3);
     expect(messages[1]).toMatchObject({ id: 'd', failure: true });
     expect(messages[2]).toMatchObject({ id: 'e' });
   });
@@ -113,7 +113,7 @@ describe('collapseCompletedToolCalls', () => {
     collapseCompletedToolCalls(messages, 1);
 
     expect(messages).toHaveLength(3);
-    expect((messages[0] as GenericMessage).collapsed?.count).toBe(3);
+    expect((messages[0] as ToolCallMessage).collapsed?.count).toBe(3);
     expect(messages[1]).toMatchObject({
       id: 'd',
       toolCallId: 'prompt_user_options',
@@ -136,7 +136,7 @@ describe('collapseCompletedToolCalls', () => {
     collapseCompletedToolCalls(messages, 1);
 
     expect(messages).toHaveLength(3);
-    expect((messages[0] as GenericMessage).collapsed?.count).toBe(3);
+    expect((messages[0] as ToolCallMessage).collapsed?.count).toBe(3);
     expect(messages[1]).toMatchObject({
       id: 'as1',
       type: MessageType.ASSISTANT,
@@ -166,7 +166,7 @@ describe('collapseCompletedToolCalls', () => {
     messages.push(toolMessage('b', 'web_fetch'));
     collapseCompletedToolCalls(messages, messages.length - 1);
 
-    const collapsed = messages.at(-1) as GenericMessage;
+    const collapsed = messages.at(-1) as ToolCallMessage;
     expect(collapsed.collapsed?.tools).toEqual({ web_fetch: 2 });
     expect(collapsed.content).toContain('Read 2 webpages');
   });
@@ -177,7 +177,7 @@ describe('collapseCompletedToolCalls', () => {
     messages.push(toolMessage('b', 'mystery_tool'));
     collapseCompletedToolCalls(messages, messages.length - 1);
 
-    const collapsed = messages.at(-1) as GenericMessage;
+    const collapsed = messages.at(-1) as ToolCallMessage;
     expect(collapsed.collapsed?.tools).toEqual({ mystery_tool: 2 });
     expect(collapsed.content).toContain('Mystery_tool ×2');
   });
@@ -190,7 +190,7 @@ describe('collapseCompletedToolCalls', () => {
     messages.push(toolMessage('c', 'read_file'));
     collapseCompletedToolCalls(messages, messages.length - 1);
 
-    const collapsed = messages.at(-1) as GenericMessage;
+    const collapsed = messages.at(-1) as ToolCallMessage;
     expect(collapsed.collapsed).toMatchObject({
       count: 3,
       tools: { read_file: 2, grep: 1 },

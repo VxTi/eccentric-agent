@@ -60,14 +60,18 @@ export const enum AgentEvents {
   CONFIG_CHANGE = 'config-change',
 }
 
-export type AgentHookFn<TOut, TIn extends any[] = []> = (...input: TIn) => TOut;
+export type HookFn<TOut, TIn extends any[] = []> = (...input: TIn) => TOut;
+type InferHookReturnType<T> = T extends HookFn<infer Ret, any> ? Ret : never;
+type InferHookArgs<T> = T extends HookFn<any, infer F> ? F : never;
 
 export const enum HookType {
   SYSTEM_PROMPT_INITIALIZATION = 'system-prompt-init',
+  STATUS_UPDATE = 'status-update',
 }
 
 interface HookMap {
-  [HookType.SYSTEM_PROMPT_INITIALIZATION]: AgentHookFn<MaybePromise<string>>;
+  [HookType.SYSTEM_PROMPT_INITIALIZATION]: HookFn<MaybePromise<string>>;
+  [HookType.STATUS_UPDATE]: HookFn<any, [string]>;
 }
 
 interface EventMap {
@@ -125,7 +129,6 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   protected _status: BitSet<StatusFlag> = new BitSet<StatusFlag>(
     StatusFlag.NONE
   );
-
   public readonly cwd: string;
 
   protected constructor({
@@ -171,6 +174,21 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     handler: AgentHooks[T]
   ): void {
     this._hooks[type] = handler;
+  }
+
+  public executeHook<T extends HookType>(
+    type: T,
+    ...args: InferHookArgs<AgentHooks[T]>
+  ): Nullable<InferHookReturnType<AgentHooks[T]>> {
+    // eslint-disable-next-line
+    // @ts-ignore
+    return this._hooks[type]?.(...args) as never;
+  }
+
+  /** The registered `STATUS_UPDATE` hook, if any. Only delegated task agents
+   *  register one, so its presence marks the agent as a task agent. */
+  public get onStatusReport(): HookFn<any, [string]> | undefined {
+    return this._hooks[HookType.STATUS_UPDATE];
   }
 
   public get taskList(): TaskList {

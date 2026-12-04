@@ -1,21 +1,15 @@
 import type { ModelMessage } from 'ai';
 import { ContextStore } from '../lib/agent/context-store';
-import { MessageType, type GenericMessage } from '../lib/types/messages';
-
-/**
- * A completed tool-call message in the shape `collapseCompletedToolCalls`
- * operates on: `toolCallId` carries the tool's internal name.
- */
-export type ToolCallMessage = GenericMessage & { toolCallId: string };
+import { MessageType, type ToolCallMessage } from '../lib/types/messages';
 
 export function toolMessage(
   id: string,
   toolCallId: string,
-  extra: Partial<GenericMessage> = {}
+  extra: Partial<ToolCallMessage> = {}
 ): ToolCallMessage {
   return {
     id,
-    type: MessageType.GENERIC,
+    type: MessageType.TOOL_CALL,
     content: id,
     toolCallId,
     ...extra,

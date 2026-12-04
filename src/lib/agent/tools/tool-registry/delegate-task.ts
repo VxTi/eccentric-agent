@@ -1,6 +1,12 @@
 import { isEmptyArray, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
 import { Result } from '../../../result';
+import { emitMessage } from '../../../events/emitters/messaging';
+import {
+  type DeferredTask,
+  DeferredTaskStatus,
+  MessageType,
+} from '../../../types/messages';
 import { TaskComplexity } from '../../inference';
 import { SubAgent } from '../../sub-agent';
 import { type AgentBase } from '../../agent-base';
@@ -21,6 +27,7 @@ import {
 import { callMcpTool, discoverMcpTool, listMcpTools } from './mcp';
 import { shell } from './shell';
 import { useSkill } from './skill';
+import { reportTaskStatus } from './report-task-status';
 import { createTaskList, updateTaskList } from './tasks';
 import { webFetch } from './web-fetch';
 import { webSearch } from './web-search';
@@ -41,6 +48,7 @@ const taskAgentTools: SomeTool[] = [
   replaceInFile,
   createFile,
   grep,
+  reportTaskStatus,
 ] as const;
 
 const taskSpecSchema = z.object({
@@ -103,23 +111,23 @@ const outputSchema = z.object({
 });
 
 interface TaskAgentRun {
-  summary: string;
   goal: string;
   channel: NotifierChannel<ToolChannelParams>;
   signal: AbortSignal;
   complexity: TaskComplexity | undefined;
   cwd: string;
   primaryAgent: AgentBase;
+  onStatusChange: (status: string) => void;
 }
 
 async function runTaskAgent({
-  summary,
   goal,
   channel,
   signal,
   complexity,
   cwd,
   primaryAgent,
+  onStatusChange,
 }: TaskAgentRun): Promise<Result<string, Error>> {
   return new Promise(resolve => {
     const controller = new AbortController();
@@ -135,7 +143,7 @@ async function runTaskAgent({
 
     new SubAgent({
       goal,
-      summary,
+      onStatusChange,
       callback: result => {
         signal.removeEventListener('abort', abort);
         resolve(result);
@@ -174,6 +182,29 @@ function resolveDependencies(tasks: TaskSpec[]): number[][] {
   });
 }
 
+/**
+ * Derives one unique deferred-record key per task. The record is keyed by task
+ * name, but duplicate names are possible — without disambiguation, same-named
+ * tasks would share a single deferred-task row and overwrite each other's
+ * status. The first occurrence of a name keeps the plain name; later ones get
+ * `<name> #2`, `<name> #3`, …, skipping any suffix an earlier task (possibly
+ * one literally named like that) has already claimed.
+ */
+function uniqueTaskKeys(tasks: TaskSpec[]): string[] {
+  const used = new Set<string>();
+  const nextSuffix = new Map<string, number>();
+  return tasks.map(task => {
+    let key = task.name;
+    while (used.has(key)) {
+      const suffix = (nextSuffix.get(task.name) ?? 1) + 1;
+      nextSuffix.set(task.name, suffix);
+      key = `${task.name} #${suffix}`;
+    }
+    used.add(key);
+    return key;
+  });
+}
+
 export const delegateTask = createTool({
   internalName: 'delegate_task',
   name: 'Delegate Task',
@@ -199,11 +230,19 @@ export const delegateTask = createTool({
     ' chain them with `dependsOn` so they run in order.',
   inputSchema,
   outputSchema,
+  // Quiet: the delegated-task list itself is the live surface for this tool's
+  // progress (this handler emits the DEFERRED_TASK record directly), so
+  // core.ts's loading-input and output notices would only render an
+  // ever-changing tool-call row above it.
+  quiet: true,
 
   async handle({ input: { tasks }, channel, signal, agent }) {
     const deps = resolveDependencies(tasks);
     const status: TaskStatus[] = tasks.map(() => 'pending');
     const results: (TaskResult | undefined)[] = tasks.map(() => undefined);
+
+    const dependencyFailedSkip = 'Skipped: a task it depends on failed.';
+    const cyclicSkip = 'Skipped: cyclic or unresolved dependency.';
 
     const recordStateChange = (
       index: number,
@@ -214,6 +253,44 @@ export const delegateTask = createTool({
       status[index] = success ? 'success' : 'failed';
       results[index] = { taskName: name, success, taskResult };
     };
+
+    // Same-named tasks must not share a deferred-task row (their status
+    // updates would overwrite each other), so key every row by the unique
+    // keys computed once up front. Results keep the original task names.
+    const taskKeys = uniqueTaskKeys(tasks);
+    const deferredTasks: Record<string, DeferredTask> = Object.fromEntries(
+      tasks.map((task, index) => [
+        taskKeys[index]!,
+        { goal: task.goal, status: DeferredTaskStatus.PENDING },
+      ])
+    );
+    // `channel.channelId` is the execution's uuid stamped by core.ts, so
+    // deriving the row id here keeps every emission of this execution on one
+    // Redux row while keeping core.ts generic.
+    const deferredTasksId = `${channel.channelId}-deferred`;
+
+    const emitDeferredTasks = (): void =>
+      emitMessage({
+        type: MessageType.DEFERRED_TASK,
+        id: deferredTasksId,
+        deferredTasks: { ...deferredTasks },
+      });
+
+    const updateTask = (
+      task: string,
+      update: { status?: DeferredTaskStatus; report?: string }
+    ): void => {
+      deferredTasks[task] = {
+        ...deferredTasks[task]!,
+        status: update.status ?? deferredTasks[task]!.status,
+        report: update.report,
+      };
+      emitDeferredTasks();
+    };
+
+    // Surface the batch once before anything runs: every task starts pending.
+    // Afterwards the record is advanced only through per-task updates.
+    emitDeferredTasks();
 
     // Schedule in dependency waves: every pending task whose dependencies have
     // all succeeded is independent of the others in its wave, so the wave runs
@@ -228,12 +305,11 @@ export const delegateTask = createTool({
         if (status[index] !== 'pending') continue;
         const taskDeps = deps[index] ?? [];
         if (taskDeps.some(dep => status[dep] === 'failed')) {
-          recordStateChange(
-            index,
-            task.name,
-            false,
-            'Skipped: a task it depends on failed.'
-          );
+          recordStateChange(index, task.name, false, dependencyFailedSkip);
+          updateTask(taskKeys[index]!, {
+            status: DeferredTaskStatus.FAILED,
+            report: dependencyFailedSkip,
+          });
           skippedAny = true;
         } else if (taskDeps.every(dep => status[dep] === 'success')) {
           ready.push(index);
@@ -246,15 +322,19 @@ export const delegateTask = createTool({
         // one another cyclically. Fail them rather than loop forever.
         for (const [index, task] of tasks.entries()) {
           if (status[index] === 'pending') {
-            recordStateChange(
-              index,
-              task.name,
-              false,
-              'Skipped: cyclic or unresolved dependency.'
-            );
+            recordStateChange(index, task.name, false, cyclicSkip);
+            updateTask(taskKeys[index]!, {
+              status: DeferredTaskStatus.FAILED,
+              report: cyclicSkip,
+            });
           }
         }
         break;
+      }
+
+      // Tasks in this wave are about to run: reflect it in the record.
+      for (const index of ready) {
+        updateTask(taskKeys[index]!, { status: DeferredTaskStatus.RUNNING });
       }
 
       await Promise.all(
@@ -262,13 +342,13 @@ export const delegateTask = createTool({
           const task = tasks[index];
           if (!task) return;
           const result = await runTaskAgent({
-            summary: task.name,
             goal: task.goal,
             channel,
             signal,
             complexity: task.complexity,
             cwd: agent.cwd,
             primaryAgent: agent,
+            onStatusChange: report => updateTask(taskKeys[index]!, { report }),
           });
           recordStateChange(
             index,
@@ -276,6 +356,13 @@ export const delegateTask = createTool({
             result.ok,
             result.ok ? result.data : result.error.message
           );
+
+          updateTask(taskKeys[index]!, {
+            status: result.ok
+              ? DeferredTaskStatus.SUCCEEDED
+              : DeferredTaskStatus.FAILED,
+            report: result.error?.message,
+          });
         })
       );
     }

@@ -1,11 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolSet } from 'ai';
 import * as z from 'zod';
 import { Notifier, type NotifierChannel } from '../../events/notifier';
 import { Result } from '../../result';
+import { type EmittableMessage, MessageType } from '../../types/messages';
 import type { AgentBase } from '../agent-base';
 import { makeToolSet } from './core';
 import { createTool, type SomeTool } from './tool-definition';
+
+const { emitted } = vi.hoisted(() => ({
+  emitted: [] as EmittableMessage[],
+}));
+
+vi.mock('../../events/emitters/messaging', async importOriginal => {
+  const actual =
+    await importOriginal<typeof import('../../events/emitters/messaging')>();
+  return {
+    ...actual,
+    emitMessage: vi.fn((message: EmittableMessage) => {
+      emitted.push(message);
+    }),
+  };
+});
 
 class RecordingNotifier extends Notifier {
   public readonly messages: unknown[] = [];
@@ -117,5 +133,39 @@ describe('makeToolSet quiet flag', () => {
 
     expect(notifier.messages).toHaveLength(1);
     expect(notifier.messages[0]).toMatchObject({ failure: true });
+  });
+});
+
+describe('makeToolSet message routing', () => {
+  beforeEach(() => {
+    emitted.length = 0;
+  });
+
+  it('ordinary input and output notifications emit TOOL_CALL rows stamped with the internal tool name', async () => {
+    const notifier = new RecordingNotifier();
+    const toolSet = makeToolSet(
+      [loudTool] as SomeTool[],
+      notifier,
+      new AbortController().signal,
+      agent
+    );
+
+    await executeTool(toolSet, 'loud_tool');
+
+    const toolCalls = emitted.filter(
+      message => message.type === MessageType.TOOL_CALL
+    ) as Array<{ toolCallId: string; content: string }>;
+
+    expect(toolCalls).toHaveLength(2);
+    expect(toolCalls[0]).toMatchObject({
+      toolCallId: 'loud_tool',
+      content: 'loud input notice',
+      loading: true,
+    });
+    expect(toolCalls[1]).toMatchObject({
+      toolCallId: 'loud_tool',
+      loading: false,
+    });
+    expect(toolCalls[1]!.content).toContain('loud output notice');
   });
 });
