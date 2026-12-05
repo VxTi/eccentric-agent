@@ -13,6 +13,13 @@ export interface DiffLine {
 }
 export type SideBySideDiff = [DiffLine, DiffLine];
 
+/** One change block of a line diff: jsdiff part or an equivalent hunk run. */
+export interface DiffChange {
+  value: string;
+  added?: boolean;
+  removed?: boolean;
+}
+
 const DEFAULT_CONTEXT_LINES = 2;
 
 /**
@@ -24,21 +31,28 @@ export function lineCount(text: string): number {
   return text.split('\n').length;
 }
 
-export function generateSideBySideDiff(
-  original: string,
-  modified: string,
-  contextLines: number = DEFAULT_CONTEXT_LINES
-): SideBySideDiff[] {
-  const changes = diffTrimmedLines(original, modified);
+interface LineCounters {
+  original: number;
+  modified: number;
+}
 
-  const diffs: SideBySideDiff[] = [];
+/**
+ * Lays out change blocks as aligned side-by-side rows, numbering lines from
+ * `start` and returning the counters advanced past the last emitted line.
+ * Shared by the string-diff path and the unified-diff hunk path.
+ */
+export function sideBySideRowsFromChanges(
+  changes: DiffChange[],
+  start: LineCounters
+): { rows: SideBySideDiff[]; end: LineCounters } {
+  const rows: SideBySideDiff[] = [];
 
   // The two halves of a replacement, awaiting pairing into common rows.
   const removedSide: DiffLine[] = [];
   const addedSide: DiffLine[] = [];
 
-  let originalLineNumber = 1;
-  let modifiedLineNumber = 1;
+  let originalLineNumber = start.original;
+  let modifiedLineNumber = start.modified;
 
   /**
    * Emits the buffered replacement as aligned rows.
@@ -53,7 +67,7 @@ export function generateSideBySideDiff(
     const height = Math.max(removedSide.length, addedSide.length);
 
     for (let i = 0; i < height; i++) {
-      diffs.push([
+      rows.push([
         removedSide[i] ?? { value: '' },
         addedSide[i] ?? { value: '' },
       ]);
@@ -63,10 +77,10 @@ export function generateSideBySideDiff(
     addedSide.length = 0;
   };
 
-  for (const part of changes) {
-    const lines = splitPartLines(part.value);
+  for (const change of changes) {
+    const lines = splitPartLines(change.value);
 
-    if (part.removed) {
+    if (change.removed) {
       for (const line of lines) {
         removedSide.push({
           value: line,
@@ -77,7 +91,7 @@ export function generateSideBySideDiff(
       continue;
     }
 
-    if (part.added) {
+    if (change.added) {
       for (const line of lines) {
         addedSide.push({
           value: line,
@@ -91,7 +105,7 @@ export function generateSideBySideDiff(
     flushReplacement();
 
     for (const line of lines) {
-      diffs.push([
+      rows.push([
         {
           value: line,
           lineNumberOriginal: originalLineNumber++,
@@ -106,7 +120,23 @@ export function generateSideBySideDiff(
 
   flushReplacement();
 
-  return collapseUnchangedRegions(diffs, contextLines);
+  return {
+    rows,
+    end: { original: originalLineNumber, modified: modifiedLineNumber },
+  };
+}
+
+export function generateSideBySideDiff(
+  original: string,
+  modified: string,
+  contextLines: number = DEFAULT_CONTEXT_LINES
+): SideBySideDiff[] {
+  const changes = diffTrimmedLines(original, modified);
+  const built = sideBySideRowsFromChanges(changes, {
+    original: 1,
+    modified: 1,
+  });
+  return collapseUnchangedRegions(built.rows, contextLines);
 }
 
 /**

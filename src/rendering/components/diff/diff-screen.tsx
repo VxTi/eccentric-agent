@@ -1,6 +1,6 @@
 import { isNonEmptyArray, isNotNil } from '@vxti/typed';
 import { Box, type DOMElement, Text, useWindowSize } from 'ink';
-import { type ReactNode, useMemo, useRef } from 'react';
+import { type ReactNode, memo, useMemo, useRef } from 'react';
 import { exitApp } from '../../../lib/state';
 import type { DiffMessagePart } from '../../../lib/types/messages';
 import type { SideBySideDiff } from '../../../lib/utils/diff-utils';
@@ -106,7 +106,7 @@ function DiffBody({
   }
 
   return files.map(file => (
-    <FileDiff
+    <MemoizedFileDiff
       key={file.filePath}
       filePath={file.filePath}
       parts={file.parts}
@@ -114,6 +114,11 @@ function DiffBody({
     />
   ));
 }
+
+// Memo boundary mirroring MemoizedChatMessage: scroll ticks re-render the
+// ScrollList subtree, and without this every wheel frame would reconcile the
+// full diff. Entry props are referentially stable between fetches.
+const MemoizedFileDiff = memo(FileDiff);
 
 function FileDiff({
   filePath,
@@ -148,15 +153,13 @@ function DiffLines({
   part: DiffMessagePart;
   width: number;
 }): ReactNode {
-  const lines = useMemo(() => diffLines(part, width), [part, width]);
+  // One Text per diff block, not per line: a large diff renders thousands of
+  // rows, and per-line elements made the initial paint take seconds.
+  const block = useMemo(() => diffLines(part, width).join('\n'), [part, width]);
 
   return (
     <Box flexDirection="column" flexShrink={1}>
-      {lines.map((line, index) => (
-        <Text key={index} wrap="wrap">
-          {line}
-        </Text>
-      ))}
+      <Text wrap="wrap">{block}</Text>
     </Box>
   );
 }

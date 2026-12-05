@@ -7,10 +7,13 @@ import {
   getTrackedFiles,
   getWorkingTreeDiff,
 } from '../../../lib/utils/git';
-import { makeDiffMessagePart } from '../../../lib/utils/message-utils';
 import {
-  parseUnifiedDiff,
-  type UnifiedFileDiff,
+  makeDiffMessagePart,
+  makeDiffMessagePartFromRows,
+} from '../../../lib/utils/message-utils';
+import {
+  parseUnifiedDiffRows,
+  type UnifiedDiffRows,
 } from '../../../lib/utils/unified-diff';
 import { useAgent } from '../../hooks';
 
@@ -70,7 +73,7 @@ async function buildDiffEntries(
 
   const tracked = await getTrackedFiles(cwd, filePaths, signal);
   const diffText = await getWorkingTreeDiff(cwd, signal);
-  const parsedByPath = indexParsedFiles(diffText);
+  const rowsByPath = indexParsedFiles(diffText);
 
   const entries: GitDiffEntry[] = [];
   for (const filePath of filePaths) {
@@ -78,7 +81,7 @@ async function buildDiffEntries(
       cwd,
       filePath,
       tracked,
-      parsedByPath,
+      rowsByPath,
     });
     if (entry) entries.push(entry);
   }
@@ -86,15 +89,17 @@ async function buildDiffEntries(
   return entries;
 }
 
-function indexParsedFiles(diffText: string): Map<string, UnifiedFileDiff> {
-  return new Map(parseUnifiedDiff(diffText).map(file => [file.filePath, file]));
+function indexParsedFiles(diffText: string): Map<string, UnifiedDiffRows> {
+  return new Map(
+    parseUnifiedDiffRows(diffText).map(file => [file.filePath, file])
+  );
 }
 
 interface DiffEntrySource {
   cwd: string;
   filePath: string;
   tracked: Set<string>;
-  parsedByPath: Map<string, UnifiedFileDiff>;
+  rowsByPath: Map<string, UnifiedDiffRows>;
 }
 
 async function buildDiffEntry(
@@ -109,11 +114,15 @@ async function buildDiffEntry(
 async function buildDiffPart(
   source: DiffEntrySource
 ): Promise<DiffMessagePart | undefined> {
-  const parsed = source.parsedByPath.get(source.filePath);
+  const parsed = source.rowsByPath.get(source.filePath);
 
   if (source.tracked.has(source.filePath)) {
     if (!parsed) return undefined;
-    return makeDiffMessagePart(source.filePath, parsed.before, parsed.after);
+    return makeDiffMessagePartFromRows(
+      source.filePath,
+      parsed.rows,
+      parsed.lineCounts
+    );
   }
 
   return await readUntrackedPart(source.cwd, source.filePath);

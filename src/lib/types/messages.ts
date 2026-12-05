@@ -59,9 +59,8 @@ export interface DiffMessagePart {
   /** Side-by-side rows pre-computed at emit time from the file contents; an
    *  empty list means no changes and renders nothing. */
   rows: SideBySideDiff[];
-  /** Total line count of each side BEFORE collapsing, needed because collapsed
-   *  regions hide the tail, so the widest line number cannot be derived from
-   *  `rows`. */
+  /** Widest line number each side renders (0 when a side is empty); the
+   *  renderer uses it to size the number columns. */
   lineCounts: { previous: number; current: number };
   language?: string;
 }

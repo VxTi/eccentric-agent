@@ -9,7 +9,9 @@ import {
   attachedFilesNote,
   collapseCompletedToolCalls,
   makeDiffMessagePart,
+  makeDiffMessagePartFromRows,
 } from './message-utils';
+import type { SideBySideDiff } from './diff-utils';
 import { toolMessage } from '@__testutils__/message-fixtures';
 
 describe('collapseCompletedToolCalls', () => {
@@ -256,6 +258,29 @@ describe('makeDiffMessagePart', () => {
     const part = makeDiffMessagePart('notes.notalanguage', 'a', 'b');
 
     expect(part.language).toBeUndefined();
+  });
+});
+
+describe('makeDiffMessagePartFromRows', () => {
+  it('wraps pre-computed rows with the file language and the given counts', () => {
+    const rows: SideBySideDiff[] = [
+      [
+        { value: 'old', removed: true, lineNumberOriginal: 1 },
+        { value: 'new', added: true, lineNumberModified: 1 },
+      ],
+    ];
+
+    const part = makeDiffMessagePartFromRows('src/index.ts', rows, {
+      previous: 1,
+      current: 1,
+    });
+
+    expect(part).toEqual({
+      type: MessagePartType.DIFF,
+      rows,
+      lineCounts: { previous: 1, current: 1 },
+      language: 'ts',
+    });
   });
 });
 

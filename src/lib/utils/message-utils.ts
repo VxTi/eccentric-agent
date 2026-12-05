@@ -19,6 +19,7 @@ import {
   diffLanguageForFile,
   generateSideBySideDiff,
   lineCount,
+  type SideBySideDiff,
 } from './diff-utils';
 import { capitalize } from './string-utils';
 import { basename, dirname } from 'node:path';
@@ -168,10 +169,22 @@ export function makeDiffMessagePart(
   before: string,
   after: string
 ): DiffMessagePart {
+  return makeDiffMessagePartFromRows(
+    filePath,
+    generateSideBySideDiff(before, after),
+    { previous: lineCount(before), current: lineCount(after) }
+  );
+}
+
+export function makeDiffMessagePartFromRows(
+  filePath: string,
+  rows: SideBySideDiff[],
+  lineCounts: { previous: number; current: number }
+): DiffMessagePart {
   return {
     type: MessagePartType.DIFF,
-    rows: generateSideBySideDiff(before, after),
-    lineCounts: { previous: lineCount(before), current: lineCount(after) },
+    rows,
+    lineCounts,
     language: diffLanguageForFile(filePath),
   };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseUnifiedDiff } from './unified-diff';
+import { parseUnifiedDiffRows } from './unified-diff';
 
 const MODIFIED_FILE_DIFF = [
   'diff --git a/sample.ts b/sample.ts',
@@ -77,41 +77,162 @@ const MULTI_HUNK_DIFF = [
   ' twelve',
 ].join('\n');
 
-describe('parseUnifiedDiff', () => {
-  it('reconstructs both sides of a one-hunk modification, with untouched lines as empty strings', () => {
-    const results = parseUnifiedDiff(MODIFIED_FILE_DIFF);
+const collapsedRow = [
+  { value: '', collapsed: true },
+  { value: '', collapsed: true },
+];
+
+describe('parseUnifiedDiffRows', () => {
+  it('lays out a modification hunk as collapsed gap, context and paired change rows', () => {
+    const results = parseUnifiedDiffRows(MODIFIED_FILE_DIFF);
 
     expect(results).toEqual([
       {
         filePath: 'sample.ts',
-        before: '\ntwo\nthree\nfour',
-        after: '\ntwo\nTHREE\nfour',
+        rows: [
+          collapsedRow,
+          [
+            { value: 'two', lineNumberOriginal: 2 },
+            { value: 'two', lineNumberModified: 2 },
+          ],
+          [
+            {
+              value: 'three',
+              removed: true,
+              lineNumberOriginal: 3,
+            },
+            { value: 'THREE', added: true, lineNumberModified: 3 },
+          ],
+          [
+            { value: 'four', lineNumberOriginal: 4 },
+            { value: 'four', lineNumberModified: 4 },
+          ],
+        ],
+        lineCounts: { previous: 4, current: 4 },
       },
     ]);
   });
 
-  it('reconstructs a new file with an empty before side', () => {
-    const results = parseUnifiedDiff(NEW_FILE_DIFF);
+  it('lays out a new file as empty-left rows carrying the added lines', () => {
+    const results = parseUnifiedDiffRows(NEW_FILE_DIFF);
 
     expect(results).toEqual([
       {
         filePath: 'fresh.txt',
-        before: '',
-        after: 'hello\nworld\n',
+        rows: [
+          [
+            { value: '' },
+            { value: 'hello', added: true, lineNumberModified: 1 },
+          ],
+          [
+            { value: '' },
+            { value: 'world', added: true, lineNumberModified: 2 },
+          ],
+          [{ value: '' }, { value: '', added: true, lineNumberModified: 3 }],
+        ],
+        lineCounts: { previous: 0, current: 3 },
       },
     ]);
   });
 
-  it('reconstructs a deleted file with an empty after side and the old path', () => {
-    const results = parseUnifiedDiff(DELETED_FILE_DIFF);
+  it('lays out a deleted file as removed rows with an empty right side and the old path', () => {
+    const results = parseUnifiedDiffRows(DELETED_FILE_DIFF);
 
     expect(results).toEqual([
       {
         filePath: 'gone.md',
-        before: 'goodbye\ncruel world',
-        after: '',
+        rows: [
+          [
+            {
+              value: 'goodbye',
+              removed: true,
+              lineNumberOriginal: 1,
+            },
+            { value: '' },
+          ],
+          [
+            {
+              value: 'cruel world',
+              removed: true,
+              lineNumberOriginal: 2,
+            },
+            { value: '' },
+          ],
+        ],
+        lineCounts: { previous: 2, current: 0 },
       },
     ]);
+  });
+
+  it('inserts a single collapsed row for the gap between hunks', () => {
+    const results = parseUnifiedDiffRows(MULTI_HUNK_DIFF);
+
+    expect(results).toEqual([
+      {
+        filePath: 'long.txt',
+        rows: [
+          [
+            { value: 'one', lineNumberOriginal: 1 },
+            { value: 'one', lineNumberModified: 1 },
+          ],
+          [
+            { value: 'two', removed: true, lineNumberOriginal: 2 },
+            { value: 'TWO', added: true, lineNumberModified: 2 },
+          ],
+          [
+            { value: 'three', lineNumberOriginal: 3 },
+            { value: 'three', lineNumberModified: 3 },
+          ],
+          collapsedRow,
+          [
+            { value: 'ten', lineNumberOriginal: 10 },
+            { value: 'ten', lineNumberModified: 10 },
+          ],
+          [
+            { value: 'eleven', removed: true, lineNumberOriginal: 11 },
+            { value: 'ELEVEN', added: true, lineNumberModified: 11 },
+          ],
+          [
+            { value: 'twelve', lineNumberOriginal: 12 },
+            { value: 'twelve', lineNumberModified: 12 },
+          ],
+        ],
+        lineCounts: { previous: 12, current: 12 },
+      },
+    ]);
+  });
+
+  it('counts lines of headers that omit the count', () => {
+    const results = parseUnifiedDiffRows(NO_NEWLINE_DIFF);
+
+    expect(results).toEqual([
+      {
+        filePath: 'config.ini',
+        rows: [
+          [
+            {
+              value: 'key=value',
+              removed: true,
+              lineNumberOriginal: 1,
+            },
+            { value: 'key=value2', added: true, lineNumberModified: 1 },
+          ],
+        ],
+        lineCounts: { previous: 1, current: 1 },
+      },
+    ]);
+  });
+
+  it('skips binary and mode-only sections and keeps the rest in order', () => {
+    const diffText = [
+      BINARY_FILE_DIFF,
+      MODE_ONLY_DIFF,
+      MODIFIED_FILE_DIFF,
+    ].join('\n');
+
+    const results = parseUnifiedDiffRows(diffText);
+
+    expect(results.map(result => result.filePath)).toEqual(['sample.ts']);
   });
 
   it('returns one result per file section, in order of appearance', () => {
@@ -121,82 +242,16 @@ describe('parseUnifiedDiff', () => {
       DELETED_FILE_DIFF,
     ].join('\n');
 
-    const results = parseUnifiedDiff(diffText);
+    const results = parseUnifiedDiffRows(diffText);
 
     expect(results.map(result => result.filePath)).toEqual([
       'sample.ts',
       'fresh.txt',
       'gone.md',
     ]);
-    expect(results).toHaveLength(3);
-    expect(results[0]?.after).toContain('THREE');
-    expect(results[1]?.before).toBe('');
-    expect(results[2]?.after).toBe('');
-  });
-
-  it('skips binary and mode-only sections', () => {
-    const diffText = [
-      BINARY_FILE_DIFF,
-      MODE_ONLY_DIFF,
-      MODIFIED_FILE_DIFF,
-    ].join('\n');
-
-    const results = parseUnifiedDiff(diffText);
-
-    expect(results).toEqual([
-      {
-        filePath: 'sample.ts',
-        before: '\ntwo\nthree\nfour',
-        after: '\ntwo\nTHREE\nfour',
-      },
-    ]);
-  });
-
-  it('ignores "No newline at end of file" markers', () => {
-    const results = parseUnifiedDiff(NO_NEWLINE_DIFF);
-
-    expect(results).toEqual([
-      {
-        filePath: 'config.ini',
-        before: 'key=value',
-        after: 'key=value2',
-      },
-    ]);
-  });
-
-  it('reconstructs a multi-hunk file, leaving the gap between hunks empty on both sides', () => {
-    const results = parseUnifiedDiff(MULTI_HUNK_DIFF);
-
-    const gap = ['', '', '', '', '', ''];
-    const expectedBefore = [
-      'one',
-      'two',
-      'three',
-      ...gap,
-      'ten',
-      'eleven',
-      'twelve',
-    ].join('\n');
-    const expectedAfter = [
-      'one',
-      'TWO',
-      'three',
-      ...gap,
-      'ten',
-      'ELEVEN',
-      'twelve',
-    ].join('\n');
-
-    expect(results).toEqual([
-      {
-        filePath: 'long.txt',
-        before: expectedBefore,
-        after: expectedAfter,
-      },
-    ]);
   });
 
   it('returns an empty list for text without any file sections', () => {
-    expect(parseUnifiedDiff('nothing to see here')).toEqual([]);
+    expect(parseUnifiedDiffRows('nothing to see here')).toEqual([]);
   });
 });

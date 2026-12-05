@@ -1,13 +1,23 @@
 import { isNonEmptyString, isNotNil } from '@vxti/typed';
+import {
+  sideBySideRowsFromChanges,
+  type DiffChange,
+  type SideBySideDiff,
+} from './diff-utils';
 
-export interface UnifiedFileDiff {
+export interface UnifiedDiffRows {
   /**
    * The path after `b/` in the `+++` header, or — for deletions, whose `+++`
    * header is `/dev/null` — the path after `a/` in the `---` header.
    */
   filePath: string;
-  before: string;
-  after: string;
+  rows: SideBySideDiff[];
+  /**
+   * Highest 1-based line number each side carries (0 when a side is absent).
+   * The renderer reads this as the number-column width; content outside hunks
+   * is not part of the diff, so no larger number can ever be shown.
+   */
+  lineCounts: { previous: number; current: number };
 }
 
 interface DiffHunk {
@@ -29,13 +39,19 @@ const DEV_NULL = '/dev/null';
 const OLD_PATH_PREFIX = 'a/';
 const NEW_PATH_PREFIX = 'b/';
 
-const HUNK_HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
-export function parseUnifiedDiff(diffText: string): UnifiedFileDiff[] {
+/**
+ * Lays the changed regions of `git diff` output out as side-by-side rows,
+ * straight from the hunks: the diff already states which lines were removed,
+ * added or kept, so no re-diffing of reconstructed file contents is needed.
+ * Unchanged stretches between hunks render as a single collapsed row.
+ */
+export function parseUnifiedDiffRows(diffText: string): UnifiedDiffRows[] {
   return splitIntoSections(diffText)
     .map(parseSection)
     .filter((section): section is DiffSection => isNotNil(section))
-    .map(reconstructFile);
+    .map(sectionToRows);
 }
 
 function splitIntoSections(diffText: string): string[][] {
@@ -66,7 +82,7 @@ function parseSection(lines: string[]): DiffSection | undefined {
     if (headerMatch) {
       currentHunk = {
         oldStart: Number(headerMatch[1]),
-        newStart: Number(headerMatch[2]),
+        newStart: Number(headerMatch[3]),
         lines: [],
       };
       hunks.push(currentHunk);
@@ -96,59 +112,75 @@ function parseSection(lines: string[]): DiffSection | undefined {
   return { oldPath, newPath, hunks };
 }
 
-function reconstructFile(section: DiffSection): UnifiedFileDiff {
-  const before = new Map<number, string>();
-  const after = new Map<number, string>();
+function sectionToRows(section: DiffSection): UnifiedDiffRows {
+  const rows: SideBySideDiff[] = [];
+  // One past the last old/new line the previous hunk covered; a hunk starting
+  // later skipped unchanged lines, which render as one collapsed row.
+  let nextOldLine = 1;
+  let nextModifiedLine = 1;
 
   for (const hunk of section.hunks) {
-    applyHunk(hunk, before, after);
+    if (hunk.oldStart > nextOldLine) rows.push(collapsedRow());
+
+    const built = sideBySideRowsFromChanges(changesFromHunk(hunk), {
+      original: hunk.oldStart,
+      modified: hunk.newStart,
+    });
+    rows.push(...built.rows);
+    nextOldLine = built.end.original;
+    nextModifiedLine = built.end.modified;
   }
 
   return {
     filePath: resolveFilePath(section),
-    before: joinSparseLines(before),
-    after: joinSparseLines(after),
+    rows,
+    lineCounts: {
+      previous: Math.max(0, nextOldLine - 1),
+      current: Math.max(0, nextModifiedLine - 1),
+    },
   };
 }
 
-function applyHunk(
-  hunk: DiffHunk,
-  before: Map<number, string>,
-  after: Map<number, string>
-): void {
-  let oldIndex = hunk.oldStart - 1;
-  let newIndex = hunk.newStart - 1;
+const COLLAPSED_ROW: SideBySideDiff = [
+  { value: '', collapsed: true },
+  { value: '', collapsed: true },
+];
+
+function collapsedRow(): SideBySideDiff {
+  return [...COLLAPSED_ROW];
+}
+
+function changesFromHunk(hunk: DiffHunk): DiffChange[] {
+  const runs: { marker: string; lines: string[] }[] = [];
 
   for (const line of hunk.lines) {
     const marker = line.charAt(0);
-    const content = line.slice(1);
+    if (!isChangeMarker(marker)) continue;
 
-    if (marker === ' ') {
-      before.set(oldIndex++, content);
-      after.set(newIndex++, content);
-    } else if (marker === '-') {
-      before.set(oldIndex++, content);
-    } else if (marker === '+') {
-      after.set(newIndex++, content);
+    const last = runs[runs.length - 1];
+    if (last?.marker === marker) {
+      last.lines.push(line.slice(1));
+      continue;
     }
+
+    runs.push({ marker, lines: [line.slice(1)] });
   }
+
+  return runs.map(run => toChange(run.marker, run.lines));
 }
 
-/**
- * Unwritten indices are gaps between hunks whose content the diff does not
- * carry; they render as empty lines, which the side-by-side re-diff collapses
- * as unchanged anyway.
- */
-function joinSparseLines(lines: Map<number, string>): string {
-  if (lines.size === 0) return '';
+function toChange(marker: string, lines: string[]): DiffChange {
+  // Trailing newline so `splitPartLines` in the row builder recovers the run
+  // as whole lines, exactly as it does for jsdiff parts.
+  const value = `${lines.join('\n')}\n`;
 
-  const size = Math.max(...lines.keys()) + 1;
-  const joined = Array.from(
-    { length: size },
-    (_, index) => lines.get(index) ?? ''
-  );
+  if (marker === '-') return { value, removed: true };
+  if (marker === '+') return { value, added: true };
+  return { value };
+}
 
-  return joined.join('\n');
+function isChangeMarker(marker: string): boolean {
+  return marker === ' ' || marker === '-' || marker === '+';
 }
 
 function resolveFilePath(section: DiffSection): string {
