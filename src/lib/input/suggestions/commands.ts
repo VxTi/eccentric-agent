@@ -22,6 +22,10 @@ const SUPPORTED_COMMANDS = [
     value: 'compact',
     description: 'Summarizes the conversation to free context window space',
   },
+  {
+    value: 'diff',
+    description: 'Shows a rich diff of the files changed this session',
+  },
   { value: 'effort', description: 'Cycles the reasoning effort level' },
   { value: 'quit', description: 'Exits the agent' },
   { value: 'model', description: 'Selects the model used for inference' },
@@ -121,6 +125,10 @@ export async function processCommand(command: string, agent: Agent) {
     case 'compact':
       void agent.compact();
       break;
+    case 'diff': {
+      requestAppView(AppView.DIFF);
+      break;
+    }
     case 'effort':
       openEffortMenu(agent);
       break;

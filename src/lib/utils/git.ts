@@ -10,6 +10,10 @@ import { promisify } from 'node:util';
 
 const execute = promisify(exec);
 
+// Diffing a large working tree can take seconds; the 2s default would kill a
+// healthy `git diff` with SIGTERM before it produces any output.
+const GIT_COMMAND_TIMEOUT_MS = 10_000;
+
 export interface GitInfo {
   currentBranch?: Nullable<NonEmptyString>;
   repoName?: Nullable<NonEmptyString>;
@@ -17,8 +21,14 @@ export interface GitInfo {
 }
 
 // Inferred (not `ExecOptions`) so promisify picks the `stdout: string` overload.
-function execOpts(cwd: string, signal?: AbortSignal) {
-  return { cwd, timeout: 2000, signal };
+function execOpts(cwd: string, signal?: AbortSignal, timeoutMs = 2000) {
+  return {
+    cwd,
+    timeout: timeoutMs,
+    // A large working-tree diff must not exceed Node's exec output cap (default 1 MB).
+    maxBuffer: 16 * 1024 * 1024,
+    signal,
+  };
 }
 
 export async function getCurrentBranch(
@@ -60,4 +70,64 @@ export async function getGitInfo(
     repoName,
     ignored: gitIgnored,
   };
+}
+
+export async function getTrackedFiles(
+  cwd: string,
+  filePaths: string[],
+  signal?: AbortSignal
+): Promise<Set<string>> {
+  if (filePaths.length === 0) return new Set();
+
+  const res = await execute(
+    `git ls-files -- ${filePaths.join(' ')}`,
+    execOpts(cwd, signal)
+  );
+
+  return new Set(
+    res.stdout
+      .split('\n')
+      .map(line => line.trim())
+      .filter(line => isNonEmptyString(line, true))
+  );
+}
+
+export async function getWorkingTreeDiff(
+  cwd: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const res = await execute(
+    'git diff HEAD --no-color --no-ext-diff',
+    execOpts(cwd, signal, GIT_COMMAND_TIMEOUT_MS)
+  );
+
+  return res.stdout;
+}
+
+export async function getChangedFiles(
+  cwd: string,
+  signal?: AbortSignal
+): Promise<string[]> {
+  const [trackedDiff, untrackedFiles] = await Promise.all([
+    execute(
+      'git diff HEAD --name-only --no-color',
+      execOpts(cwd, signal, GIT_COMMAND_TIMEOUT_MS)
+    ),
+    execute(
+      'git ls-files --others --exclude-standard',
+      execOpts(cwd, signal, GIT_COMMAND_TIMEOUT_MS)
+    ),
+  ]);
+
+  const changedFiles: string[] = [];
+  for (const stdout of [trackedDiff.stdout, untrackedFiles.stdout]) {
+    for (const line of stdout.split('\n')) {
+      const file = line.trim();
+      if (isNonEmptyString(file, true) && !changedFiles.includes(file)) {
+        changedFiles.push(file);
+      }
+    }
+  }
+
+  return changedFiles;
 }

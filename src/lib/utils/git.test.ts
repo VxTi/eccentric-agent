@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getCurrentBranch, getGitInfo } from './git';
+import {
+  getChangedFiles,
+  getCurrentBranch,
+  getGitInfo,
+  getTrackedFiles,
+  getWorkingTreeDiff,
+} from './git';
 
 const { execMock } = vi.hoisted(() => ({ execMock: vi.fn() }));
 
@@ -108,5 +114,154 @@ describe('getGitInfo', () => {
     expect(gitInfo.currentBranch).toBeUndefined();
     expect(gitInfo.repoName).toBeUndefined();
     expect(gitInfo.ignored).toEqual(new Set());
+  });
+});
+
+describe('getTrackedFiles', () => {
+  it('returns the set of tracked files listed by git ls-files', async () => {
+    respondWith({
+      'git ls-files -- src/a.ts src/b.ts': 'src/a.ts\nsrc/b.ts\nsrc/b.ts\n\n',
+    });
+
+    const result = await getTrackedFiles('/repo', ['src/a.ts', 'src/b.ts']);
+
+    expect(result).toEqual(new Set(['src/a.ts', 'src/b.ts']));
+    expect(execMock).toHaveBeenCalledWith(
+      'git ls-files -- src/a.ts src/b.ts',
+      expect.objectContaining({ cwd: '/repo', timeout: 2000 }),
+      expect.any(Function)
+    );
+  });
+
+  it('returns an empty set without calling git for an empty file list', async () => {
+    await expect(getTrackedFiles('/repo', [])).resolves.toEqual(new Set());
+    expect(execMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects when git fails', async () => {
+    respondWithFailure(new Error('not a git repository'));
+
+    await expect(getTrackedFiles('/repo', ['src/a.ts'])).rejects.toThrow(
+      'not a git repository'
+    );
+  });
+});
+
+describe('getWorkingTreeDiff', () => {
+  it('returns the raw working-tree diff for the whole repository', async () => {
+    const diff = 'diff --git a/src/a.ts b/src/a.ts\nindex 0000000..1111111\n';
+    respondWith({ 'git diff HEAD --no-color --no-ext-diff': diff });
+
+    await expect(getWorkingTreeDiff('/repo')).resolves.toBe(diff);
+    expect(execMock).toHaveBeenCalledWith(
+      'git diff HEAD --no-color --no-ext-diff',
+      expect.objectContaining({
+        cwd: '/repo',
+        timeout: 10000,
+        maxBuffer: 16 * 1024 * 1024,
+      }),
+      expect.any(Function)
+    );
+  });
+
+  it('rejects when git fails', async () => {
+    respondWithFailure(new Error('not a git repository'));
+
+    await expect(getWorkingTreeDiff('/repo')).rejects.toThrow(
+      'not a git repository'
+    );
+  });
+});
+
+describe('getChangedFiles', () => {
+  const diffCommand = 'git diff HEAD --name-only --no-color';
+  const untrackedCommand = 'git ls-files --others --exclude-standard';
+
+  it('returns tracked-changed files followed by untracked files', async () => {
+    respondWith({
+      [diffCommand]: 'src/a.ts\nsrc/b.ts\n',
+      [untrackedCommand]: 'src/c.ts\n',
+    });
+
+    await expect(getChangedFiles('/repo')).resolves.toEqual([
+      'src/a.ts',
+      'src/b.ts',
+      'src/c.ts',
+    ]);
+  });
+
+  it('dedupes paths returned by both commands, keeping the first order', async () => {
+    respondWith({
+      [diffCommand]: 'src/a.ts\nsrc/b.ts\n',
+      [untrackedCommand]: 'src/b.ts\nsrc/c.ts\n',
+    });
+
+    await expect(getChangedFiles('/repo')).resolves.toEqual([
+      'src/a.ts',
+      'src/b.ts',
+      'src/c.ts',
+    ]);
+  });
+
+  it('returns an empty list for empty outputs', async () => {
+    respondWith({ [diffCommand]: '\n', [untrackedCommand]: '' });
+
+    await expect(getChangedFiles('/repo')).resolves.toEqual([]);
+  });
+
+  it('trims and skips empty lines', async () => {
+    respondWith({
+      [diffCommand]: 'src/a.ts\n\n  src/b.ts  \n',
+      [untrackedCommand]: '\nsrc/c.ts\n',
+    });
+
+    await expect(getChangedFiles('/repo')).resolves.toEqual([
+      'src/a.ts',
+      'src/b.ts',
+      'src/c.ts',
+    ]);
+  });
+
+  it('forwards cwd, timeout and the abort signal to both git commands', async () => {
+    respondWith({ [diffCommand]: '', [untrackedCommand]: '' });
+    const controller = new AbortController();
+
+    await getChangedFiles('/repo', controller.signal);
+
+    expect(execMock).toHaveBeenCalledTimes(2);
+    expect(execMock).toHaveBeenCalledWith(
+      diffCommand,
+      expect.objectContaining({
+        cwd: '/repo',
+        timeout: 10000,
+        maxBuffer: 16 * 1024 * 1024,
+        signal: controller.signal,
+      }),
+      expect.any(Function)
+    );
+    expect(execMock).toHaveBeenCalledWith(
+      untrackedCommand,
+      expect.objectContaining({
+        cwd: '/repo',
+        timeout: 10000,
+        maxBuffer: 16 * 1024 * 1024,
+        signal: controller.signal,
+      }),
+      expect.any(Function)
+    );
+  });
+
+  it('rejects when either git command fails', async () => {
+    respondWith({ [diffCommand]: 'src/a.ts\n' });
+
+    await expect(getChangedFiles('/repo')).rejects.toThrow(
+      'unexpected command: git ls-files --others --exclude-standard'
+    );
+
+    respondWithFailure(new Error('not a git repository'));
+
+    await expect(getChangedFiles('/repo')).rejects.toThrow(
+      'not a git repository'
+    );
   });
 });

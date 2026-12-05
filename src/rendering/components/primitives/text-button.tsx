@@ -8,10 +8,16 @@ import { Button, useButtonState } from './button';
 interface TextButtonProps {
   label: string;
   onPress?: Nullable<Fn>;
+  active?: boolean;
   children?: ReactNode;
 }
 
-export function TextButton({ label, onPress, children }: TextButtonProps) {
+export function TextButton({
+  label,
+  onPress,
+  active = false,
+  children,
+}: TextButtonProps) {
   const { ref, hovering } = useButtonState();
   return (
     <Button
@@ -20,7 +26,14 @@ export function TextButton({ label, onPress, children }: TextButtonProps) {
       onMousePress={onPress}
       paddingX={1}
     >
-      {children ?? <Text color={Color.DISABLED_FG}>{label}</Text>}
+      {children ?? (
+        <Text
+          bold={active}
+          color={active ? Color.PRIMARY_FG : Color.DISABLED_FG}
+        >
+          {label}
+        </Text>
+      )}
     </Button>
   );
 }
