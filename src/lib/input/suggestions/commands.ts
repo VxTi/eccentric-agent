@@ -3,7 +3,11 @@ import type { Suggestion } from './types';
 import type { Agent } from '../../agent/agent';
 import { isNil } from '@vxti/typed';
 import { ReasoningEffort, ConfigKey } from '../../agent/agent-base';
-import { isActiveSkill, SkillInclusion } from '../../agent/skills/model';
+import {
+  isActiveSkill,
+  SkillInclusion,
+  type StatefulAgentSkill,
+} from '../../agent/skills/model';
 import { MODEL_CATALOG } from '../../agent/inference';
 import { requestAppView } from '../../events/events';
 import { emitMessage } from '../../events/emitters/messaging';
@@ -33,6 +37,15 @@ const SUPPORTED_COMMANDS = [
   { value: 'system-prompt', description: 'Prints the current system prompt' },
 ] as const satisfies Suggestion[];
 
+const SKILL_ACTIVE_MARKER = '✓';
+
+function buildSkillDescription(skill: StatefulAgentSkill): string {
+  const description = ellipsize(skill.description, 100, Position.END);
+  return isActiveSkill(skill)
+    ? `${SKILL_ACTIVE_MARKER} ${description}`
+    : description;
+}
+
 export function getCommandSuggestions(agent: Agent): Suggestion[] {
   const builtIn: Suggestion[] = [...SUPPORTED_COMMANDS];
   const skills: Suggestion[] = agent.skills.map(s => ({
@@ -43,7 +56,7 @@ export function getCommandSuggestions(agent: Agent): Suggestion[] {
           disabledReason: 'This skill is always enabled',
         }
       : {}),
-    description: ellipsize(s.description, 100, Position.END),
+    description: buildSkillDescription(s),
   }));
   const byName = (a: Suggestion, b: Suggestion) =>
     a.value.localeCompare(b.value);

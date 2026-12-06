@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAgent } from '@__testutils__/agent-fixtures';
+import { createAgent, makeSkill } from '@__testutils__/agent-fixtures';
 import type { Agent } from '../../agent/agent';
 import { getCommandSuggestions, processCommand } from './commands';
 
@@ -24,6 +24,25 @@ describe('command suggestions', () => {
 
     expect(getCommandSuggestions(agent).some(c => c.value === 'compact')).toBe(
       true
+    );
+  });
+
+  it('marks active skills with a checkmark before their description', async () => {
+    discoverSkillFilesMock.mockResolvedValue([
+      makeSkill({ name: 'caveman' }),
+      makeSkill({ name: 'sleepy' }),
+    ]);
+    const agent: Agent = createAgent();
+    await agent.loadSkills();
+    agent.activateSkill('sleepy');
+
+    const suggestions = getCommandSuggestions(agent);
+
+    expect(suggestions.find(s => s.value === 'caveman')?.description).toBe(
+      'Description of caveman'
+    );
+    expect(suggestions.find(s => s.value === 'sleepy')?.description).toBe(
+      '✓ Description of sleepy'
     );
   });
 });
