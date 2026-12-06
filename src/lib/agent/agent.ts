@@ -42,6 +42,14 @@ import { contextCompactionNotice } from './context-compaction';
 import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
 import { toolRegistry } from './tools/registry';
 
+const STREAMING_LINES_PER_SECOND = 10;
+const STREAMING_LINES_INTERVAL_MS = 1000 / STREAMING_LINES_PER_SECOND;
+
+const TRANSFORM_STREAM = smoothStream({
+  chunking: 'line',
+  delayInMs: STREAMING_LINES_INTERVAL_MS,
+});
+
 export interface SubmitMessageOptions {
   referencedFiles?: FilePath[];
 }
@@ -204,10 +212,7 @@ export class Agent extends AgentBase {
         allowSystemInMessages: true,
         abortSignal: controller.signal,
         model: this.model.id,
-        experimental_transform: smoothStream({
-          chunking: 'line',
-          delayInMs: 10,
-        }),
+        experimental_transform: TRANSFORM_STREAM,
         messages: [
           { content: await this.getSystemPrompt(), role: 'system' },
           ...(isNil(attachments)
