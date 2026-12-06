@@ -56,10 +56,17 @@ export const fakeFs = {
       return Promise.resolve({
         mtimeMs: mutationTimestamps.get(filePath) ?? 0,
         size: Buffer.byteLength(content),
+        isFile: () => true,
+        isDirectory: () => false,
       });
     }
     if (directories.has(filePath)) {
-      return Promise.resolve({ mtimeMs: 0, size: 0 });
+      return Promise.resolve({
+        mtimeMs: 0,
+        size: 0,
+        isFile: () => false,
+        isDirectory: () => true,
+      });
     }
     throw enoent(filePath);
   }),

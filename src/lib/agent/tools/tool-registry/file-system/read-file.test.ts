@@ -34,6 +34,7 @@ const signal = new AbortController().signal;
 
 const fixtureDir = '/read-file-test';
 const filePath = `${fixtureDir}/fixture.txt`;
+const dirPath = `${fixtureDir}/nested`;
 const agent: AgentBase = createAgent(fixtureDir);
 
 beforeEach(() => {
@@ -164,5 +165,40 @@ describe('read_file', () => {
     ]);
     expect(updatedLines.filter(line => line === 'line 4')).toHaveLength(0);
     expect(updatedLines.filter(line => line === 'REPLACED')).toHaveLength(1);
+  });
+
+  it('lists directory entries instead of file content when the path is a directory', async () => {
+    fakeFs.directories.add(dirPath);
+    fakeFs.files.set(`${dirPath}/b.txt`, 'b');
+    fakeFs.files.set(`${dirPath}/a.txt`, 'a');
+    fakeFs.directories.add(`${dirPath}/sub`);
+
+    const result = await readFile.handle({
+      input: { filePath: dirPath },
+      channel,
+      signal,
+      agent,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.data.content).toBe('a.txt\nb.txt\nsub/');
+  });
+
+  it('rejects a directory read that carries a selection', async () => {
+    fakeFs.directories.add(dirPath);
+    fakeFs.files.set(`${dirPath}/a.txt`, 'a');
+
+    const result = await readFile.handle({
+      input: {
+        filePath: dirPath,
+        selection: { fromLineNumber: 1 },
+      },
+      channel,
+      signal,
+      agent,
+    });
+
+    expect(result.ok).toBe(false);
   });
 });

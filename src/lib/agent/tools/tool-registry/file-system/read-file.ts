@@ -1,4 +1,5 @@
 import { isNil, isNotNil } from '@vxti/typed';
+import type { Dirent } from 'node:fs';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as z from 'zod';
@@ -65,10 +66,14 @@ export const readFile = createTool({
   description:
     'Read one whole UTF-8 file off disk. One string back. Each line prefixed by its 1-based' +
     ' number and a tab: `<n>\\t<line>`. The numbers locate content; for edits, copy the exact' +
-    " text — without these prefixes — into `replace_in_file`'s `oldString`.\n" +
+    " text — without these prefixes — into `replace_in_file`'s `oldString`.\\n" +
+    'If the path is a directory, the result is its listing instead of file content: one entry' +
+    ' name per line, sorted, subdirectories marked with a trailing `/`. `selection` does not' +
+    ' apply to directories — providing one fails.\\n' +
     'Path: absolute, or relative to working dir. What is it for? The full body of one file you' +
-    ' already know. See its shape. Pull a fact. Prep an edit. What is it NOT for? Learning *which*' +
-    ' files exist — that is `find_file`. Hunting text across many files — that is `find_in_file`.\n' +
+    ' already know. See its shape. Pull a fact. Prep an edit. What is it NOT for? Learning' +
+    ' *which* files exist beyond a single directory listing — that is `find_file`. Hunting' +
+    ' text across many files — that is `find_in_file`.\\n' +
     'Rule: invoke ONLY when the content is not in context. Already in context? Do not read it' +
     ' again.\n' +
     'Selection: omit to read the whole file. Otherwise `fromLineNumber` must be between 1 and the' +
@@ -85,6 +90,21 @@ export const readFile = createTool({
 
     if (!(await existsAsync(absolutePath))) {
       return Result.Error(`File not found: \`${absolutePath}\``);
+    }
+
+    const stats = await fs.stat(absolutePath);
+
+    if (stats.isDirectory()) {
+      if (isNotNil(selection)) {
+        return Result.Error(
+          'Selection is not supported when reading a directory'
+        );
+      }
+      const entries = await fs.readdir(absolutePath, { withFileTypes: true });
+      return Result.Ok({
+        data: { content: formatDirectoryEntries(entries), filePath },
+        context: { selection },
+      });
     }
 
     const raw = await fs.readFile(absolutePath, 'utf8');
@@ -141,6 +161,12 @@ function isValidSelection(
 
 function isWithinRange(input: number, min: number, max: number): boolean {
   return input >= min && input <= max;
+}
+
+function formatDirectoryEntries(entries: Dirent[]): string {
+  return entries
+    .map(entry => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+    .join('\n');
 }
 function getLines(
   selection: z.infer<typeof inputSchema>['selection'],
