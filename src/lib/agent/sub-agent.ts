@@ -11,6 +11,7 @@ import {
 } from 'ai';
 import * as z from 'zod';
 import { isNil, isNotNil } from '@vxti/typed';
+import { compact } from 'lodash-es';
 import { sleepFor } from '../utils/async-util';
 import {
   getModelDefinition,
@@ -28,6 +29,8 @@ import {
   throwIfAborted,
 } from './agent-base';
 import { subAgentTools } from './tools/sub-agent-tools';
+import { constructDelegatedSkillsFragment } from './system-prompt';
+import { type SkillName } from './skills/model';
 
 const SUB_AGENT_MAX_STEPS = 500;
 const RETRY_DELAY_BASE_MS = 1_000;
@@ -51,6 +54,13 @@ export interface SubAgentOptions {
 
   /** Tools the sub-agent may use. Defaults to the read-only research set. */
   tools?: SomeTool[];
+  /**
+   * Skill names the delegating agent wants this task to follow. Resolved
+   * against the primary agent's discovered skills and embedded — with their
+   * full bodies — into the system prompt, so the delegator never has to
+   * summarize a skill's instructions into the goal.
+   */
+  skills?: SkillName[];
   /**
    * Complexity tier for model selection. Lets callers route cheap tasks to a
    * smaller model and reserve the larger model for genuinely hard work.
@@ -87,6 +97,7 @@ export class SubAgent extends AgentBase {
   private readonly complexity: TaskComplexity | undefined;
   private readonly tools: SomeTool[];
   private readonly primaryAgent: AgentBase;
+  private readonly requestedSkills: SkillName[];
   private modelDefinition!: ModelDefinition;
   private stopConditions!: StopCondition<ToolSet>[];
   private detachPrimaryConfigListener!: () => void;
@@ -100,6 +111,7 @@ export class SubAgent extends AgentBase {
     complexity,
     cwd,
     tools = subAgentTools,
+    skills = [],
     primaryAgent,
   }: SubAgentOptions) {
     super({ signal, cwd });
@@ -109,6 +121,7 @@ export class SubAgent extends AgentBase {
     this.channel = channel;
     this.complexity = complexity;
     this.tools = tools;
+    this.requestedSkills = skills;
     this.primaryAgent = primaryAgent;
     this.registerHook(HookType.STATUS_UPDATE, onStatusChange);
     this.registerHook(HookType.SYSTEM_PROMPT_INITIALIZATION, () =>
@@ -282,7 +295,7 @@ export class SubAgent extends AgentBase {
   }
 
   private constructSystemPrompt(): string {
-    return [
+    return compact([
       `You are an autonomous agent operating in a tool-driven loop.`,
       ``,
       `## Your goal`,
@@ -296,7 +309,10 @@ export class SubAgent extends AgentBase {
       `- Do not call \`${PRIMARY_GOAL_TOOL_NAME}\` prematurely. If any required step is still pending, continue working.`,
       `- You have a budget of ${SUB_AGENT_MAX_STEPS} model steps in total; work efficiently and avoid redundant calls.`,
       `- Whenever your focus shifts, call \`report_task_status\` with a short, present-tense status (e.g. \`reading files\`, \`running the test suite\`); it is shown next to your task in the delegating task list. Your task displays as Pending until its dependencies finish, so report early and often. Do not use it to signal completion — finishing is signalled by \`${PRIMARY_GOAL_TOOL_NAME}\`.`,
-    ].join('\n');
+      constructDelegatedSkillsFragment(this.requestedSkills, name =>
+        this.primaryAgent.findSkill(name)
+      ),
+    ]).join('\n');
   }
 
   private constructToolset(tools: SomeTool[]): ToolSet {

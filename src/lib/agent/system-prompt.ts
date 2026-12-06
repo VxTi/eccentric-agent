@@ -187,6 +187,42 @@ function renderSkillBodies(skills: StatefulAgentSkill[]): string {
     .join('\n\n---\n\n');
 }
 
+/**
+ * Full bodies of the skills a delegating agent attached to a delegated task.
+ * Letting the delegator name skills instead of summarizing them keeps the
+ * goal terse and the instructions verbatim. Names that resolve to nothing
+ * are called out: the delegating model may hallucinate one, and the task
+ * agent should know rather than work from a missing instruction silently.
+ */
+export function constructDelegatedSkillsFragment(
+  requestedSkills: readonly SkillName[],
+  findSkill: (name: string) => Nullable<StatefulAgentSkill>
+): string | undefined {
+  if (requestedSkills.length === 0) return undefined;
+
+  const resolved = requestedSkills.map(name => ({
+    name,
+    skill: findSkill(name),
+  }));
+  const found = compact(resolved.map(entry => entry.skill));
+  const missing = resolved
+    .filter(entry => isNil(entry.skill))
+    .map(entry => `\`${entry.name}\``);
+
+  const body = compact([
+    isEmptyArray(found) ? undefined : renderSkillBodies(found),
+    isEmptyArray(missing)
+      ? undefined
+      : `Requested skills that do not exist: ${missing.join(', ')}.`,
+  ]).join('\n\n');
+
+  return [
+    'The delegating agent attached the following skills for this task. Treat their' +
+      ' instructions as binding:',
+    body,
+  ].join('\n\n');
+}
+
 interface AgentFileSearchOptions {
   cwd: string;
   ignored: Set<string>;

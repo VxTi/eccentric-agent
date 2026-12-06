@@ -40,6 +40,7 @@ interface SubAgentCall {
   goal: string;
   complexity: TaskComplexity | undefined;
   cwd: string;
+  skills: string[] | undefined;
 }
 
 /** The subset of the real options the mock records and schedules against. */
@@ -47,6 +48,7 @@ interface MockSubAgentOptions {
   goal: string;
   complexity: TaskComplexity | undefined;
   cwd: string;
+  skills: string[] | undefined;
   callback: (result: unknown) => void;
   // The real option name; the real class re-exposes it as `onStatusReport`.
   onStatusChange: ((report: string) => void) | undefined;
@@ -83,6 +85,7 @@ vi.mock('../../sub-agent', () => ({
         goal: options.goal,
         complexity: options.complexity,
         cwd: options.cwd,
+        skills: options.skills,
       });
       subAgentMock.options.set(options.goal, options);
     }
@@ -101,6 +104,7 @@ type Task = {
   goal: string;
   dependsOn?: string[];
   complexity?: TaskComplexity;
+  skills?: string[];
 };
 
 type HandleResult = Awaited<ReturnType<typeof delegateTask.handle>>;
@@ -307,6 +311,25 @@ describe('delegate_task scheduler', () => {
     expect(subAgentMock.calls[0]?.cwd).toBe(agent.cwd);
     complete('ga');
     await pending;
+  });
+
+  it("passes each task's skills through to its agent", async () => {
+    const pending = run(agent, [
+      { name: 'a', goal: 'ga', skills: ['tdd', 'git-behavior'] },
+    ]);
+    await tick();
+
+    expect(subAgentMock.calls[0]?.skills).toEqual(['tdd', 'git-behavior']);
+    complete('ga');
+    await pending;
+  });
+
+  it('keeps the skills field through input validation', () => {
+    const parsed = delegateTask.inputSchema.parse({
+      tasks: [{ name: 'a', goal: 'ga', skills: ['tdd'] }],
+    });
+
+    expect(parsed.tasks[0]?.skills).toEqual(['tdd']);
   });
 });
 

@@ -65,7 +65,8 @@ const taskSpecSchema = z.object({
       'The complete, self-contained instruction for this task. The task agent has NO access to your' +
         ' conversation history, so include every piece of context, constraint, and success criterion it' +
         ' needs. State explicitly what the final result should contain and which files or commands are' +
-        ' involved.'
+        ' involved. If a skill applies to this task, name it under `skills` instead of paraphrasing' +
+        ' its instructions here.'
     ),
   dependsOn: z
     .array(z.string())
@@ -76,6 +77,15 @@ const taskSpecSchema = z.object({
         ' would otherwise touch the same files concurrently. Tasks with no dependency between them run' +
         ' in parallel, so leaving this empty asserts the task is independent of every other unlisted task.' +
         ' If any dependency fails, this task is skipped.'
+    ),
+  skills: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'Names of skills (from your own skill catalog) the task agent must follow. The named skills are' +
+        ' injected into the task agent verbatim and in full, so NEVER restate or summarize a skill' +
+        ' inside the goal — listing it here is cheaper and exact. Only list skills that are genuinely' +
+        ' relevant to the task.'
     ),
   complexity: z
     .enum(TaskComplexity)
@@ -115,6 +125,7 @@ interface TaskAgentRun {
   channel: NotifierChannel<ToolChannelParams>;
   signal: AbortSignal;
   complexity: TaskComplexity | undefined;
+  skills: string[] | undefined;
   cwd: string;
   primaryAgent: AgentBase;
   onStatusChange: (status: string) => void;
@@ -125,6 +136,7 @@ async function runTaskAgent({
   channel,
   signal,
   complexity,
+  skills,
   cwd,
   primaryAgent,
   onStatusChange,
@@ -152,6 +164,7 @@ async function runTaskAgent({
       channel,
       tools: taskAgentTools,
       complexity,
+      skills,
       cwd,
       primaryAgent,
     }).start();
@@ -346,6 +359,7 @@ export const delegateTask = createTool({
             channel,
             signal,
             complexity: task.complexity,
+            skills: task.skills,
             cwd: agent.cwd,
             primaryAgent: agent,
             onStatusChange: report => updateTask(taskKeys[index]!, { report }),
