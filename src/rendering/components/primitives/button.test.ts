@@ -57,7 +57,7 @@ describe('resolveButtonEvent', () => {
       button: 2,
       x: 5,
       y: 10,
-      cancel: vi.fn(),
+      stopPropagating: vi.fn(),
     };
 
     expect(resolveButtonEvent(rightDown, FOOTER_BOUNDS, 0)).toBe('ignore');
@@ -70,7 +70,7 @@ describe('resolveButtonEvent', () => {
       button: 0,
       x: 5,
       y: 10,
-      cancel: vi.fn(),
+      stopPropagating: vi.fn(),
     };
 
     expect(resolveButtonEvent(leftUp, FOOTER_BOUNDS, 0)).toBe('ignore');
@@ -83,7 +83,7 @@ describe('resolveButtonEvent', () => {
       button: 0,
       x: 5,
       y: 4,
-      cancel: vi.fn(),
+      stopPropagating: vi.fn(),
     };
 
     expect(resolveButtonEvent(scrolled, FOOTER_BOUNDS, 6)).toBe('press');

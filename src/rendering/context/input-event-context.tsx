@@ -7,6 +7,7 @@ import {
   useEffect,
   useRef,
 } from 'react';
+import { isKeyCombinationPressed } from '../../lib/events/key-combination';
 import { mouseEventEmitter } from '../../lib/mouse-input';
 import type {
   Event,
@@ -48,7 +49,7 @@ export function createEventDispatcher(): EventDispatcher {
       const state = { stopped: false };
       const event: Event = {
         ...payload,
-        cancel: () => {
+        stopPropagating: () => {
           state.stopped = true;
         },
       };
@@ -104,7 +105,15 @@ export function EventWrapperProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useInput((char, key) => {
-    eventDispatcher.current.dispatch({ type: 'keypress', char, key });
+    eventDispatcher.current.dispatch({
+      type: 'keypress',
+      char,
+      key,
+      isKeyCombinationPressed: (...combinations) =>
+        combinations.some(combination =>
+          isKeyCombinationPressed(combination, { char, key })
+        ),
+    });
   });
 
   return (

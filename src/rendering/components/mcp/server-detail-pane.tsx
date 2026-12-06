@@ -35,7 +35,7 @@ export function ServerDetailPane({
 
   useKeyPress(event => {
     if (event.char === SCROLL_SIDEBAR_TOP_CHAR) {
-      event.cancel();
+      event.stopPropagating();
       setDetailTop(prev =>
         Math.min(Math.max(0, prev - detailRows), maxDetailScroll)
       );
@@ -43,7 +43,7 @@ export function ServerDetailPane({
     }
 
     if (event.char === SCROLL_SIDEBAR_DOWN_CHAR) {
-      event.cancel();
+      event.stopPropagating();
       setDetailTop(prev =>
         Math.min(Math.max(0, prev + detailRows), maxDetailScroll)
       );

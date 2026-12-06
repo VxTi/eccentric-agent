@@ -13,7 +13,7 @@ export const move = (x: number, y: number): MouseEvent => ({
   button: 0,
   x,
   y,
-  cancel: vi.fn(),
+  stopPropagating: vi.fn(),
 });
 
 /** A left-button press event at viewport coordinates (x, y). */
@@ -23,7 +23,7 @@ export const leftDown = (x: number, y: number): MouseEvent => ({
   button: 0,
   x,
   y,
-  cancel: vi.fn(),
+  stopPropagating: vi.fn(),
 });
 
 /** A fake stdin stream wired to `createInkStdin`, plus a raw-write helper. */

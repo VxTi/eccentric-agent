@@ -157,8 +157,8 @@ export function UserInputRequestDialog(): ReactNode {
     ]
   );
 
-  useKeyPress(press => {
-    const action = handleDialogKeyPress(press, {
+  useKeyPress(event => {
+    const action = handleDialogKeyPress(event, {
       options,
       cancellable,
       allowTextInput,

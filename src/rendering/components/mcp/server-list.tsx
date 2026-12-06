@@ -53,13 +53,13 @@ export function ServerList({
     if (entries.length === 0) return;
 
     if (event.key.upArrow) {
-      event.cancel();
+      event.stopPropagating();
       onSelect((selectedIndex - 1 + entries.length) % entries.length);
       return;
     }
 
     if (event.key.downArrow) {
-      event.cancel();
+      event.stopPropagating();
       onSelect((selectedIndex + 1) % entries.length);
     }
   });

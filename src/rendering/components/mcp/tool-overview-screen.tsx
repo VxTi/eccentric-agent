@@ -58,13 +58,13 @@ export function McpToolOverviewScreen({
 
   useKeyPress(event => {
     if (event.key.upArrow) {
-      event.cancel();
+      event.stopPropagating();
       stepTools(-1);
       return;
     }
 
     if (event.key.downArrow) {
-      event.cancel();
+      event.stopPropagating();
       stepTools(1);
     }
   });

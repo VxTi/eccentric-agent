@@ -1,4 +1,6 @@
+import { type NonEmptyArray } from '@vxti/typed';
 import type { Key } from 'ink';
+import { type KeyCombination } from './key-combination';
 
 interface IEvent<T extends string> {
   type: T;
@@ -6,7 +8,7 @@ interface IEvent<T extends string> {
    * Claims the key press: later handlers and the input field's own handling
    * will not see it.
    */
-  cancel(): void;
+  stopPropagating(): void;
 }
 
 export type MouseButton = 0 | 1 | 2;
@@ -30,12 +32,15 @@ export interface WheelEvent extends IEvent<'wheel'> {
 export interface KeyPressEvent extends IEvent<'keypress'> {
   char: string;
   key: Key;
+  isKeyCombinationPressed(
+    ...combination: NonEmptyArray<KeyCombination>
+  ): boolean;
 }
 
 export type Event = MouseEvent | WheelEvent | KeyPressEvent;
 export type EventType = Event['type'];
 export type EventPayload<M extends Event = Event> = M extends unknown
-  ? Omit<M, 'cancel'>
+  ? Omit<M, 'stopPropagating'>
   : never;
 
 export type EventHandler<T extends Event = Event> = (event: T) => void;
