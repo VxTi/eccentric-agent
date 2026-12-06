@@ -42,14 +42,14 @@ export function McpScreen(): ReactNode {
   useKeyPress(event => {
     // The chat input's Ctrl+C handling is inactive while this screen is open,
     // so the interrupt has to be raised here.
-    if (event.key.ctrl && event.char === 'c') {
-      event.cancel();
+    if (event.isKeyCombinationPressed('ctrl+c')) {
+      event.stopPropagating();
       exitApp();
       return;
     }
 
-    if (event.key.escape) {
-      event.cancel();
+    if (event.isKeyCombinationPressed('esc')) {
+      event.stopPropagating();
       if (view === McpView.TOOL_DETAILS) setView(McpView.SERVER_LIST);
       else closeView();
       return;
@@ -57,8 +57,8 @@ export function McpScreen(): ReactNode {
 
     if (view === McpView.TOOL_DETAILS) return;
 
-    if (event.key.return || event.key.tab) {
-      event.cancel();
+    if (event.isKeyCombinationPressed('return', 'tab')) {
+      event.stopPropagating();
       openSelectedTools();
     }
   });

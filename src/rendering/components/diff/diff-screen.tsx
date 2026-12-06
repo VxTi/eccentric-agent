@@ -22,14 +22,14 @@ export function DiffScreen(): ReactNode {
   useKeyPress(event => {
     // The chat input's Ctrl+C handling is inactive while this screen is open,
     // so the interrupt has to be raised here.
-    if (event.key.ctrl && event.char === 'c') {
-      event.cancel();
+    if (event.isKeyCombinationPressed('ctrl+c')) {
+      event.stopPropagating();
       exitApp();
       return;
     }
 
-    if (event.key.escape) {
-      event.cancel();
+    if (event.isKeyCombinationPressed('esc')) {
+      event.stopPropagating();
       closeView();
     }
   });

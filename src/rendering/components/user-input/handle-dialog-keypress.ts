@@ -29,10 +29,13 @@ export type DialogKeyAction =
  * multi-select users can add the text row to their selection without typing.
  */
 export function handleDialogKeyPress(
-  { char, key }: KeyPressEvent,
+  event: KeyPressEvent,
   state: DialogKeyState
 ): DialogKeyAction {
-  if (key.ctrl && char === 'c') return { type: 'exit' };
+  if (event.isKeyCombinationPressed('ctrl+c')) return { type: 'exit' };
+
+  const { key, char } = event;
+
   if (key.escape && state.cancellable) return { type: 'cancel' };
 
   if (state.textAreaSelected) return handleTextAreaKeyPress(char, key, state);

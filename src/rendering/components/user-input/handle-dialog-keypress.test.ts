@@ -2,6 +2,7 @@ import type { Key } from 'ink';
 import { describe, expect, it } from 'vitest';
 import type { InputOption } from '../../../lib/events/events';
 import type { KeyPressEvent } from '../../../lib/events/types';
+import { isKeyCombinationPressed } from '../../../lib/events/key-combination';
 import {
   handleDialogKeyPress,
   type DialogKeyState,
@@ -43,12 +44,22 @@ const key = (overrides: Partial<Key> = {}): Key =>
 const press = (
   char: string,
   keyOverrides: Partial<Key> = {}
-): KeyPressEvent => ({
-  type: 'keypress',
-  char,
-  key: key(keyOverrides),
-  cancel: () => {},
-});
+): KeyPressEvent => {
+  const event: Pick<KeyPressEvent, 'type' | 'char' | 'key'> = {
+    type: 'keypress',
+    char,
+    key: key(keyOverrides),
+  };
+
+  return {
+    ...event,
+    stopPropagating: () => {},
+    isKeyCombinationPressed: (...combinations) =>
+      combinations.some(combination =>
+        isKeyCombinationPressed(combination, event)
+      ),
+  };
+};
 
 const TEXT_ROW = baseState.options.length;
 
@@ -59,6 +70,12 @@ describe('handleDialogKeyPress', () => {
         type: 'exit',
       }
     );
+  });
+
+  it('does not exit on c without ctrl', () => {
+    expect(handleDialogKeyPress(press('c'), baseState)).toEqual({
+      type: 'ignore',
+    });
   });
 
   it('cancels on escape when cancellable', () => {

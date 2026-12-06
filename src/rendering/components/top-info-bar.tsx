@@ -2,17 +2,17 @@ import { isNil } from '@vxti/typed';
 import { Box, Text } from 'ink';
 import { useState } from 'react';
 import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
-import {
-  openEffortMenu,
-  openModelMenu,
-} from '../../lib/input/suggestions/commands';
+import { openEffortMenu, openModelMenu } from '../../lib/input/suggestions';
 import { Color } from '../../lib/ui/colors';
+import { type KeyCombination } from '../../lib/events/key-combination';
 import { useAgent, useAgentStatus, useGitInfo, useKeyPress } from '../hooks';
 import { TextButton } from './primitives/text-button';
 import { DotSeparator } from './primitives/separator';
 import { QueuedMessages } from './queued-messages';
 import { ReasoningIndicator } from './reasoning-indicator';
 import { ellipsize, Position } from '../../lib/utils/string-utils';
+
+const combination: KeyCombination = 'ctrl+e';
 
 const reasoningEffortChars = ['○', '◔', '◑', '◕', '●'];
 
@@ -29,10 +29,10 @@ function StatusFlags() {
   const [expanded, setExpanded] = useState(false);
 
   useKeyPress(event => {
-    if (!event.key.ctrl || event.char !== 'e') return;
-
-    event.cancel();
-    setExpanded(prev => !prev);
+    if (event.isKeyCombinationPressed(combination)) {
+      event.stopPropagating();
+      setExpanded(prev => !prev);
+    }
   });
 
   const activeErrors = [...errorFlagLabels].filter(([flag]) =>
@@ -44,7 +44,7 @@ function StatusFlags() {
     return (
       <Text color={Color.ERROR_FG}>
         ⚠ {activeErrors.length} error{activeErrors.length > 1 ? 's' : ''} —
-        ctrl+e
+        {combination}
       </Text>
     );
   }
