@@ -13,9 +13,9 @@ export { subAgentTools };
 
 export const toolRegistry = [
   delegateTask,
+  lsp,
   promptUserOptions,
   shell,
-  lsp,
   replaceInFile,
   createFile,
   saveMemory,

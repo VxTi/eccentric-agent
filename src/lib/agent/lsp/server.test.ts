@@ -1,6 +1,12 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi, type Mock } from 'vitest';
-import { LanguageServer, encodeLspMessage, LspFrameDecoder } from './server';
+import {
+  encodeLspMessage,
+  jsonRpcMessageSchema,
+  LanguageServer,
+  LspFrameDecoder,
+  type JsonRpcMessage,
+} from './server';
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
 
@@ -13,9 +19,22 @@ const initializeMessage = {
   params: { processId: 4242, capabilities: {} },
 };
 
-function decodeAll(chunks: Buffer[]): object[] {
+function frame(body: string): Buffer {
+  return Buffer.from(
+    `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+    'utf8'
+  );
+}
+
+function parseJsonRpcMessage(message: unknown): JsonRpcMessage {
+  const parsed = jsonRpcMessageSchema.safeParse(message);
+  if (!parsed.success) throw new Error('not a JSON-RPC message');
+  return parsed.data;
+}
+
+function decodeAll(chunks: Buffer[]): JsonRpcMessage[] {
   const decoder = new LspFrameDecoder();
-  return chunks.flatMap(chunk => decoder.push(chunk));
+  return chunks.flatMap(chunk => decoder.push(chunk)).map(parseJsonRpcMessage);
 }
 
 describe('encodeLspMessage', () => {
@@ -102,18 +121,24 @@ describe('LspFrameDecoder', () => {
       )
     ).toEqual([first, second]);
   });
+
+  it('returns the parsed JSON body of a frame as-is', () => {
+    const decoder = new LspFrameDecoder();
+
+    expect(decoder.push(frame('{"nope":true}'))).toEqual([{ nope: true }]);
+  });
 });
 
-type FakeStdin = EventEmitter & { write: Mock };
+type FakeStdin = EventEmitter & { write: Mock<(frame: Buffer) => void> };
 
 class FakeChildProcess extends EventEmitter {
   public stdout = new EventEmitter();
   public stderr = new EventEmitter();
   public stdin: FakeStdin = Object.assign(new EventEmitter(), {
-    write: vi.fn(),
+    write: vi.fn<(frame: Buffer) => void>(),
   });
   public exitCode: number | null = null;
-  public signalCode: number | null = null;
+  public signalCode: string | null = null;
   public kill = vi.fn();
 }
 
@@ -123,20 +148,20 @@ function createServer(
   signal = new AbortController().signal
 ) {
   const child = new FakeChildProcess();
-  const server = Reflect.construct(
-    LanguageServer,
-    [name, child, signal, onFailure],
-    LanguageServer
-  ) as LanguageServer;
+  const server = new LanguageServer(name, child, signal, onFailure);
   return { child, server };
 }
 
-function respond(child: FakeChildProcess, message: object): void {
-  child.stdout.emit('data', encodeLspMessage(message));
+function respond(child: FakeChildProcess, message: JsonRpcMessage): void {
+  child.stdout.emit('data', frame(JSON.stringify(message)));
 }
 
-function sentMessages(child: FakeChildProcess): object[] {
-  const frames = child.stdin.write.mock.calls.map(([frame]) => frame as Buffer);
+function respondRaw(child: FakeChildProcess, body: unknown): void {
+  child.stdout.emit('data', frame(JSON.stringify(body)));
+}
+
+function sentMessages(child: FakeChildProcess): JsonRpcMessage[] {
+  const frames = child.stdin.write.mock.calls.map(call => call[0]);
   return decodeAll(frames);
 }
 
@@ -181,6 +206,15 @@ describe('LanguageServer', () => {
     });
 
     await expect(pending).rejects.toMatchObject({ code: -32601 });
+  });
+
+  it('rejects a pending request when the response is malformed', async () => {
+    const { child, server } = createServer();
+    const pending = server.request('textDocument/hover', {});
+
+    respondRaw(child, { jsonrpc: '2.0', id: 1, error: { code: 'bogus' } });
+
+    await expect(pending).rejects.toThrow('malformed');
   });
 
   it('sends a notification without an id', () => {
@@ -228,6 +262,14 @@ describe('LanguageServer', () => {
     ]);
   });
 
+  it('ignores frames whose body is not a JSON-RPC message', () => {
+    const { child, server } = createServer();
+
+    respondRaw(child, { nope: true });
+
+    expect(server.status).toBe('active');
+  });
+
   it('caches publishDiagnostics notifications per uri', () => {
     const { child, server } = createServer();
     expect(server.getDiagnostics('file:///a.ts').hasValue).toBe(false);
@@ -253,6 +295,30 @@ describe('LanguageServer', () => {
     expect(cached.hasValue).toBe(true);
     expect(cached.value()).toEqual(diagnostics);
     expect(server.getDiagnostics('file:///b.ts').hasValue).toBe(false);
+  });
+
+  it('drops malformed diagnostics instead of caching them', () => {
+    const { child, server } = createServer();
+    const valid = {
+      range: {
+        start: { line: 0, character: 0 },
+        end: { line: 0, character: 1 },
+      },
+      message: 'ok',
+    };
+
+    respond(child, {
+      jsonrpc: '2.0',
+      method: 'textDocument/publishDiagnostics',
+      params: {
+        uri: 'file:///a.ts',
+        diagnostics: [valid, { message: 'no range' }],
+      },
+    });
+
+    const cached = server.getDiagnostics('file:///a.ts');
+    expect(cached.hasValue).toBe(true);
+    expect(cached.value()).toEqual([valid]);
   });
 
   it('caches empty diagnostics lists once the server publishes them', () => {
@@ -443,11 +509,15 @@ describe('LanguageServer.start', () => {
     expect(result.ok).toBe(true);
 
     const initialize = sentMessages(child).find(
-      message => (message as { method?: string }).method === 'initialize'
-    ) as { params: { capabilities: Record<string, unknown>; rootUri: string } };
-    expect(initialize.params.capabilities.textDocument).toHaveProperty(
-      'publishDiagnostics'
+      message => message.method === 'initialize'
     );
-    expect(initialize.params.rootUri).toBe('file:///project');
+    expect(initialize?.method).toBe('initialize');
+    expect(initialize?.params).toEqual({
+      processId: expect.any(Number),
+      capabilities: {
+        textDocument: { publishDiagnostics: { versionSupport: true } },
+      },
+      rootUri: 'file:///project',
+    });
   });
 });

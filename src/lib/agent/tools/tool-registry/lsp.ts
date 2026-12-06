@@ -337,9 +337,14 @@ export const lsp = createTool<LspInput, { output: string }, 'lsp', LspContext>({
   internalName: 'lsp',
   name: 'Code',
   description:
-    'Queries language servers for code intelligence: diagnostics, hover information,' +
-    ' definitions, references, and document symbols. Auto-activates the TypeScript' +
-    ' language server on first use.',
+    'Queries language servers for code intelligence about a single file:' +
+    ' diagnostics (type and lint errors), hover (type and symbol information at a' +
+    ' position), definition, references, and documentSymbol (a structural outline' +
+    ' of the file). Prefer this over reading an entire file whenever you need to' +
+    ' know what a symbol is, where it is defined or used, or whether the file' +
+    ' compiles — one targeted query answers that without scanning the whole file.' +
+    ' Auto-activates the TypeScript language server on first use; line and' +
+    ' character positions are 1-based.',
   inputSchema,
   outputSchema,
 

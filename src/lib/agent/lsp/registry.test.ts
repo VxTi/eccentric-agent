@@ -27,6 +27,14 @@ import { LspRegistry } from './registry';
 const testCwd = '/project';
 const signal = new AbortController().signal;
 
+type StartCall = [
+  name: string,
+  definition: LspServerDefinition,
+  cwd: string,
+  signal: AbortSignal,
+  onFailure: (err: Error) => void,
+];
+
 function definition(name: string, command = name): LspServerDefinition {
   return { name, command, args: ['--stdio'], sourcePath: '/config' };
 }
@@ -114,10 +122,10 @@ describe('LspRegistry', () => {
   it('marks a running server failed when it crashes after activation', async () => {
     discoverMock.mockResolvedValue(discovered('typescript'));
     let onFailure!: (err: Error) => void;
-    // Spread avoids max-params: index 4 is the onFailure callback LanguageServer.start now receives.
-    startMock.mockImplementation((...args: unknown[]) => {
-      onFailure = args[4] as (err: Error) => void;
-      return Promise.resolve(okResult(fakeServer(args[0] as string)));
+    // Spread avoids max-params: StartCall mirrors the LanguageServer.start signature.
+    startMock.mockImplementation((...args: StartCall) => {
+      onFailure = args[4];
+      return Promise.resolve(okResult(fakeServer(args[0])));
     });
 
     const onStateChange = vi.fn();
@@ -147,10 +155,10 @@ describe('LspRegistry', () => {
   it('ignores failures reported while the registry is closing', async () => {
     discoverMock.mockResolvedValue(discovered('typescript'));
     let onFailure!: (err: Error) => void;
-    // Spread avoids max-params: index 4 is the onFailure callback LanguageServer.start now receives.
-    startMock.mockImplementation((...args: unknown[]) => {
-      onFailure = args[4] as (err: Error) => void;
-      return Promise.resolve(okResult(fakeServer(args[0] as string)));
+    // Spread avoids max-params: StartCall mirrors the LanguageServer.start signature.
+    startMock.mockImplementation((...args: StartCall) => {
+      onFailure = args[4];
+      return Promise.resolve(okResult(fakeServer(args[0])));
     });
 
     const registry = new LspRegistry();

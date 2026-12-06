@@ -3,7 +3,11 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { getLspFilePaths, type ScopedConfigPaths } from '../config/discovery';
-import { lspConfigSchema, lspServerConfigSchema } from './models';
+import {
+  disabledServerConfigSchema,
+  lspConfigSchema,
+  lspServerConfigSchema,
+} from './models';
 import type { LspServerDefinition } from './types';
 
 export const TYPESCRIPT_SERVER_NAME = 'typescript';
@@ -42,7 +46,7 @@ interface ScopedServerConfig {
 interface ScopedFileConfig {
   filePath: string;
   servers: Record<string, unknown>;
-  error?: unknown;
+  error?: Error;
 }
 
 export async function discoverLspServers(
@@ -110,7 +114,11 @@ async function readLspConfigFile(filePath: string): Promise<ScopedFileConfig> {
 
     return { filePath, servers: parsed.data.languageServers ?? {} };
   } catch (err) {
-    return { filePath, servers: {}, error: err };
+    return {
+      filePath,
+      servers: {},
+      error: err instanceof Error ? err : new Error(String(err)),
+    };
   }
 }
 
@@ -166,11 +174,7 @@ function withBuiltins(result: DiscoveredLspServers): DiscoveredLspServers {
 }
 
 function isExplicitlyDisabled(value: unknown): boolean {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { disabled?: unknown }).disabled === true
-  );
+  return disabledServerConfigSchema.validate(value);
 }
 
 export function resolveCommandPath(

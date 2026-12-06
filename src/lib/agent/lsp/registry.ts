@@ -25,24 +25,28 @@ export class LspRegistry {
   public async entries(cwd: string): Promise<LspServerEntry[]> {
     const { servers, failures } = await discoverLspServers(cwd);
 
-    const available = servers.flatMap(({ name, definition, sourcePath }) => {
-      if (isServerAvailable(definition, cwd))
-        return [this.toEntry(name, sourcePath)];
-      return [
-        {
-          name,
-          status: 'failed' as const,
-          failure: `Command "${definition.command}" was not found`,
-          sourcePath,
-        },
-      ];
-    });
-    const broken = failures.map(({ name, reason, sourcePath }) => ({
-      name,
-      status: 'failed' as const,
-      failure: reason,
-      sourcePath,
-    }));
+    const available: LspServerEntry[] = servers.flatMap(
+      ({ name, definition, sourcePath }) => {
+        if (isServerAvailable(definition, cwd))
+          return [this.toEntry(name, sourcePath)];
+        return [
+          {
+            name,
+            status: 'failed',
+            failure: `Command "${definition.command}" was not found`,
+            sourcePath,
+          },
+        ];
+      }
+    );
+    const broken: LspServerEntry[] = failures.map(
+      ({ name, reason, sourcePath }) => ({
+        name,
+        status: 'failed',
+        failure: reason,
+        sourcePath,
+      })
+    );
     return [...available, ...broken];
   }
 

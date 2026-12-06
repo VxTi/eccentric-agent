@@ -1,9 +1,18 @@
 import { isNil } from '@vxti/typed';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
 import { optional, type Optional } from '../../optional';
 import { Result } from '../../result';
+import {
+  diagnosticSchema,
+  diagnosticsReportSchema,
+  methodNotFoundErrorSchema,
+  notificationSchema,
+  requestMessageSchema,
+  responseSchema,
+} from './models';
 import type { Diagnostic, LspServerDefinition } from './types';
 
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -12,7 +21,18 @@ const DIAGNOSTICS_POLL_INTERVAL_MS = 100;
 const HEADER_SEPARATOR = '\r\n\r\n';
 const CONTENT_LENGTH_PATTERN = /Content-Length: (\d+)/i;
 
-export function encodeLspMessage(message: object): Buffer {
+export const jsonRpcMessageSchema = z.looseObject({
+  jsonrpc: z.optional(z.string()),
+  id: z.optional(z.number()),
+  method: z.optional(z.string()),
+  params: z.optional(z.unknown()),
+  result: z.optional(z.unknown()),
+  error: z.optional(z.looseObject({ code: z.number(), message: z.string() })),
+});
+
+export type JsonRpcMessage = z.infer<typeof jsonRpcMessageSchema>;
+
+export function encodeLspMessage(message: JsonRpcMessage): Buffer {
   const body = Buffer.from(JSON.stringify(message), 'utf8');
   const header = Buffer.from(
     `Content-Length: ${body.byteLength}${HEADER_SEPARATOR}`,
@@ -24,10 +44,10 @@ export function encodeLspMessage(message: object): Buffer {
 export class LspFrameDecoder {
   private _buffer: Buffer = Buffer.alloc(0);
 
-  public push(chunk: Buffer): object[] {
+  public push(chunk: Buffer): unknown[] {
     this._buffer = Buffer.concat([this._buffer, chunk]);
 
-    const messages: object[] = [];
+    const messages: unknown[] = [];
     for (;;) {
       const message = this._nextMessage();
       if (isNil(message)) break;
@@ -36,7 +56,7 @@ export class LspFrameDecoder {
     return messages;
   }
 
-  private _nextMessage(): object | undefined {
+  private _nextMessage(): unknown {
     const headerEnd = this._buffer.indexOf(HEADER_SEPARATOR);
     if (headerEnd < 0) return undefined;
 
@@ -51,7 +71,7 @@ export class LspFrameDecoder {
 
     const body = this._buffer.subarray(bodyStart, bodyEnd).toString('utf8');
     this._buffer = this._buffer.subarray(bodyEnd);
-    return JSON.parse(body) as object;
+    return JSON.parse(body);
   }
 }
 
@@ -65,12 +85,16 @@ interface PendingRequest {
   reject: (reason: unknown) => void;
 }
 
-interface JsonRpcError {
-  code: number;
-  message: string;
+export function isMethodNotFound(err: unknown): boolean {
+  return methodNotFoundErrorSchema.validate(err);
 }
 
-export const METHOD_NOT_FOUND = -32601;
+function filterValidDiagnostics(values: unknown[]): Diagnostic[] {
+  return values.flatMap(value => {
+    const parsed = diagnosticSchema.safeParse(value);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
 
 export class LspRequestError extends Error {
   public readonly code: number;
@@ -81,31 +105,48 @@ export class LspRequestError extends Error {
   }
 }
 
-export function isMethodNotFound(err: unknown): boolean {
-  return (err as { code?: unknown } | undefined)?.code === METHOD_NOT_FOUND;
-}
-
 interface TrackedDocument {
   languageId: string;
   version: number;
   text: string;
 }
 
+// The slice of ChildProcess behaviour the server actually uses. Kept structural
+// so a process fake in tests satisfies it without casts.
+interface LspServerProcess {
+  readonly stdin: {
+    write(chunk: Buffer): unknown;
+    on(event: 'error', listener: (err: Error) => void): unknown;
+  } | null;
+  readonly stdout: {
+    on(event: 'data', listener: (chunk: Buffer) => void): unknown;
+  } | null;
+  readonly stderr: {
+    on(event: 'data', listener: (chunk: Buffer) => void): unknown;
+  } | null;
+  on(event: 'error', listener: (err: Error) => void): unknown;
+  on(event: 'exit', listener: () => void): unknown;
+  once(event: 'exit', listener: () => void): unknown;
+  kill(signal?: NodeJS.Signals): unknown;
+  readonly exitCode: number | null;
+  readonly signalCode: string | null;
+}
+
 export class LanguageServer {
   public readonly name: string;
 
-  private readonly _child: ChildProcess;
+  private readonly _child: LspServerProcess;
   private readonly _decoder = new LspFrameDecoder();
   private readonly _pending = new Map<number, PendingRequest>();
   private readonly _documents = new Map<string, TrackedDocument>();
   private readonly _diagnostics = new Map<string, Diagnostic[]>();
-  private _onFailure?: (err: Error) => void;
+  private readonly _onFailure?: (err: Error) => void;
   private _status: 'active' | 'failed' = 'active';
   private _nextId = 1;
 
-  private constructor(
+  public constructor(
     name: string,
-    child: ChildProcess,
+    child: LspServerProcess,
     signal: AbortSignal,
     onFailure?: (err: Error) => void
   ) {
@@ -135,7 +176,7 @@ export class LanguageServer {
 
   public async request(
     method: string,
-    params: object,
+    params: unknown,
     signal?: AbortSignal
   ): Promise<unknown> {
     const id = this._nextId++;
@@ -177,7 +218,7 @@ export class LanguageServer {
     }
   }
 
-  public notify(method: string, params: object): void {
+  public notify(method: string, params: unknown): void {
     this._send({ jsonrpc: '2.0', method, params });
   }
 
@@ -249,7 +290,7 @@ export class LanguageServer {
   }
 
   private _onData(chunk: Buffer): void {
-    let messages: object[];
+    let messages: unknown[];
     try {
       messages = this._decoder.push(chunk);
     } catch (err) {
@@ -259,21 +300,28 @@ export class LanguageServer {
     messages.forEach(message => this._onMessage(message));
   }
 
-  private _onMessage(message: object): void {
-    const id = (message as { id?: unknown }).id;
-    if (typeof id !== 'number') {
+  private _onMessage(message: unknown): void {
+    const requestId = requestMessageSchema.safeParse(message);
+    if (!requestId.success) {
       this._onNotification(message);
       return;
     }
 
-    const pending = this._pending.get(id);
+    const pending = this._pending.get(requestId.data.id);
     if (isNil(pending)) return;
 
-    this._pending.delete(id);
+    this._pending.delete(requestId.data.id);
 
-    const response = message as { result?: unknown; error?: JsonRpcError };
-    if (response.error) {
-      const { code, message: errorMessage } = response.error;
+    const response = responseSchema.safeParse(message);
+    if (!response.success) {
+      pending.reject(
+        new Error(`Language server "${this.name}" sent a malformed response`)
+      );
+      return;
+    }
+
+    if (response.data.error) {
+      const { code, message: errorMessage } = response.data.error;
       pending.reject(
         new LspRequestError(
           code,
@@ -283,25 +331,23 @@ export class LanguageServer {
       return;
     }
 
-    pending.resolve(response.result);
+    pending.resolve(response.data.result);
   }
 
-  private _onNotification(message: object): void {
-    const { method, params } = message as {
-      method?: unknown;
-      params?: unknown;
-    };
-    if (method !== 'textDocument/publishDiagnostics') return;
+  private _onNotification(message: unknown): void {
+    const notification = notificationSchema.safeParse(message);
+    if (!notification.success) return;
+    if (notification.data.method !== 'textDocument/publishDiagnostics') return;
 
-    const { uri, diagnostics } = (params ?? {}) as {
-      uri?: unknown;
-      diagnostics?: unknown;
-    };
-    if (typeof uri !== 'string' || !Array.isArray(diagnostics)) return;
-    this._diagnostics.set(uri, diagnostics as Diagnostic[]);
+    const report = diagnosticsReportSchema.safeParse(notification.data.params);
+    if (!report.success) return;
+    this._diagnostics.set(
+      report.data.uri,
+      filterValidDiagnostics(report.data.diagnostics)
+    );
   }
 
-  private _send(message: object): void {
+  private _send(message: JsonRpcMessage): void {
     this._child.stdin?.write(encodeLspMessage(message));
   }
 
