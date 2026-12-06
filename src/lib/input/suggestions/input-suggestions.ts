@@ -9,7 +9,7 @@ import fs from 'node:fs';
 // Match the '@<partial path>' token immediately before the cursor. The path
 // chars include '/' so typing into a nested path keeps the suggestions open,
 // and the query may be empty so a bare '@' lists everything.
-const FILE_SUGGESTION_PATTERN = /(?:\s|^)@([\w./_-]*)$/;
+const FILE_SUGGESTION_PATTERN = /(?:[\s\[\]()]|^)@([\w./_-]*)$/;
 // Match a leading '/<partial command>'. The query may be empty so a bare '/'
 // lists every command, and '-' is allowed for names like 'system-prompt'.
 const COMMAND_PATTERN = /^\/([\w-]*)$/;

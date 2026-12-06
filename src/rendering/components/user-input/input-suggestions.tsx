@@ -170,7 +170,7 @@ export function InputSuggestions(): ReactNode {
       shown,
       itemsAfter: Math.max(0, values.length - offsetUpperBound),
       commandWidth: Math.max(
-        ...shown.map(
+        ...values.map(
           ({ value }) => ellipsize(value, maxWidth, Position.END).length
         )
       ),
