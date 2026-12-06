@@ -1,6 +1,7 @@
 import { isNil } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, useState } from 'react';
+import { KeyCombination } from '../../../lib/constants';
 import { exitApp } from '../../../lib/state';
 import { Color } from '../../../lib/ui/colors';
 import { useAppView } from '../../context/app-view-context';
@@ -42,13 +43,13 @@ export function McpScreen(): ReactNode {
   useKeyPress(event => {
     // The chat input's Ctrl+C handling is inactive while this screen is open,
     // so the interrupt has to be raised here.
-    if (event.isKeyCombinationPressed('ctrl+c')) {
+    if (event.isKeyCombinationPressed(KeyCombination.EXIT)) {
       event.stopPropagating();
       exitApp();
       return;
     }
 
-    if (event.isKeyCombinationPressed('esc')) {
+    if (event.isKeyCombinationPressed(KeyCombination.CLOSE_SCREEN)) {
       event.stopPropagating();
       if (view === McpView.TOOL_DETAILS) setView(McpView.SERVER_LIST);
       else closeView();
@@ -57,7 +58,7 @@ export function McpScreen(): ReactNode {
 
     if (view === McpView.TOOL_DETAILS) return;
 
-    if (event.isKeyCombinationPressed('return', 'tab')) {
+    if (event.isKeyCombinationPressed(...KeyCombination.PICK_SELECTION)) {
       event.stopPropagating();
       openSelectedTools();
     }

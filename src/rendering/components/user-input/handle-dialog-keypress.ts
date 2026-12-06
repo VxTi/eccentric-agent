@@ -1,4 +1,5 @@
 import { isNonEmptyString } from '@vxti/typed';
+import { KeyCombination } from '../../../lib/constants';
 import type { InputOption } from '../../../lib/events/events';
 import type { KeyPressEvent } from '../../../lib/events/types';
 import { isDisabledRow } from './resolve-dialog-selection';
@@ -32,11 +33,17 @@ export function handleDialogKeyPress(
   event: KeyPressEvent,
   state: DialogKeyState
 ): DialogKeyAction {
-  if (event.isKeyCombinationPressed('ctrl+c')) return { type: 'exit' };
+  if (event.isKeyCombinationPressed(KeyCombination.EXIT))
+    return { type: 'exit' };
 
   const { key, char } = event;
 
-  if (key.escape && state.cancellable) return { type: 'cancel' };
+  if (
+    event.isKeyCombinationPressed(KeyCombination.CLOSE_SCREEN) &&
+    state.cancellable
+  ) {
+    return { type: 'cancel' };
+  }
 
   if (state.textAreaSelected) return handleTextAreaKeyPress(char, key, state);
 

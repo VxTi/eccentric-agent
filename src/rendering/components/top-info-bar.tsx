@@ -2,17 +2,15 @@ import { isNil } from '@vxti/typed';
 import { Box, Text } from 'ink';
 import { useState } from 'react';
 import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
+import { KeyCombination } from '../../lib/constants';
 import { openEffortMenu, openModelMenu } from '../../lib/input/suggestions';
 import { Color } from '../../lib/ui/colors';
-import { type KeyCombination } from '../../lib/events/key-combination';
 import { useAgent, useAgentStatus, useGitInfo, useKeyPress } from '../hooks';
 import { TextButton } from './primitives/text-button';
 import { DotSeparator } from './primitives/separator';
 import { QueuedMessages } from './queued-messages';
 import { ReasoningIndicator } from './reasoning-indicator';
 import { ellipsize, Position } from '../../lib/utils/string-utils';
-
-const combination: KeyCombination = 'ctrl+e';
 
 const reasoningEffortChars = ['○', '◔', '◑', '◕', '●'];
 
@@ -29,7 +27,7 @@ function StatusFlags() {
   const [expanded, setExpanded] = useState(false);
 
   useKeyPress(event => {
-    if (event.isKeyCombinationPressed(combination)) {
+    if (event.isKeyCombinationPressed(KeyCombination.TOGGLE_ERRORS)) {
       event.stopPropagating();
       setExpanded(prev => !prev);
     }
@@ -44,7 +42,7 @@ function StatusFlags() {
     return (
       <Text color={Color.ERROR_FG}>
         ⚠ {activeErrors.length} error{activeErrors.length > 1 ? 's' : ''} —
-        {combination}
+        {KeyCombination.TOGGLE_ERRORS}
       </Text>
     );
   }

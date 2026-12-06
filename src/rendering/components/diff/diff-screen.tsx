@@ -1,9 +1,10 @@
+import type { DiffMessagePart } from '../../../lib/types/messages';
+import type { SideBySideDiff } from '../../../lib/utils/diff-utils';
 import { isNonEmptyArray, isNotNil } from '@vxti/typed';
 import { Box, type DOMElement, Text, useWindowSize } from 'ink';
 import { type ReactNode, memo, useMemo, useRef } from 'react';
+import { KeyCombination } from '../../../lib/constants';
 import { exitApp } from '../../../lib/state';
-import type { DiffMessagePart } from '../../../lib/types/messages';
-import type { SideBySideDiff } from '../../../lib/utils/diff-utils';
 import { Color } from '../../../lib/ui/colors';
 import { useAppView } from '../../context/app-view-context';
 import { useKeyPress } from '../../hooks';
@@ -22,13 +23,13 @@ export function DiffScreen(): ReactNode {
   useKeyPress(event => {
     // The chat input's Ctrl+C handling is inactive while this screen is open,
     // so the interrupt has to be raised here.
-    if (event.isKeyCombinationPressed('ctrl+c')) {
+    if (event.isKeyCombinationPressed(KeyCombination.EXIT)) {
       event.stopPropagating();
       exitApp();
       return;
     }
 
-    if (event.isKeyCombinationPressed('esc')) {
+    if (event.isKeyCombinationPressed(KeyCombination.CLOSE_SCREEN)) {
       event.stopPropagating();
       closeView();
     }
@@ -73,11 +74,10 @@ export function DiffScreen(): ReactNode {
           />
         </ScrollList>
       </Box>
-
-      <Box flexShrink={0} marginTop={1} gap={2}>
-        <Text color={Color.DISABLED_FG}>esc close</Text>
-        <TextButton label="close" onPress={closeView} />
-      </Box>
+      <TextButton
+        label={`${KeyCombination.CLOSE_SCREEN} close`}
+        onPress={closeView}
+      />
     </Box>
   );
 }
