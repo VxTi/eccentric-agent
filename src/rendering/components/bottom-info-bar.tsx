@@ -1,6 +1,7 @@
 import { Box, Text } from 'ink';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ConfigKey, StatusFlag } from '../../lib/agent/agent-base';
+import { KeyCombination } from '../../lib/constants';
 import {
   type ContextUsageEvent,
   EventName,
@@ -74,7 +75,7 @@ function AgentStreamingCancellationNotice() {
       <Button onMousePress={() => agent.cancelStreaming()}>
         <InputHint
           actionText="interrupt"
-          shortcut="ctrl+c"
+          shortcut={KeyCombination.INTERRUPT_TURN}
           onClick={() => agent.cancelStreaming()}
         />
       </Button>
@@ -96,7 +97,7 @@ function AutoApproveButton() {
           ⏭ auto
         </Text>
         <Text color={Color.DISABLED_FG} dimColor={!hovering}>
-          (ctrl+a)
+          ({KeyCombination.AUTO_MODE})
         </Text>
       </Box>
     </Button>

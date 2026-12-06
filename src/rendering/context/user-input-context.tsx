@@ -1,3 +1,4 @@
+import { KeyCombination } from '../../lib/constants';
 import {
   type Suggestions,
   getInputSuggestions,
@@ -280,8 +281,10 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     }));
   });
 
-  useKeyPress(({ char: inputChar, key }) => {
+  useKeyPress(event => {
     if (!isNil(inputRequest) || view !== AppView.CHAT) return;
+
+    const { char: inputChar, key } = event;
 
     // Fresh per event: a burst of keypresses dispatched before the next render
     // must each build on the previous one's result, not on this render's state.
@@ -289,7 +292,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
 
     // Ctrl+C interrupts an in-flight turn so the user can redirect the agent
     // with a follow-up message; only once the agent is idle does it quit.
-    if (key.ctrl && inputChar === 'c') {
+    if (event.isKeyCombinationPressed(KeyCombination.INTERRUPT_TURN)) {
       if (agent.streaming) {
         agent.cancelStreaming();
         return;
@@ -300,7 +303,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     }
 
     // Ctrl+A toggles Auto mode (auto-approve safe shell commands).
-    if (key.ctrl && inputChar === 'a') {
+    if (event.isKeyCombinationPressed(KeyCombination.AUTO_MODE)) {
       toggleAutoApprove();
       return;
     }
@@ -309,7 +312,10 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     // picks the highlighted entry), so don't also submit the message here.
     // Arrow keys fall through: Up/Down are ignored by handleInput below and
     // used by the list for navigation, Left/Right still move the cursor.
-    if (isNonEmptyArray(suggestions?.values) && (key.return || key.tab)) {
+    if (
+      isNonEmptyArray(suggestions?.values) &&
+      event.isKeyCombinationPressed(...KeyCombination.PICK_SELECTION)
+    ) {
       return;
     }
 
