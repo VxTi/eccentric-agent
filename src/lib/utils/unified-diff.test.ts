@@ -254,4 +254,27 @@ describe('parseUnifiedDiffRows', () => {
   it('returns an empty list for text without any file sections', () => {
     expect(parseUnifiedDiffRows('nothing to see here')).toEqual([]);
   });
+
+  it('parses only the sections whose path is wanted', () => {
+    const diffText = [
+      MODIFIED_FILE_DIFF,
+      DELETED_FILE_DIFF,
+      NEW_FILE_DIFF,
+    ].join('\n');
+
+    const results = parseUnifiedDiffRows(diffText, new Set(['gone.md']));
+
+    expect(results.map(result => result.filePath)).toEqual(['gone.md']);
+  });
+
+  it('parses every section when no wanted paths are given', () => {
+    const diffText = [MODIFIED_FILE_DIFF, NEW_FILE_DIFF].join('\n');
+
+    const results = parseUnifiedDiffRows(diffText);
+
+    expect(results.map(result => result.filePath)).toEqual([
+      'sample.ts',
+      'fresh.txt',
+    ]);
+  });
 });

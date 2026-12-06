@@ -1,6 +1,21 @@
-import { describe, expect, it, vi } from 'vitest';
+import type { DiffMessagePart } from '../../../lib/types/messages';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render } from 'ink';
 import { Provider } from 'react-redux';
+
+const diffLinesMock = vi.hoisted(() => vi.fn());
+
+vi.mock(
+  '../../terminal-markdown-renderer/markdown-renderer',
+  async importOriginal => {
+    const actual =
+      await importOriginal<
+        typeof import('../../terminal-markdown-renderer/markdown-renderer')
+      >();
+    diffLinesMock.mockImplementation(actual.diffLines);
+    return { ...actual, diffLines: diffLinesMock };
+  }
+);
 
 vi.mock('../../../lib/utils/git', () => ({
   getChangedFiles: vi.fn(() =>
@@ -27,7 +42,8 @@ import {
   createEventDispatcher,
   InputEventContext,
 } from '../../context/input-event-context';
-import { DiffScreen } from './diff-screen';
+import { makeDiffMessagePart } from '../../../lib/utils/message-utils';
+import { cachedDiffBlock, DiffScreen } from './diff-screen';
 
 const TERMINAL_ROWS = 40;
 const TERMINAL_COLUMNS = 120;
@@ -162,6 +178,11 @@ describe('DiffScreen', () => {
         expect(
           initialLines.some(line => line.includes('line 1 of src/alpha.ts'))
         ).toBe(true);
+        expect(
+          initialLines.some(
+            line => line.includes('src/alpha.ts') && line.includes('+80 −0')
+          )
+        ).toBe(true);
 
         // Pointer into the scroll area, then wheel down through the content.
         dispatcher.dispatch({
@@ -193,4 +214,41 @@ describe('DiffScreen', () => {
       }
     }
   );
+});
+
+describe('cachedDiffBlock', () => {
+  beforeEach(() => {
+    diffLinesMock.mockClear();
+  });
+
+  function makePart(): DiffMessagePart {
+    return makeDiffMessagePart('sample.ts', 'one\ntwo\n', 'one\nTWO\n');
+  }
+
+  it('renders a part once per width and reuses the block afterwards', () => {
+    const part = makePart();
+
+    const first = cachedDiffBlock(part, 80);
+    const second = cachedDiffBlock(part, 80);
+
+    expect(second).toBe(first);
+    expect(diffLinesMock).toHaveBeenCalledTimes(1);
+    expect(diffLinesMock).toHaveBeenCalledWith(part, 80);
+  });
+
+  it('recomputes when the width differs', () => {
+    const part = makePart();
+
+    cachedDiffBlock(part, 80);
+    cachedDiffBlock(part, 100);
+
+    expect(diffLinesMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keys parts independently by identity', () => {
+    cachedDiffBlock(makePart(), 80);
+    cachedDiffBlock(makePart(), 80);
+
+    expect(diffLinesMock).toHaveBeenCalledTimes(2);
+  });
 });

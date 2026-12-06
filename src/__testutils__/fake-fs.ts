@@ -51,12 +51,16 @@ export const fakeFs = {
       : Promise.reject(enoent(filePath))
   ),
   stat: vi.fn((filePath: string) => {
-    if (files.has(filePath)) {
+    const content = files.get(filePath);
+    if (content !== undefined) {
       return Promise.resolve({
         mtimeMs: mutationTimestamps.get(filePath) ?? 0,
+        size: Buffer.byteLength(content),
       });
     }
-    if (directories.has(filePath)) return Promise.resolve({ mtimeMs: 0 });
+    if (directories.has(filePath)) {
+      return Promise.resolve({ mtimeMs: 0, size: 0 });
+    }
     throw enoent(filePath);
   }),
   readdir: vi.fn(

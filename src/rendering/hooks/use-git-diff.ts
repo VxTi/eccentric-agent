@@ -1,25 +1,29 @@
-import { readFile } from 'node:fs/promises';
+import type { DiffMessagePart } from '../../lib/types/messages';
+import type { SideBySideDiff } from '../../lib/utils/diff-utils';
+import { isNotNil } from '@vxti/typed';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { useEffect, useState } from 'react';
-import type { DiffMessagePart } from '../../../lib/types/messages';
 import {
   getChangedFiles,
   getTrackedFiles,
   getWorkingTreeDiff,
-} from '../../../lib/utils/git';
+} from '../../lib/utils/git';
+import { optional, type Optional } from '../../lib/optional';
 import {
   makeDiffMessagePart,
   makeDiffMessagePartFromRows,
-} from '../../../lib/utils/message-utils';
+} from '../../lib/utils/message-utils';
 import {
   parseUnifiedDiffRows,
   type UnifiedDiffRows,
-} from '../../../lib/utils/unified-diff';
-import { useAgent } from '../../hooks';
+} from '../../lib/utils/unified-diff';
+import { useAgent } from './use-agent';
 
 export interface GitDiffEntry {
   filePath: string;
   parts: DiffMessagePart[];
+  summary: Optional<string>;
 }
 
 export function useGitDiff(): {
@@ -40,8 +44,8 @@ export function useGitDiff(): {
     void collectGitDiffEntries(agent.cwd, controller.signal).then(result => {
       if (controller.signal.aborted) return;
 
-      setFailed(result === 'failed');
-      setFiles(result === 'failed' ? [] : result);
+      setFailed(!result.hasValue);
+      setFiles(result.hasValue ? result.value() : []);
       setLoading(false);
     });
 
@@ -51,17 +55,20 @@ export function useGitDiff(): {
   return { loading, failed, files };
 }
 
-async function collectGitDiffEntries(
+export async function collectGitDiffEntries(
   cwd: string,
   signal: AbortSignal
-): Promise<GitDiffEntry[] | 'failed'> {
+): Promise<Optional<GitDiffEntry[]>> {
   try {
-    return await buildDiffEntries(cwd, signal);
+    const entries = await buildDiffEntries(cwd, signal);
+    return optional(entries);
   } catch {
     // Outside a git worktree (or when git fails) there is no source left.
-    return 'failed';
+    return optional<GitDiffEntry[]>();
   }
 }
+
+const MAX_UNTRACKED_FILE_BYTES = 128 * 1024;
 
 async function buildDiffEntries(
   cwd: string,
@@ -71,27 +78,32 @@ async function buildDiffEntries(
   // Nothing changed in the repo means there is no diff to show.
   if (filePaths.length === 0) return [];
 
-  const tracked = await getTrackedFiles(cwd, filePaths, signal);
-  const diffText = await getWorkingTreeDiff(cwd, signal);
-  const rowsByPath = indexParsedFiles(diffText);
+  const [tracked, diffText] = await Promise.all([
+    getTrackedFiles(cwd, filePaths, signal),
+    getWorkingTreeDiff(cwd, signal),
+  ]);
+  const rowsByPath = indexParsedFiles(diffText, tracked);
 
-  const entries: GitDiffEntry[] = [];
-  for (const filePath of filePaths) {
-    const entry = await buildDiffEntry({
-      cwd,
-      filePath,
-      tracked,
-      rowsByPath,
-    });
-    if (entry) entries.push(entry);
-  }
+  const entries = await Promise.all(
+    filePaths.map(filePath =>
+      buildDiffEntry({
+        cwd,
+        filePath,
+        tracked,
+        rowsByPath,
+      })
+    )
+  );
 
-  return entries;
+  return entries.filter((entry): entry is GitDiffEntry => isNotNil(entry));
 }
 
-function indexParsedFiles(diffText: string): Map<string, UnifiedDiffRows> {
+function indexParsedFiles(
+  diffText: string,
+  tracked: ReadonlySet<string>
+): Map<string, UnifiedDiffRows> {
   return new Map(
-    parseUnifiedDiffRows(diffText).map(file => [file.filePath, file])
+    parseUnifiedDiffRows(diffText, tracked).map(file => [file.filePath, file])
   );
 }
 
@@ -108,7 +120,11 @@ async function buildDiffEntry(
   const part = await buildDiffPart(source);
   if (!part || part.rows.length === 0) return undefined;
 
-  return { filePath: source.filePath, parts: [part] };
+  return {
+    filePath: source.filePath,
+    parts: [part],
+    summary: diffSummary(part.rows),
+  };
 }
 
 async function buildDiffPart(
@@ -132,8 +148,14 @@ async function readUntrackedPart(
   cwd: string,
   filePath: string
 ): Promise<DiffMessagePart | undefined> {
+  const absolutePath = path.resolve(cwd, filePath);
+
   try {
-    const content = await readFile(path.resolve(cwd, filePath), 'utf8');
+    if ((await stat(absolutePath)).size > MAX_UNTRACKED_FILE_BYTES) {
+      return undefined;
+    }
+
+    const content = await readFile(absolutePath, 'utf8');
     // Binary content would render as garbage lines.
     if (content.includes('\0')) return undefined;
 
@@ -142,4 +164,18 @@ async function readUntrackedPart(
     // The file was deleted after being touched, so there is nothing to show.
     return undefined;
   }
+}
+
+export function diffSummary(rows: SideBySideDiff[]): Optional<string> {
+  let added = 0;
+  let removed = 0;
+
+  for (const [before, after] of rows) {
+    if (before.added || after.added) added++;
+    if (before.removed || after.removed) removed++;
+  }
+
+  if (added === 0 && removed === 0) return optional();
+
+  return optional(`+${added} −${removed}`);
 }

@@ -70,7 +70,11 @@ export const readFile = createTool({
     ' already know. See its shape. Pull a fact. Prep an edit. What is it NOT for? Learning *which*' +
     ' files exist — that is `find_file`. Hunting text across many files — that is `find_in_file`.\n' +
     'Rule: invoke ONLY when the content is not in context. Already in context? Do not read it' +
-    ' again.',
+    ' again.\n' +
+    'Selection: omit to read the whole file. Otherwise `fromLineNumber` must be between 1 and the' +
+    " file's total line count, and `fromLineNumber + lineCount - 1` must not exceed that total." +
+    ' `lineCount` must be at least 1. Never guess the total: if unknown, read the whole file or' +
+    " use a smaller range. An invalid selection fails and reports the file's total line count.",
   inputSchema,
   outputSchema,
 

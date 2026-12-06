@@ -46,10 +46,15 @@ const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
  * straight from the hunks: the diff already states which lines were removed,
  * added or kept, so no re-diffing of reconstructed file contents is needed.
  * Unchanged stretches between hunks render as a single collapsed row.
+ * When `wantedPaths` is given, sections for other paths are skipped before
+ * their hunks are parsed.
  */
-export function parseUnifiedDiffRows(diffText: string): UnifiedDiffRows[] {
+export function parseUnifiedDiffRows(
+  diffText: string,
+  wantedPaths?: ReadonlySet<string>
+): UnifiedDiffRows[] {
   return splitIntoSections(diffText)
-    .map(parseSection)
+    .map(lines => parseSection(lines, wantedPaths))
     .filter((section): section is DiffSection => isNotNil(section))
     .map(sectionToRows);
 }
@@ -70,7 +75,10 @@ function splitIntoSections(diffText: string): string[][] {
   return sections;
 }
 
-function parseSection(lines: string[]): DiffSection | undefined {
+function parseSection(
+  lines: string[],
+  wantedPaths?: ReadonlySet<string>
+): DiffSection | undefined {
   let oldPath: string | undefined;
   let newPath: string | undefined;
   let currentHunk: DiffHunk | undefined;
@@ -98,6 +106,9 @@ function parseSection(lines: string[]): DiffSection | undefined {
       oldPath = line.slice(OLD_HEADER_PREFIX.length);
     } else if (line.startsWith(NEW_HEADER_PREFIX)) {
       newPath = line.slice(NEW_HEADER_PREFIX.length);
+      // Headers precede the hunks, so an unwanted path short-circuits before
+      // any hunk is parsed.
+      if (isUnwanted(oldPath, newPath, wantedPaths)) return undefined;
     }
   }
 
@@ -170,25 +181,37 @@ function changesFromHunk(hunk: DiffHunk): DiffChange[] {
 }
 
 function toChange(marker: string, lines: string[]): DiffChange {
-  // Trailing newline so `splitPartLines` in the row builder recovers the run
-  // as whole lines, exactly as it does for jsdiff parts.
-  const value = `${lines.join('\n')}\n`;
+  if (marker === '-') return { lines, removed: true };
+  if (marker === '+') return { lines, added: true };
+  return { lines };
+}
 
-  if (marker === '-') return { value, removed: true };
-  if (marker === '+') return { value, added: true };
-  return { value };
+function isUnwanted(
+  oldPath: string | undefined,
+  newPath: string | undefined,
+  wantedPaths: ReadonlySet<string> | undefined
+): boolean {
+  if (
+    !wantedPaths ||
+    !isNonEmptyString(oldPath) ||
+    !isNonEmptyString(newPath)
+  ) {
+    return false;
+  }
+
+  return !wantedPaths.has(resolveFilePath({ oldPath, newPath }));
 }
 
 function isChangeMarker(marker: string): boolean {
   return marker === ' ' || marker === '-' || marker === '+';
 }
 
-function resolveFilePath(section: DiffSection): string {
-  if (section.newPath !== DEV_NULL) {
-    return stripPathPrefix(section.newPath, NEW_PATH_PREFIX);
+function resolveFilePath(paths: { oldPath: string; newPath: string }): string {
+  if (paths.newPath !== DEV_NULL) {
+    return stripPathPrefix(paths.newPath, NEW_PATH_PREFIX);
   }
 
-  return stripPathPrefix(section.oldPath, OLD_PATH_PREFIX);
+  return stripPathPrefix(paths.oldPath, OLD_PATH_PREFIX);
 }
 
 function stripPathPrefix(path: string, prefix: string): string {

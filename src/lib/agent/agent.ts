@@ -230,6 +230,12 @@ export class Agent extends AgentBase {
             content: String(error),
           });
         },
+
+        providerOptions: {
+          gateway: {
+            order: ['cerebras'],
+          },
+        },
       });
 
       await this.handleResponseStream(result.stream);

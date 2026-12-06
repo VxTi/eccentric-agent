@@ -13,9 +13,9 @@ export interface DiffLine {
 }
 export type SideBySideDiff = [DiffLine, DiffLine];
 
-/** One change block of a line diff: jsdiff part or an equivalent hunk run. */
+/** One change block of a line diff: jsdiff part lines or a hunk run. */
 export interface DiffChange {
-  value: string;
+  lines: string[];
   added?: boolean;
   removed?: boolean;
 }
@@ -78,10 +78,8 @@ export function sideBySideRowsFromChanges(
   };
 
   for (const change of changes) {
-    const lines = splitPartLines(change.value);
-
     if (change.removed) {
-      for (const line of lines) {
+      for (const line of change.lines) {
         removedSide.push({
           value: line,
           removed: true,
@@ -92,7 +90,7 @@ export function sideBySideRowsFromChanges(
     }
 
     if (change.added) {
-      for (const line of lines) {
+      for (const line of change.lines) {
         addedSide.push({
           value: line,
           added: true,
@@ -104,7 +102,7 @@ export function sideBySideRowsFromChanges(
 
     flushReplacement();
 
-    for (const line of lines) {
+    for (const line of change.lines) {
       rows.push([
         {
           value: line,
@@ -131,7 +129,11 @@ export function generateSideBySideDiff(
   modified: string,
   contextLines: number = DEFAULT_CONTEXT_LINES
 ): SideBySideDiff[] {
-  const changes = diffTrimmedLines(original, modified);
+  const changes = diffTrimmedLines(original, modified).map(part => ({
+    lines: splitPartLines(part.value),
+    added: part.added,
+    removed: part.removed,
+  }));
   const built = sideBySideRowsFromChanges(changes, {
     original: 1,
     modified: 1,

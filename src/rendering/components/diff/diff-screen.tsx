@@ -1,17 +1,16 @@
 import type { DiffMessagePart } from '../../../lib/types/messages';
-import type { SideBySideDiff } from '../../../lib/utils/diff-utils';
-import { isNonEmptyArray, isNotNil } from '@vxti/typed';
+import type { Optional } from '../../../lib/optional';
+import { isNonEmptyArray } from '@vxti/typed';
 import { Box, type DOMElement, Text, useWindowSize } from 'ink';
-import { type ReactNode, memo, useMemo, useRef } from 'react';
+import { type ReactNode, memo, useRef } from 'react';
 import { KeyCombination } from '../../../lib/constants';
 import { exitApp } from '../../../lib/state';
 import { Color } from '../../../lib/ui/colors';
 import { useAppView } from '../../context/app-view-context';
-import { useKeyPress } from '../../hooks';
+import { type GitDiffEntry, useGitDiff, useKeyPress } from '../../hooks';
 import { diffLines } from '../../terminal-markdown-renderer/markdown-renderer';
 import { ScrollList } from '../primitives/scroll-list';
 import { TextButton } from '../primitives/text-button';
-import { type GitDiffEntry, useGitDiff } from './use-git-diff';
 
 export function DiffScreen(): ReactNode {
   const { rows, columns } = useWindowSize();
@@ -110,6 +109,7 @@ function DiffBody({
       key={file.filePath}
       filePath={file.filePath}
       parts={file.parts}
+      summary={file.summary}
       width={width}
     />
   ));
@@ -123,20 +123,20 @@ const MemoizedFileDiff = memo(FileDiff);
 function FileDiff({
   filePath,
   parts,
+  summary,
   width,
 }: {
   filePath: string;
   parts: DiffMessagePart[];
+  summary: Optional<string>;
   width: number;
 }): ReactNode {
-  const summary = diffSummary(parts.flatMap(part => part.rows));
-
   return (
     <Box flexDirection="column" flexShrink={1} marginBottom={1}>
       <Text bold color={Color.FG}>
         {filePath}
-        {isNotNil(summary) && (
-          <Text color={Color.DISABLED_FG}>{`  ${summary}`}</Text>
+        {summary.hasValue && (
+          <Text color={Color.DISABLED_FG}>{`  ${summary.value()}`}</Text>
         )}
       </Text>
       {parts.map((part, index) => (
@@ -155,25 +155,30 @@ function DiffLines({
 }): ReactNode {
   // One Text per diff block, not per line: a large diff renders thousands of
   // rows, and per-line elements made the initial paint take seconds.
-  const block = useMemo(() => diffLines(part, width).join('\n'), [part, width]);
-
   return (
     <Box flexDirection="column" flexShrink={1}>
-      <Text wrap="wrap">{block}</Text>
+      <Text wrap="wrap">{cachedDiffBlock(part, width)}</Text>
     </Box>
   );
 }
 
-function diffSummary(rows: SideBySideDiff[]): string | undefined {
-  let added = 0;
-  let removed = 0;
+// Rendered blocks are kept at module scope so a remount (e.g. after the diff
+// screen closes) reuses the expensive syntax-highlighted output instead of
+// recomputing it; the WeakMap drops entries once a part is garbage-collected.
+const diffBlockCache = new WeakMap<DiffMessagePart, Map<number, string>>();
 
-  for (const [before, after] of rows) {
-    if (before.added || after.added) added++;
-    if (before.removed || after.removed) removed++;
+export function cachedDiffBlock(part: DiffMessagePart, width: number): string {
+  let blocksByWidth = diffBlockCache.get(part);
+
+  if (!blocksByWidth) {
+    blocksByWidth = new Map();
+    diffBlockCache.set(part, blocksByWidth);
   }
 
-  if (added === 0 && removed === 0) return undefined;
+  const cached = blocksByWidth.get(width);
+  if (cached !== undefined) return cached;
 
-  return `+${added} −${removed}`;
+  const block = diffLines(part, width).join('\n');
+  blocksByWidth.set(width, block);
+  return block;
 }
