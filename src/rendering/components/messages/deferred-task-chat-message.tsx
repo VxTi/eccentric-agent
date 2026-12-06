@@ -1,3 +1,4 @@
+import type { BaseProps } from './common';
 import { entries, isNonEmptyString } from '@vxti/typed';
 import {
   type DeferredTask,
@@ -5,9 +6,12 @@ import {
   DeferredTaskStatus,
 } from '../../../lib/types/messages';
 import { Color } from '../../../lib/ui/colors';
+import { ShimmerText } from '../primitives/shimmer-text';
 import { Spinner } from '../primitives/spinner';
-import type { BaseProps } from './common';
 import { Box, Text } from 'ink';
+
+const ACTIVITY_SHIMMER_INTERVAL_MS = 180;
+const ACTIVITY_BRIGHTNESS = { min: 80, max: 200 };
 
 export function DeferredTaskChatMessage({
   message,
@@ -51,14 +55,36 @@ function getDeferredStatusLabel(task: DeferredTask): string {
 }
 
 function DeferredTaskRow({ name, task }: { name: string; task: DeferredTask }) {
+  const activity = `— ${getDeferredActivity(task)}`;
+
   return (
     <Box flexDirection="row" gap={1} flexShrink={0}>
       <TaskGlyph status={task.status} />
       <Text>{name}</Text>
       <Box flexShrink={1}>
-        <Text dimColor>— {getDeferredActivity(task)}</Text>
+        <StatusMessage task={task} activity={activity} />
       </Box>
     </Box>
+  );
+}
+
+function StatusMessage({
+  task,
+  activity,
+}: {
+  task: DeferredTask;
+  activity: string;
+}) {
+  if (task.status !== DeferredTaskStatus.RUNNING) {
+    return <Text dimColor>{activity}</Text>;
+  }
+
+  return (
+    <ShimmerText
+      text={activity}
+      interval={ACTIVITY_SHIMMER_INTERVAL_MS}
+      brightness={ACTIVITY_BRIGHTNESS}
+    />
   );
 }
 
