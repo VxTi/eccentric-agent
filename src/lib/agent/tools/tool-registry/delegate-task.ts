@@ -24,6 +24,7 @@ import {
   readFile,
   replaceInFile,
 } from './file-system';
+import { lsp } from './lsp';
 import { callMcpTool, discoverMcpTool, listMcpTools } from './mcp';
 import { shell } from './shell';
 import { useSkill } from './skill';
@@ -49,6 +50,7 @@ const taskAgentTools: SomeTool[] = [
   createFile,
   grep,
   reportTaskStatus,
+  lsp,
 ] as const;
 
 const taskSpecSchema = z.object({

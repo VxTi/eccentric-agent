@@ -22,6 +22,10 @@ export function getMemoryFilePaths(cwd: FilePath): ScopedConfigPaths {
   return scopedConfigEntry(cwd, 'MEMORY.md');
 }
 
+export function getLspFilePaths(cwd: FilePath): ScopedConfigPaths {
+  return scopedConfigEntry(cwd, 'lsp.json');
+}
+
 // The load paths above only resolve entries that already exist; the save path
 // bootstraps a config root when none exists yet so the first save has a home.
 export function getMemorySaveFilePath(

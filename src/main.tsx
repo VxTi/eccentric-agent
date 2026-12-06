@@ -120,7 +120,10 @@ async function exitGracefully(agent: Agent): Promise<void> {
   // Signal-driven exits skip the post-`waitUntilExit()` reset above.
   stdout.write(DISABLE_MOUSE_REPORTING);
 
-  const closeAll = agent.mcpRegistry.close();
+  const closeAll = Promise.all([
+    agent.mcpRegistry.close(),
+    agent.lspRegistry.close(),
+  ]);
   const timeout = new Promise<void>(resolve => {
     setTimeout(resolve, SHUTDOWN_TIMEOUT_MS).unref();
   });

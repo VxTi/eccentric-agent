@@ -1,6 +1,7 @@
 import {
   createFile,
   delegateTask,
+  lsp,
   promptUserOptions,
   replaceInFile,
   saveMemory,
@@ -14,6 +15,7 @@ export const toolRegistry = [
   delegateTask,
   promptUserOptions,
   shell,
+  lsp,
   replaceInFile,
   createFile,
   saveMemory,

@@ -1,0 +1,453 @@
+import { EventEmitter } from 'node:events';
+import { describe, expect, it, vi, type Mock } from 'vitest';
+import { LanguageServer, encodeLspMessage, LspFrameDecoder } from './server';
+
+const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
+
+vi.mock('node:child_process', () => ({ spawn: spawnMock }));
+
+const initializeMessage = {
+  jsonrpc: '2.0',
+  id: 1,
+  method: 'initialize',
+  params: { processId: 4242, capabilities: {} },
+};
+
+function decodeAll(chunks: Buffer[]): object[] {
+  const decoder = new LspFrameDecoder();
+  return chunks.flatMap(chunk => decoder.push(chunk));
+}
+
+describe('encodeLspMessage', () => {
+  it('frames a message with a byte-accurate content length', () => {
+    const frame = encodeLspMessage(initializeMessage);
+    const text = frame.toString('utf8');
+    const separatorIndex = text.indexOf('\r\n\r\n');
+    const body = text.slice(separatorIndex + 4);
+
+    expect(text.slice(0, separatorIndex)).toBe(
+      `Content-Length: ${Buffer.byteLength(body, 'utf8')}`
+    );
+    expect(JSON.parse(body)).toEqual(initializeMessage);
+  });
+
+  it('counts UTF-8 bytes rather than characters', () => {
+    const message = { jsonrpc: '2.0', method: 'textDocument/hover' };
+    const frame = encodeLspMessage(message);
+    const body = Buffer.from(JSON.stringify(message), 'utf8');
+
+    expect(frame.length).toBe(
+      body.length + `Content-Length: ${body.length}\r\n\r\n`.length
+    );
+  });
+});
+
+describe('LspFrameDecoder', () => {
+  it('parses a complete frame from a single chunk', () => {
+    expect(decodeAll([encodeLspMessage(initializeMessage)])).toEqual([
+      initializeMessage,
+    ]);
+  });
+
+  it('parses multiple frames delivered in one chunk', () => {
+    const first = { jsonrpc: '2.0', id: 1, result: {} };
+    const second = { jsonrpc: '2.0', id: 2, result: {} };
+
+    expect(
+      decodeAll([
+        Buffer.concat([encodeLspMessage(first), encodeLspMessage(second)]),
+      ])
+    ).toEqual([first, second]);
+  });
+
+  it('reassembles a frame split across chunks', () => {
+    const frame = encodeLspMessage(initializeMessage);
+    const splitAt = Math.floor(frame.length / 2);
+
+    expect(
+      decodeAll([frame.subarray(0, splitAt), frame.subarray(splitAt)])
+    ).toEqual([initializeMessage]);
+  });
+
+  it('buffers a partial header until the remainder arrives', () => {
+    const frame = encodeLspMessage(initializeMessage);
+    const decoder = new LspFrameDecoder();
+
+    expect(decoder.push(frame.subarray(0, 5))).toEqual([]);
+    expect(decoder.push(frame.subarray(5))).toEqual([initializeMessage]);
+  });
+
+  it('buffers a partial body until the declared length arrives', () => {
+    const frame = encodeLspMessage(initializeMessage);
+    const headerLength = frame.toString('utf8').indexOf('\r\n\r\n') + 4;
+    const decoder = new LspFrameDecoder();
+
+    expect(decoder.push(frame.subarray(0, headerLength))).toEqual([]);
+    expect(decoder.push(frame.subarray(headerLength))).toEqual([
+      initializeMessage,
+    ]);
+  });
+
+  it('keeps buffered state across pushes', () => {
+    const decoder = new LspFrameDecoder();
+    const first = { jsonrpc: '2.0', id: 1, result: {} };
+    const second = { jsonrpc: '2.0', id: 2, result: {} };
+    const frame = encodeLspMessage(first);
+    const splitAt = frame.length - 4;
+
+    expect(decoder.push(frame.subarray(0, splitAt))).toEqual([]);
+    expect(
+      decoder.push(
+        Buffer.concat([frame.subarray(splitAt), encodeLspMessage(second)])
+      )
+    ).toEqual([first, second]);
+  });
+});
+
+type FakeStdin = EventEmitter & { write: Mock };
+
+class FakeChildProcess extends EventEmitter {
+  public stdout = new EventEmitter();
+  public stderr = new EventEmitter();
+  public stdin: FakeStdin = Object.assign(new EventEmitter(), {
+    write: vi.fn(),
+  });
+  public exitCode: number | null = null;
+  public signalCode: number | null = null;
+  public kill = vi.fn();
+}
+
+function createServer(
+  name = 'typescript',
+  onFailure?: (err: Error) => void,
+  signal = new AbortController().signal
+) {
+  const child = new FakeChildProcess();
+  const server = Reflect.construct(
+    LanguageServer,
+    [name, child, signal, onFailure],
+    LanguageServer
+  ) as LanguageServer;
+  return { child, server };
+}
+
+function respond(child: FakeChildProcess, message: object): void {
+  child.stdout.emit('data', encodeLspMessage(message));
+}
+
+function sentMessages(child: FakeChildProcess): object[] {
+  const frames = child.stdin.write.mock.calls.map(([frame]) => frame as Buffer);
+  return decodeAll(frames);
+}
+
+describe('LanguageServer', () => {
+  it('resolves request with the result field of the response', async () => {
+    const { child, server } = createServer();
+    const pending = server.request('textDocument/hover', {});
+
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 1,
+      result: { contents: { kind: 'markdown', value: 'hover' } },
+    });
+
+    await expect(pending).resolves.toEqual({
+      contents: { kind: 'markdown', value: 'hover' },
+    });
+  });
+
+  it('rejects request when the response carries a JSON-RPC error', async () => {
+    const { child, server } = createServer();
+    const pending = server.request('textDocument/hover', {});
+
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 1,
+      error: { code: -32601, message: 'Method not found' },
+    });
+
+    await expect(pending).rejects.toThrow('Method not found');
+    await expect(pending).rejects.toThrow(/-32601/);
+  });
+
+  it('carries the JSON-RPC error code on the rejection', async () => {
+    const { child, server } = createServer();
+    const pending = server.request('textDocument/hover', {});
+
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 1,
+      error: { code: -32601, message: 'Method not found' },
+    });
+
+    await expect(pending).rejects.toMatchObject({ code: -32601 });
+  });
+
+  it('sends a notification without an id', () => {
+    const { child, server } = createServer();
+
+    server.notify('workspace/didChangeConfiguration', { settings: {} });
+
+    expect(sentMessages(child)).toEqual([
+      {
+        jsonrpc: '2.0',
+        method: 'workspace/didChangeConfiguration',
+        params: { settings: {} },
+      },
+    ]);
+  });
+
+  it('sends didOpen on first sync and didChange only when the text changed', () => {
+    const { child, server } = createServer();
+
+    server.syncDocument('file:///a.ts', 'typescript', 'const a = 1;');
+    server.syncDocument('file:///a.ts', 'typescript', 'const a = 1;');
+    server.syncDocument('file:///a.ts', 'typescript', 'const a = 2;');
+
+    expect(sentMessages(child)).toEqual([
+      {
+        jsonrpc: '2.0',
+        method: 'textDocument/didOpen',
+        params: {
+          textDocument: {
+            uri: 'file:///a.ts',
+            languageId: 'typescript',
+            version: 1,
+            text: 'const a = 1;',
+          },
+        },
+      },
+      {
+        jsonrpc: '2.0',
+        method: 'textDocument/didChange',
+        params: {
+          textDocument: { uri: 'file:///a.ts', version: 2 },
+          contentChanges: [{ text: 'const a = 2;' }],
+        },
+      },
+    ]);
+  });
+
+  it('caches publishDiagnostics notifications per uri', () => {
+    const { child, server } = createServer();
+    expect(server.getDiagnostics('file:///a.ts').hasValue).toBe(false);
+
+    const diagnostics = [
+      {
+        range: {
+          start: { line: 0, character: 0 },
+          end: { line: 0, character: 1 },
+        },
+        severity: 1,
+        message: 'something is off',
+        source: 'tsc',
+      },
+    ];
+    respond(child, {
+      jsonrpc: '2.0',
+      method: 'textDocument/publishDiagnostics',
+      params: { uri: 'file:///a.ts', diagnostics },
+    });
+
+    const cached = server.getDiagnostics('file:///a.ts');
+    expect(cached.hasValue).toBe(true);
+    expect(cached.value()).toEqual(diagnostics);
+    expect(server.getDiagnostics('file:///b.ts').hasValue).toBe(false);
+  });
+
+  it('caches empty diagnostics lists once the server publishes them', () => {
+    const { child, server } = createServer();
+
+    respond(child, {
+      jsonrpc: '2.0',
+      method: 'textDocument/publishDiagnostics',
+      params: { uri: 'file:///a.ts', diagnostics: [] },
+    });
+
+    const cached = server.getDiagnostics('file:///a.ts');
+    expect(cached.hasValue).toBe(true);
+    expect(cached.value()).toEqual([]);
+  });
+
+  it('resolves waitForDiagnostics once diagnostics arrive', async () => {
+    const { child, server } = createServer();
+    const diagnostics = [
+      {
+        range: {
+          start: { line: 1, character: 2 },
+          end: { line: 1, character: 3 },
+        },
+        message: 'late',
+      },
+    ];
+    setTimeout(
+      () =>
+        respond(child, {
+          jsonrpc: '2.0',
+          method: 'textDocument/publishDiagnostics',
+          params: { uri: 'file:///a.ts', diagnostics },
+        }),
+      30
+    );
+
+    await expect(
+      server.waitForDiagnostics('file:///a.ts', 1000)
+    ).resolves.toEqual(diagnostics);
+  });
+
+  it('resolves waitForDiagnostics with an empty array on timeout', async () => {
+    const { server } = createServer();
+
+    await expect(
+      server.waitForDiagnostics('file:///a.ts', 150)
+    ).resolves.toEqual([]);
+  });
+});
+
+describe('LanguageServer lifecycle', () => {
+  it('fails in-flight requests and reports failure once when the child exits', async () => {
+    const onFailure = vi.fn();
+    const { child, server } = createServer('typescript', onFailure);
+    const pending = server.request('textDocument/hover', {});
+    pending.catch(() => {});
+
+    child.emit('exit');
+
+    await expect(pending).rejects.toThrow(/exited/);
+    expect(server.status).toBe('failed');
+    expect(onFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails in-flight requests and reports failure once when the child errors', async () => {
+    const onFailure = vi.fn();
+    const { child, server } = createServer('typescript', onFailure);
+    const pending = server.request('textDocument/hover', {});
+    pending.catch(() => {});
+
+    child.emit('error', new Error('spawn gone'));
+
+    await expect(pending).rejects.toThrow('spawn gone');
+    expect(server.status).toBe('failed');
+    expect(onFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails in-flight requests when the constructor signal aborts', async () => {
+    const onFailure = vi.fn();
+    const controller = new AbortController();
+    const { server } = createServer('typescript', onFailure, controller.signal);
+    const pending = server.request('textDocument/hover', {});
+    pending.catch(() => {});
+
+    controller.abort();
+
+    await expect(pending).rejects.toThrow(/aborted/);
+    expect(server.status).toBe('failed');
+    expect(onFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails in-flight requests when a stdin write errors (EPIPE)', async () => {
+    const { child, server } = createServer();
+    const pending = server.request('textDocument/hover', {});
+    pending.catch(() => {});
+
+    child.stdin.emit('error', new Error('write EPIPE'));
+
+    await expect(pending).rejects.toThrow(/EPIPE/);
+    expect(server.status).toBe('failed');
+  });
+
+  it('fails only once when exit, error, and stdin error all fire', async () => {
+    const onFailure = vi.fn();
+    const { child, server } = createServer('typescript', onFailure);
+    const pending = server.request('textDocument/hover', {});
+    pending.catch(() => {});
+
+    child.emit('exit');
+    child.emit('error', new Error('spawn gone'));
+    child.stdin.emit('error', new Error('write EPIPE'));
+
+    await expect(pending).rejects.toThrow(/exited/);
+    expect(server.status).toBe('failed');
+    expect(onFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it('kills the child with SIGTERM on close and resolves when it exits', async () => {
+    const { child, server } = createServer();
+
+    const closing = server.close();
+
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    child.emit('exit');
+    await expect(closing).resolves.toBeUndefined();
+  });
+
+  it('resolves close via the 2s timeout when the child never exits', async () => {
+    vi.useFakeTimers();
+    try {
+      const { server } = createServer();
+
+      const closing = server.close();
+      await vi.advanceTimersByTimeAsync(2000);
+
+      await expect(closing).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('LanguageServer.start', () => {
+  it('fails without spawning when the activation signal is already aborted', async () => {
+    spawnMock.mockReset().mockReturnValue(new FakeChildProcess());
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await LanguageServer.start(
+      'typescript',
+      {
+        name: 'typescript',
+        command: 'typescript-language-server',
+        args: ['--stdio'],
+        sourcePath: 'builtin',
+      },
+      '/project',
+      controller.signal
+    );
+
+    expect(result.ok).toBe(false);
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it('declares the push-diagnostics capability during initialization', async () => {
+    const child = new FakeChildProcess();
+    spawnMock.mockReset().mockReturnValue(child);
+
+    const pending = LanguageServer.start(
+      'typescript',
+      {
+        name: 'typescript',
+        command: 'typescript-language-server',
+        args: ['--stdio'],
+        sourcePath: 'builtin',
+      },
+      '/project',
+      new AbortController().signal
+    );
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 1,
+      result: { capabilities: {} },
+    });
+
+    const result = await pending;
+    expect(result.ok).toBe(true);
+
+    const initialize = sentMessages(child).find(
+      message => (message as { method?: string }).method === 'initialize'
+    ) as { params: { capabilities: Record<string, unknown>; rootUri: string } };
+    expect(initialize.params.capabilities.textDocument).toHaveProperty(
+      'publishDiagnostics'
+    );
+    expect(initialize.params.rootUri).toBe('file:///project');
+  });
+});

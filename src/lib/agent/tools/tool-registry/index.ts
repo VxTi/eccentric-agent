@@ -1,4 +1,5 @@
 export * from './file-system';
+export * from './lsp';
 export * from './mcp';
 export * from './tasks';
 export * from './delegate-task';

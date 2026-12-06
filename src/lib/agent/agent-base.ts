@@ -12,6 +12,7 @@ import { ContextStore } from './context-store';
 import { AgentMemory } from './agent-memory';
 import { DEFAULT_MODEL, type ModelDefinition } from './inference';
 import { McpRegistry } from './mcp/registry';
+import { LspRegistry } from './lsp/registry';
 import { constructSkillStateReminder } from './system-prompt';
 import { discoverSkillFiles } from './skills/discovery';
 import {
@@ -57,6 +58,7 @@ export const enum AgentEvents {
   SKILL_ACTIVATED = 'skill-activated',
   SKILL_DEACTIVATED = 'skill-deactivated',
   MCPS_LOADED = 'mcps-loaded',
+  LSP_STATE_CHANGE = 'lsp-state-change',
   CONFIG_CHANGE = 'config-change',
 }
 
@@ -82,6 +84,7 @@ interface EventMap {
   [AgentEvents.SKILL_ACTIVATED]: [AgentSkill];
   [AgentEvents.SKILL_DEACTIVATED]: [AgentSkill];
   [AgentEvents.MCPS_LOADED]: [];
+  [AgentEvents.LSP_STATE_CHANGE]: [];
 }
 
 export enum ConfigKey {
@@ -114,6 +117,9 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   private readonly _taskList: TaskList;
   private readonly _memory: AgentMemory;
   private readonly _mcpRegistry = new McpRegistry();
+  private readonly _lspRegistry = new LspRegistry(() =>
+    this.emit(AgentEvents.LSP_STATE_CHANGE)
+  );
   private readonly _skills: StatefulSkillMap = new Map();
   private readonly _skillsInContext = new Set<SkillName>(); // On-demand skills whose body is present in the conversation history.
   private readonly _config: AgentConfig;
@@ -250,6 +256,10 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     return this._mcpRegistry;
   }
 
+  public get lspRegistry(): LspRegistry {
+    return this._lspRegistry;
+  }
+
   public findSkill(name: string): Nullable<StatefulAgentSkill> {
     return this._skills.get(name);
   }
@@ -326,6 +336,22 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
       return false;
     } finally {
       this.emit(AgentEvents.MCPS_LOADED);
+    }
+  }
+
+  public async activateLspServer(name: string): Promise<void> {
+    try {
+      await this._lspRegistry.activate(name, this.cwd, this._signal);
+    } finally {
+      this.emit(AgentEvents.LSP_STATE_CHANGE);
+    }
+  }
+
+  public async startLspServers(): Promise<void> {
+    try {
+      await this._lspRegistry.activateAll(this.cwd, this._signal);
+    } finally {
+      this.emit(AgentEvents.LSP_STATE_CHANGE);
     }
   }
 

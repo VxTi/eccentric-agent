@@ -8,6 +8,7 @@ import { TopInfoBar } from './top-info-bar';
 import { BottomInfoBar } from './bottom-info-bar';
 import { DiffScreen } from './diff/diff-screen';
 import { McpScreen } from './mcp/mcp-screen';
+import { LspScreen } from './lsp/lsp-screen';
 import { ScrollableMessageList } from './messages/message-list';
 import { InputField } from './user-input/input-field';
 
@@ -38,6 +39,7 @@ function AppScreen({
   const { view } = useAppView();
 
   if (view === AppView.MCP_OVERVIEW) return <McpScreen />;
+  if (view === AppView.LSP_OVERVIEW) return <LspScreen />;
   if (view === AppView.DIFF) return <DiffScreen />;
   return <ChatScreen scrollAreaRef={scrollAreaRef} />;
 }

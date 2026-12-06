@@ -34,6 +34,10 @@ const SUPPORTED_COMMANDS = [
   { value: 'quit', description: 'Exits the agent' },
   { value: 'model', description: 'Selects the model used for inference' },
   { value: 'mcp', description: 'Shows loaded MCP servers and their tools' },
+  {
+    value: 'lsp',
+    description: 'Shows active and available language servers',
+  },
   { value: 'system-prompt', description: 'Prints the current system prompt' },
 ] as const satisfies Suggestion[];
 
@@ -150,6 +154,10 @@ export async function processCommand(command: string, agent: Agent) {
       break;
     case 'mcp': {
       requestAppView(AppView.MCP_OVERVIEW);
+      break;
+    }
+    case 'lsp': {
+      requestAppView(AppView.LSP_OVERVIEW);
       break;
     }
     case 'exit':

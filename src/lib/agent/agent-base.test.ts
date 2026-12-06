@@ -369,3 +369,39 @@ describe('Agent skill state in the conversation history', () => {
     expect(countUserTextsContaining(1, 'Content of tdd')).toBe(1);
   });
 });
+
+describe('Agent.startLspServers', () => {
+  function stubLspRegistry(
+    agent: Agent,
+    activateAll: ReturnType<typeof vi.fn>
+  ): void {
+    (agent as unknown as { _lspRegistry: unknown })._lspRegistry = {
+      activateAll,
+    };
+  }
+
+  it('activates every available server and reports the state change', async () => {
+    const agent = createAgent();
+    const activateAll = vi.fn().mockResolvedValue(undefined);
+    stubLspRegistry(agent, activateAll);
+    const stateChanges = vi.fn();
+    agent.on(AgentEvents.LSP_STATE_CHANGE, stateChanges);
+
+    await agent.startLspServers();
+
+    expect(activateAll).toHaveBeenCalledOnce();
+    expect(stateChanges).toHaveBeenCalledOnce();
+  });
+
+  it('reports the state change even when activation fails', async () => {
+    const agent = createAgent();
+    const activateAll = vi.fn().mockRejectedValue(new Error('discovery broke'));
+    stubLspRegistry(agent, activateAll);
+    const stateChanges = vi.fn();
+    agent.on(AgentEvents.LSP_STATE_CHANGE, stateChanges);
+
+    await expect(agent.startLspServers()).rejects.toThrow('discovery broke');
+
+    expect(stateChanges).toHaveBeenCalledOnce();
+  });
+});

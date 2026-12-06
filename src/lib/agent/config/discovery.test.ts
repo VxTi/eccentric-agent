@@ -10,6 +10,7 @@ vi.mock('node:fs', async importOriginal => {
 });
 
 import {
+  getLspFilePaths,
   getMcpFilePaths,
   getMemoryFilePaths,
   getMemorySaveFilePath,
@@ -76,6 +77,18 @@ describe('scoped config discovery', () => {
 
     expect(paths.project).toBe(path.join(testCwd, '.agents', 'skills'));
     expect(paths.user).toBeUndefined();
+  });
+
+  it('resolves lsp.json paths for both levels', () => {
+    fakeFs.directories.add(path.join(testCwd, '.agents'));
+    fakeFs.files.set(path.join(testCwd, '.agents', 'lsp.json'), '{}');
+    fakeFs.directories.add(path.join(homeDir, '.agents'));
+    fakeFs.files.set(path.join(homeDir, '.agents', 'lsp.json'), '{}');
+
+    const paths = getLspFilePaths(testCwd);
+
+    expect(paths.user).toBe(path.join(homeDir, '.agents', 'lsp.json'));
+    expect(paths.project).toBe(path.join(testCwd, '.agents', 'lsp.json'));
   });
 
   it('resolves memory file paths for both levels', () => {

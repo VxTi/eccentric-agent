@@ -58,6 +58,7 @@ export function AgentProvider({
     void agent.loadMemories();
 
     if (Features.MCP) void agent.loadMcpServers();
+    if (Features.LSP) void agent.startLspServers();
 
     const onMessage = (message: Message): void => {
       dispatch(setMessage(message));
