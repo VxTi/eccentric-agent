@@ -11,6 +11,7 @@ import { EventWrapperProvider } from './rendering/context/input-event-context';
 import { App } from './rendering/components/app';
 import { terminalRenderer } from './rendering/terminal-markdown-renderer/markdown-renderer';
 import { createInkStdin } from './lib/mouse-input';
+import { getGitInfo } from './lib/utils/git';
 import { v7 as uuid } from 'uuid';
 import { loadEnv } from './lib/env';
 import chalk from 'chalk';
@@ -37,10 +38,15 @@ async function main(): Promise<void> {
 
   const sessionId = process.env.ECA_SESSION_ID ?? uuid();
 
+  // `getGitInfo` never rejects (each inner promise has a `.catch`), so the
+  // ignore set is always available before the agent is constructed.
+  const { ignored } = await getGitInfo(workingDirectory);
+
   const agent = new Agent({
     signal: defaultController.signal,
     cwd: workingDirectory,
     sessionId,
+    gitIgnore: ignored,
   });
 
   defaultController.signal.addEventListener('abort', () => {

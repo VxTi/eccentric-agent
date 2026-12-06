@@ -17,7 +17,6 @@ import { Features } from '../../lib/feaures';
 import { useAppDispatch, useAppSelector, setMessage } from '../../lib/state';
 import type { Message } from '../../lib/types/messages';
 import { isNonEmptyString } from '@vxti/typed';
-import { getGitInfo } from '../../lib/utils/git';
 
 export interface AgentContextInstance {
   agent: Agent;
@@ -50,16 +49,6 @@ export function AgentProvider({
   const [queuedMessageCount, setQueuedMessageCount] = useState<number>(
     agent.messageQueue.remaining()
   );
-
-  useEffect(() => {
-    getGitInfo(agent.cwd)
-      .then(info => {
-        agent.setGitIgnored(info.ignored);
-      })
-      .catch(() => {
-        // No-op
-      });
-  }, [agent]);
 
   // Integrate the store's agent with the UI: mirror its events into React /
   // Redux and kick off skill and MCP discovery. The agent itself is owned by

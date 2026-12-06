@@ -50,18 +50,27 @@ export async function getGitInfo(
       .then(res => toNonEmptyString(path.basename(res.stdout.trim())))
       .catch(() => undefined),
 
-    execute('git check-ignore *', execOpts(cwd, signal))
+    execute(
+      'git ls-files --others --ignored --exclude-standard --directory -z',
+      execOpts(cwd, signal)
+    )
       .then(
         res =>
           new Set(
             res.stdout
-              .split('\n')
+              .split('\u0000')
               .map(line => line.trim())
               .filter(line => isNonEmptyString(line, true))
+              .map(entry =>
+                // `--directory` marks ignored directories with a trailing
+                // slash; `fs.promises.glob` `exclude` matches bare directory
+                // paths, so strip exactly one.
+                entry.endsWith('/') ? entry.slice(0, -1) : entry
+              )
           )
       )
-      // `git check-ignore` exits non-zero when nothing is ignored or the
-      // directory is not a git repo; treat both as "nothing to exclude".
+      // `git ls-files` exits non-zero outside a git repo; treat as
+      // "nothing to exclude".
       .catch(() => new Set<string>()),
   ]);
 

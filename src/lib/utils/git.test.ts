@@ -96,14 +96,17 @@ describe('getGitInfo', () => {
     respondWith({
       'git branch --show-current': 'feature/x\n',
       'git rev-parse --show-toplevel': '/repo\n',
-      'git check-ignore *': 'node_modules\ndist\n',
+      'git ls-files --others --ignored --exclude-standard --directory -z':
+        'node_modules/\0packages/app/node_modules/\0dist/a.js\0\0',
     });
 
     const gitInfo = await getGitInfo('/repo', new AbortController().signal);
 
     expect(gitInfo.currentBranch).toBe('feature/x');
     expect(gitInfo.repoName).toBe('repo');
-    expect(gitInfo.ignored).toEqual(new Set(['node_modules', 'dist']));
+    expect(gitInfo.ignored).toEqual(
+      new Set(['node_modules', 'packages/app/node_modules', 'dist/a.js'])
+    );
   });
 
   it('resolves with missing branch and repo when the run is aborted', async () => {
