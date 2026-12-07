@@ -138,6 +138,29 @@ describe('AgentMemory', () => {
     expect(memory.isEmpty).toBe(true);
   });
 
+  it('updates a memory whose summary contains colons instead of duplicating it', async () => {
+    const filePath = `${memoryDir}/.agents/MEMORY.md`;
+    fakeFs.files.set(
+      filePath,
+      '# Memory\n\n- Fake fs: use it: standing instruction for all tests\n'
+    );
+
+    const memory = new AgentMemory(memoryCwd);
+    await memory.load(filePath);
+    await memory.save({
+      title: 'Fake fs',
+      summary: 'use it: updated instruction',
+    });
+
+    expect(memory.memories).toEqual([
+      { title: 'Fake fs', summary: 'use it: updated instruction' },
+    ]);
+    const content = fakeFs.files.get(filePath);
+    expect(content?.match(/^- Fake fs:/gm)).toHaveLength(1);
+    expect(content).toContain('updated instruction');
+    expect(content).not.toContain('standing instruction');
+  });
+
   it('skips malformed lines and parses valid memory lines', async () => {
     const filePath = `${memoryDir}/.agents/MEMORY.md`;
     fakeFs.files.set(

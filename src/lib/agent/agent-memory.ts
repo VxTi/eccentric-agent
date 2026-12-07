@@ -19,7 +19,7 @@ interface ScopedMemory {
   memory: Memory;
 }
 
-const MEMORY_LINE_PATTERN = /^- (.+): (.*)$/;
+const MEMORY_LINE_PATTERN = /^- (.+?): (.*)$/;
 
 function parseMemoryFile(content: string): Memory[] {
   const memories: Memory[] = [];
