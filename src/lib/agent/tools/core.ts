@@ -170,6 +170,11 @@ function makeTool(
       });
 
       if (!approvalResult.approved) {
+        channel.notify({
+          failure: true,
+          loading: false,
+          content: approvalResult.reason,
+        });
         notifier.unsubscribe(toolCallId);
         return Result.Error(approvalResult.reason);
       }

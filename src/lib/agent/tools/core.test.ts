@@ -6,10 +6,15 @@ import { Result } from '@/utils';
 import { type EmittableMessage, MessageType } from '../../types/messages';
 import type { AgentBase } from '../agent-base';
 import { makeToolSet } from './core';
-import { createTool, type SomeTool } from './tool-definition';
+import {
+  createTool,
+  ToolSelectionOption,
+  type SomeTool,
+} from './tool-definition';
 
-const { emitted } = vi.hoisted(() => ({
+const { emitted, requestUserInputMock } = vi.hoisted(() => ({
   emitted: [] as EmittableMessage[],
+  requestUserInputMock: vi.fn(),
 }));
 
 vi.mock('../../events/emitters/messaging', async importOriginal => {
@@ -22,6 +27,10 @@ vi.mock('../../events/emitters/messaging', async importOriginal => {
     }),
   };
 });
+
+vi.mock('../../events/emitters/user-input', () => ({
+  requestUserInput: requestUserInputMock,
+}));
 
 class RecordingNotifier extends Notifier {
   public readonly messages: unknown[] = [];
@@ -72,6 +81,19 @@ const quietFailingTool = createTool({
   handle: () => Result.Error('boom'),
   inputToString: () => 'quiet failing input notice',
   outputToString: () => 'quiet failing output notice',
+});
+
+const approvalTool = createTool({
+  internalName: 'approval_tool',
+  name: 'Approval Tool',
+  description: 'A tool that requires approval',
+  inputSchema: z.object({}),
+  outputSchema: z.object({ ok: z.boolean() }),
+  handle: () => Result.Ok({ data: { ok: true } }),
+  inputToString: () => 'approval input notice',
+  outputToString: () => 'approval output notice',
+  requiresApproval: () => true,
+  onOptionSelect: ({ option }) => option,
 });
 
 async function executeTool(toolSet: ToolSet, internalName: string) {
@@ -167,5 +189,61 @@ describe('makeToolSet message routing', () => {
       loading: false,
     });
     expect(toolCalls[1]!.content).toContain('loud output notice');
+  });
+});
+
+describe('makeToolSet approval denial', () => {
+  beforeEach(() => {
+    requestUserInputMock.mockReset();
+  });
+
+  it('a denied tool emits a terminal loading:false notification', async () => {
+    requestUserInputMock.mockResolvedValue([
+      { value: ToolSelectionOption.DENY },
+    ]);
+    const notifier = new RecordingNotifier();
+    const toolSet = makeToolSet(
+      [approvalTool] as SomeTool[],
+      notifier,
+      new AbortController().signal,
+      agent
+    );
+
+    const result = (await executeTool(toolSet, 'approval_tool')) as {
+      ok: boolean;
+    };
+
+    expect(result.ok).toBe(false);
+    const last = notifier.messages.at(-1) as {
+      loading: boolean;
+      content: string;
+    };
+    expect(last.loading).toBe(false);
+    expect(last.content).toContain('denied');
+  });
+
+  it('a cancelled approval emits a terminal loading:false notification', async () => {
+    requestUserInputMock.mockResolvedValue([
+      { value: ToolSelectionOption.ALLOW, cancelled: true },
+    ]);
+    const notifier = new RecordingNotifier();
+    const toolSet = makeToolSet(
+      [approvalTool] as SomeTool[],
+      notifier,
+      new AbortController().signal,
+      agent
+    );
+
+    const result = (await executeTool(toolSet, 'approval_tool')) as {
+      ok: boolean;
+    };
+
+    expect(result.ok).toBe(false);
+    const last = notifier.messages.at(-1) as {
+      loading: boolean;
+      content: string;
+    };
+    expect(last.loading).toBe(false);
+    expect(last.content).toContain('cancelled');
   });
 });

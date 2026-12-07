@@ -1,6 +1,8 @@
+import type { ModelDefinition } from './model-catalogue';
 import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
 import type { NotifierChannel } from '../events/notifier';
 import type { StepUsage } from '../events/emitters/token-usage';
+import type { SkillName } from './skills/model';
 import {
   hasToolCall,
   type StopCondition,
@@ -12,15 +14,10 @@ import {
 import * as z from 'zod';
 import { isNil, isNotNil } from '@vxti/typed';
 import { compact } from 'lodash-es';
-import { sleepFor } from '../utils/async-util';
-import {
-  getModelDefinition,
-  type ModelDefinition,
-  TaskComplexity,
-} from './inference';
+import { sleepFor, Result } from '@/utils';
+import { getModelDefinition, TaskComplexity } from './inference';
 import { approveToolUse } from './tools/core';
 import { contextCompactionNotice } from './context-compaction';
-import { Result } from '@/utils';
 import {
   AgentBase,
   ConfigKey,
@@ -30,7 +27,6 @@ import {
 } from './agent-base';
 import { subAgentTools } from './tools/sub-agent-tools';
 import { constructDelegatedSkillsFragment } from './system-prompt';
-import { type SkillName } from './skills/model';
 
 const SUB_AGENT_MAX_STEPS = 500;
 const RETRY_DELAY_BASE_MS = 1_000;

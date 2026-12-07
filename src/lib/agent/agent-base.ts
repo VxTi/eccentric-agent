@@ -9,7 +9,7 @@ import { BitSet } from '@/utils';
 import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
 import { AgentMemory } from './agent-memory';
-import { DEFAULT_MODEL, type ModelDefinition } from './inference';
+import { DEFAULT_MODEL, type ModelDefinition } from './model-catalogue';
 import { McpRegistry } from './mcp/registry';
 import { LspRegistry } from './lsp';
 import { constructSkillStateReminder } from './system-prompt';

@@ -145,13 +145,15 @@ export function createTool<
 >(
   props: ToolProps<TIn, TOut, TInternalName, TContext>
 ): IToolDefinition<TIn, TOut, TInternalName, TContext> {
-  return {
-    ...props,
+  const tool = {
     formatArguments: props.formatArguments ?? defaultArgFormatter,
     approvalOptions: props.approvalOptions ?? (() => DEFAULT_APPROVAL_OPTIONS),
     requiresApproval: props.requiresApproval ?? (() => false),
     onOptionSelect: props.onOptionSelect ?? (() => ToolSelectionOption.ALLOW),
-  };
+  } as IToolDefinition<TIn, TOut, TInternalName, TContext>;
+  // Copy descriptors instead of spreading so schema getters stay lazy —
+  // tool files declare their schemas below the createTool call
+  return Object.defineProperties(tool, Object.getOwnPropertyDescriptors(props));
 }
 
 const MAX_FORMATTED_ARGS_LENGTH = 2000;
