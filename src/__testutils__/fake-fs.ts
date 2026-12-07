@@ -101,6 +101,10 @@ export const fakeFs = {
     }
   ),
   readdirSync: vi.fn((dirPath: string) => fakeFs.readdir(dirPath)),
+  writeFileSync: vi.fn((filePath: string, content: string) => {
+    files.set(filePath, content);
+    mutationTimestamps.set(filePath, ++mutationCounter);
+  }),
   mkdir: vi.fn((dirPath: string) => {
     directories.add(dirPath);
     return Promise.resolve();
@@ -128,11 +132,13 @@ export function fakeNodeFsModule(actual: typeof NodeFs): unknown {
     ...actual,
     existsSync: fakeFs.existsSync,
     readFileSync: fakeFs.readFileSync,
+    writeFileSync: fakeFs.writeFileSync,
     readdirSync: fakeFs.readdirSync,
     default: {
       ...actual,
       existsSync: fakeFs.existsSync,
       readFileSync: fakeFs.readFileSync,
+      writeFileSync: fakeFs.writeFileSync,
       readdirSync: fakeFs.readdirSync,
       promises: { ...actual.promises, glob: fakeFs.glob },
     },

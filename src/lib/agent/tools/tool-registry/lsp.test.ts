@@ -3,18 +3,21 @@ import { type AgentBase } from '../../agent-base';
 import { type LanguageServer } from '../../lsp';
 import { optional } from '../../../optional';
 import { type ToolChannelParams } from '../tool-definition';
-import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+import { fakeFs, fakeNodeFsModule, resetFakeFs } from '@__testutils__/fake-fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fileUri,
+  formatCompletions,
   formatDiagnostic,
   formatHover,
   formatLocations,
+  formatSignatureHelp,
   formatSymbols,
-  languageIdFor,
+  getLanguageIdFromPath,
   lsp,
   toLspPosition,
 } from './lsp';
+import { applyTextEdits, applyWorkspaceEdit } from './lsp-edits';
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -26,6 +29,16 @@ vi.mock('fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('fs/promises')>();
   const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
+});
+
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return fakeNodeFsModule(actual);
+});
+
+vi.mock('fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return fakeNodeFsModule(actual);
 });
 
 const FIXTURE_DIR = '/lsp-test';
@@ -68,7 +81,18 @@ function run(input: Record<string, unknown>) {
 
 const locationOf = (line: number, character: number) => ({
   uri: URI,
-  range: { start: { line, character } },
+  range: {
+    start: { line, character },
+    end: { line, character },
+  },
+});
+
+const edit = (range: [number, number, number, number], newText: string) => ({
+  range: {
+    start: { line: range[0], character: range[1] },
+    end: { line: range[2], character: range[3] },
+  },
+  newText,
 });
 
 beforeEach(() => {
@@ -99,17 +123,17 @@ describe('pure helpers', () => {
 
   describe('languageIdFor', () => {
     it('maps the known extensions to their LSP language ids', () => {
-      expect(languageIdFor('a.ts')).toBe('typescript');
-      expect(languageIdFor('a.tsx')).toBe('typescriptreact');
-      expect(languageIdFor('a.js')).toBe('javascript');
-      expect(languageIdFor('a.mjs')).toBe('javascript');
-      expect(languageIdFor('a.cjs')).toBe('javascript');
-      expect(languageIdFor('a.jsx')).toBe('javascriptreact');
+      expect(getLanguageIdFromPath('a.ts')).toBe('typescript');
+      expect(getLanguageIdFromPath('a.tsx')).toBe('typescriptreact');
+      expect(getLanguageIdFromPath('a.js')).toBe('javascript');
+      expect(getLanguageIdFromPath('a.mjs')).toBe('javascript');
+      expect(getLanguageIdFromPath('a.cjs')).toBe('javascript');
+      expect(getLanguageIdFromPath('a.jsx')).toBe('javascriptreact');
     });
 
     it('falls back to plaintext for unknown extensions', () => {
-      expect(languageIdFor('a.md')).toBe('plaintext');
-      expect(languageIdFor('a')).toBe('plaintext');
+      expect(getLanguageIdFromPath('a.md')).toBe('plaintext');
+      expect(getLanguageIdFromPath('a')).toBe('plaintext');
     });
   });
 
@@ -135,7 +159,10 @@ describe('pure helpers', () => {
         locationOf(0, 0),
         {
           uri: 'file:///other.ts',
-          range: { start: { line: 4, character: 9 } },
+          range: {
+            start: { line: 4, character: 9 },
+            end: { line: 4, character: 9 },
+          },
         },
       ];
       expect(formatLocations(result, FIXTURE_DIR)).toBe(
@@ -155,7 +182,10 @@ describe('pure helpers', () => {
           [
             {
               targetUri: URI,
-              targetRange: { start: { line: 3, character: 0 } },
+              targetRange: {
+                start: { line: 3, character: 0 },
+                end: { line: 3, character: 0 },
+              },
             },
           ],
           FIXTURE_DIR
@@ -165,7 +195,6 @@ describe('pure helpers', () => {
 
     it('reports no results for null', () => {
       expect(formatLocations(null, FIXTURE_DIR)).toBe('No results found.');
-      expect(formatLocations(undefined, FIXTURE_DIR)).toBe('No results found.');
     });
   });
 
@@ -187,7 +216,6 @@ describe('pure helpers', () => {
     });
 
     it('reports no hover information when the result is empty', () => {
-      expect(formatHover(undefined)).toBe('No hover information.');
       expect(formatHover(null)).toBe('No hover information.');
       expect(formatHover({ contents: [] })).toBe('No hover information.');
     });
@@ -250,6 +278,156 @@ describe('pure helpers', () => {
       expect(formatSymbols(null)).toBe('No symbols found.');
     });
   });
+
+  describe('formatCompletions', () => {
+    it('renders a CompletionList and a bare item array', () => {
+      expect(
+        formatCompletions({
+          items: [{ label: 'alpha' }, { label: 'beta', detail: 'number' }],
+        })
+      ).toBe('alpha\nbeta (number)');
+      expect(formatCompletions([{ label: 'alpha', detail: '' }])).toBe('alpha');
+    });
+
+    it('reports no completions when the result is empty', () => {
+      expect(formatCompletions([])).toBe('No completions.');
+      expect(formatCompletions({ items: [] })).toBe('No completions.');
+      expect(formatCompletions(null)).toBe('No completions.');
+    });
+  });
+
+  describe('formatSignatureHelp', () => {
+    it('marks the active signature, defaulting to the first', () => {
+      const signatures = [
+        { label: 'pick(a: number): number' },
+        { label: 'pick(a: number, b: number): number' },
+      ];
+
+      expect(formatSignatureHelp({ signatures, activeSignature: 1 })).toBe(
+        'pick(a: number): number\n* pick(a: number, b: number): number'
+      );
+      expect(formatSignatureHelp({ signatures })).toBe(
+        '* pick(a: number): number\npick(a: number, b: number): number'
+      );
+    });
+
+    it('reports no signature help when the result is empty', () => {
+      expect(formatSignatureHelp({ signatures: [] })).toBe(
+        'No signature help.'
+      );
+      expect(formatSignatureHelp(null)).toBe('No signature help.');
+    });
+  });
+});
+
+describe('applyTextEdits', () => {
+  it('replaces the covered range', () => {
+    expect(applyTextEdits('hello world', [edit([0, 6, 0, 11], 'there')])).toBe(
+      'hello there'
+    );
+  });
+
+  it('inserts at an empty range', () => {
+    expect(applyTextEdits('hello world', [edit([0, 5, 0, 5], ',')])).toBe(
+      'hello, world'
+    );
+  });
+
+  it('deletes the covered range', () => {
+    expect(applyTextEdits('hello world', [edit([0, 5, 0, 11], '')])).toBe(
+      'hello'
+    );
+  });
+
+  it('replaces across multiple lines', () => {
+    expect(applyTextEdits('aa\nbb\ncc', [edit([0, 1, 2, 1], 'X')])).toBe('aXc');
+  });
+
+  it('clamps out-of-bounds positions to the text bounds', () => {
+    expect(applyTextEdits('abc', [edit([9, 0, 9, 0], 'X')])).toBe('Xabc');
+    expect(applyTextEdits('abc', [edit([0, 99, 0, 99], 'X')])).toBe('abcX');
+  });
+
+  it('applies edits given out of document order', () => {
+    expect(
+      applyTextEdits('ab', [edit([0, 1, 0, 1], '2'), edit([0, 0, 0, 0], '1')])
+    ).toBe('1a2b');
+  });
+
+  it('applies later edits first at equal start offsets', () => {
+    expect(
+      applyTextEdits('x', [edit([0, 0, 0, 0], 'A'), edit([0, 0, 0, 0], 'B')])
+    ).toBe('ABx');
+  });
+});
+
+describe('applyWorkspaceEdit', () => {
+  it('applies every entry of the changes map and reports the touched uris', () => {
+    const writes: string[] = [];
+    const applied = applyWorkspaceEdit(
+      {
+        changes: {
+          'file:///a.ts': [edit([0, 0, 0, 1], 'X')],
+          'file:///b.ts': [edit([0, 0, 0, 1], 'Y'), edit([0, 2, 0, 3], 'Z')],
+        },
+      },
+      uri => (uri === 'file:///a.ts' ? 'aaaa' : 'bbbb'),
+      (uri, text) => writes.push(`${uri}=${text}`)
+    );
+
+    expect(applied).toEqual([
+      { uri: 'file:///a.ts', editCount: 1 },
+      { uri: 'file:///b.ts', editCount: 2 },
+    ]);
+    expect(writes).toEqual(['file:///a.ts=Xaaa', 'file:///b.ts=YbZb']);
+  });
+
+  it('applies documentChanges entries', () => {
+    const writes: string[] = [];
+    const applied = applyWorkspaceEdit(
+      {
+        documentChanges: [
+          {
+            textDocument: { uri: 'file:///a.ts' },
+            edits: [edit([0, 0, 0, 1], 'X')],
+          },
+        ],
+      },
+      () => 'aaaa',
+      (uri, text) => writes.push(`${uri}=${text}`)
+    );
+
+    expect(applied).toEqual([{ uri: 'file:///a.ts', editCount: 1 }]);
+    expect(writes).toEqual(['file:///a.ts=Xaaa']);
+  });
+
+  it('merges edits for a uri listed in both changes and documentChanges', () => {
+    const writes: string[] = [];
+    const applied = applyWorkspaceEdit(
+      {
+        changes: { 'file:///a.ts': [edit([0, 1, 0, 2], 'X')] },
+        documentChanges: [
+          {
+            textDocument: { uri: 'file:///a.ts' },
+            edits: [edit([0, 0, 0, 1], 'Y')],
+          },
+        ],
+      },
+      () => 'abc',
+      (uri, text) => writes.push(`${uri}=${text}`)
+    );
+
+    expect(applied).toEqual([{ uri: 'file:///a.ts', editCount: 2 }]);
+    expect(writes).toEqual(['file:///a.ts=YXc']);
+  });
+
+  it('returns no applied edits when the edit has no changes', () => {
+    const writes = vi.fn();
+    const read = vi.fn(() => 'abc');
+
+    expect(applyWorkspaceEdit({}, read, writes)).toEqual([]);
+    expect(writes).not.toHaveBeenCalled();
+  });
 });
 
 describe('lsp handle', () => {
@@ -266,7 +444,7 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.data.data.output).toBe('const alpha: 1');
+    expect(result.data?.data.output).toBe('const alpha: 1');
 
     expect(server.syncDocument).toHaveBeenCalledWith(URI, 'typescript', SOURCE);
     expect(server.request).toHaveBeenCalledWith(
@@ -287,7 +465,7 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.data.data.output).toBe(`${FILE_PATH}:2:13`);
+    expect(result.data?.data.output).toBe(`${FILE_PATH}:2:13`);
 
     expect(server.request).toHaveBeenCalledWith(
       'textDocument/references',
@@ -311,7 +489,7 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.data.data.output).toBe(`${FILE_PATH}:1:7`);
+    expect(result.data?.data.output).toBe(`${FILE_PATH}:1:7`);
 
     expect(server.request).toHaveBeenCalledWith(
       'textDocument/definition',
@@ -328,7 +506,7 @@ describe('lsp handle', () => {
     const result = await run({ action: 'documentSymbol', filePath: FILE_PATH });
 
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.data.data.output).toBe('alpha (Variable)');
+    expect(result.data?.data.output).toBe('alpha (Variable)');
 
     expect(server.request).toHaveBeenCalledWith(
       'textDocument/documentSymbol',
@@ -341,11 +519,7 @@ describe('lsp handle', () => {
     const result = await run({ action: 'hover', filePath: FILE_PATH });
 
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error).toBe(
-        'action "hover" requires "line" and "character"'
-      );
-    }
+    expect(result.error).toBe('action "hover" requires "line" and "character"');
     expect(server.request).not.toHaveBeenCalled();
   });
 
@@ -379,7 +553,7 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toBe('tsserver not found');
+    expect(result.error).toBe('tsserver not found');
   });
 
   it('fails when the server stays inactive after activation', async () => {
@@ -394,11 +568,9 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error).toBe(
-        'Language server "typescript" could not be activated'
-      );
-    }
+    expect(result.error).toBe(
+      'Language server "typescript" could not be activated'
+    );
   });
 
   it('turns a rejected request into an error result carrying the reason', async () => {
@@ -412,7 +584,7 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toBe('request timed out');
+    expect(result.error).toBe('request timed out');
   });
 
   it('prefers pulled diagnostics and skips the push fallback', async () => {
@@ -430,11 +602,9 @@ describe('lsp handle', () => {
     const result = await run({ action: 'diagnostics', filePath: FILE_PATH });
 
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.data.output).toBe(
-        `[Error] ${FILE_PATH}:1:1  Type error  [ts]`
-      );
-    }
+    expect(result.data?.data.output).toBe(
+      `[Error] ${FILE_PATH}:1:1  Type error  [ts]`
+    );
     expect(server.waitForDiagnostics).not.toHaveBeenCalled();
   });
 
@@ -450,9 +620,8 @@ describe('lsp handle', () => {
     const result = await run({ action: 'diagnostics', filePath: FILE_PATH });
 
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data.data.output).toBe(`${FILE_PATH}:2:3  Another error`);
-    }
+    expect(result.data?.data.output).toBe(`${FILE_PATH}:2:3  Another error`);
+
     expect(server.waitForDiagnostics).toHaveBeenCalledWith(URI);
   });
 
@@ -475,8 +644,7 @@ describe('lsp handle', () => {
     const result = await run({ action: 'diagnostics', filePath: FILE_PATH });
 
     expect(result.ok).toBe(true);
-    if (result.ok)
-      expect(result.data.data.output).toBe(`${FILE_PATH}:1:5  Push error`);
+    expect(result.data?.data.output).toBe(`${FILE_PATH}:1:5  Push error`);
     expect(server.waitForDiagnostics).toHaveBeenCalledWith(URI);
   });
 
@@ -487,7 +655,7 @@ describe('lsp handle', () => {
     const result = await run({ action: 'diagnostics', filePath: FILE_PATH });
 
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toBe('request timed out');
+    expect(result.error).toBe('request timed out');
     expect(server.waitForDiagnostics).not.toHaveBeenCalled();
   });
 
@@ -498,7 +666,285 @@ describe('lsp handle', () => {
     const result = await run({ action: 'diagnostics', filePath: FILE_PATH });
 
     expect(result.ok).toBe(true);
-    if (result.ok)
-      expect(result.data.data.output).toBe('No diagnostics reported.');
+    expect(result.data?.data.output).toBe('No diagnostics reported.');
+  });
+
+  it('queries implementation, typeDefinition and declaration like definition', async () => {
+    server.request.mockResolvedValue([locationOf(0, 6)]);
+
+    for (const [index, action] of [
+      'implementation',
+      'typeDefinition',
+      'declaration',
+    ].entries()) {
+      const result = await run({
+        action,
+        filePath: FILE_PATH,
+        line: 2,
+        character: 7,
+      });
+
+      expect(result.ok).toBe(true);
+      expect(result.data?.data.output).toBe(`${FILE_PATH}:1:7`);
+
+      expect(server.request).toHaveBeenNthCalledWith(
+        index + 1,
+        `textDocument/${action}`,
+        { textDocument: { uri: URI }, position: { line: 1, character: 6 } },
+        signal
+      );
+    }
+  });
+
+  it('formats completions from a CompletionList', async () => {
+    server.request.mockResolvedValue({
+      items: [{ label: 'alpha' }, { label: 'beta', detail: 'number' }],
+    });
+
+    const result = await run({
+      action: 'completion',
+      filePath: FILE_PATH,
+      line: 1,
+      character: 7,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.data.output).toBe('alpha\nbeta (number)');
+
+    expect(server.request).toHaveBeenCalledWith(
+      'textDocument/completion',
+      { textDocument: { uri: URI }, position: { line: 0, character: 6 } },
+      signal
+    );
+  });
+
+  it('marks the active signature in signature help', async () => {
+    server.request.mockResolvedValue({
+      activeSignature: 1,
+      signatures: [
+        { label: 'pick(a: number): number' },
+        { label: 'pick(a: number, b: number): number' },
+      ],
+    });
+
+    const result = await run({
+      action: 'signatureHelp',
+      filePath: FILE_PATH,
+      line: 1,
+      character: 7,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.data.output).toBe(
+      'pick(a: number): number\n* pick(a: number, b: number): number'
+    );
+  });
+
+  it('renames across files and reports each file edit count', async () => {
+    fakeFs.files.set('/other.ts', 'other');
+    server.request.mockResolvedValue({
+      changes: {
+        [URI]: [edit([0, 6, 0, 11], 'gamma')],
+        'file:///other.ts': [edit([0, 0, 0, 5], 'gamma')],
+      },
+    });
+
+    const result = await run({
+      action: 'rename',
+      filePath: FILE_PATH,
+      line: 1,
+      character: 7,
+      newName: 'gamma',
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.data.output).toBe(
+      `${FILE_PATH}: 1 edit\n/other.ts: 1 edit`
+    );
+
+    expect(fakeFs.files.get(FILE_PATH)).toBe(
+      'const gamma = 1;\nconst beta = alpha;\n'
+    );
+    expect(fakeFs.files.get('/other.ts')).toBe('gamma');
+  });
+
+  it('errors when the server cannot rename at the position', async () => {
+    server.request.mockResolvedValue(null);
+
+    const result = await run({
+      action: 'rename',
+      filePath: FILE_PATH,
+      line: 1,
+      character: 7,
+      newName: 'gamma',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('Server cannot rename at this position');
+  });
+
+  it('fails rename without newName and sends no request', async () => {
+    const result = await run({
+      action: 'rename',
+      filePath: FILE_PATH,
+      line: 1,
+      character: 7,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('action "rename" requires "newName"');
+
+    expect(server.request).not.toHaveBeenCalled();
+  });
+
+  it('fails rename without line/character like the other positional actions', async () => {
+    const result = await run({
+      action: 'rename',
+      filePath: FILE_PATH,
+      newName: 'gamma',
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe(
+      'action "rename" requires "line" and "character"'
+    );
+
+    expect(server.request).not.toHaveBeenCalled();
+  });
+
+  it('formats the file and writes the edits back', async () => {
+    server.request.mockResolvedValue([edit([0, 0, 0, 5], 'let')]);
+
+    const result = await run({ action: 'format', filePath: FILE_PATH });
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.data.output).toBe(`Formatted 1 edit in ${FILE_PATH}`);
+    expect(fakeFs.files.get(FILE_PATH)).toBe(
+      'let alpha = 1;\nconst beta = alpha;\n'
+    );
+
+    expect(server.request).toHaveBeenCalledWith(
+      'textDocument/formatting',
+      {
+        textDocument: { uri: URI },
+        options: { tabSize: 2, insertSpaces: true },
+      },
+      signal
+    );
+  });
+
+  it('reports already formatted when the server sends no edits', async () => {
+    server.request.mockResolvedValue(null);
+
+    const result = await run({ action: 'format', filePath: FILE_PATH });
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.data.output).toBe('Already formatted.');
+    expect(fakeFs.files.get(FILE_PATH)).toBe(SOURCE);
+  });
+
+  it('lists code actions with their kinds', async () => {
+    server.request.mockResolvedValue([
+      { title: 'Add import', kind: 'quickfix' },
+      { title: 'Extract function' },
+    ]);
+
+    const result = await run({
+      action: 'codeAction',
+      filePath: FILE_PATH,
+      line: 1,
+      character: 7,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.data.output).toBe(
+      '0: Add import (quickfix)\n1: Extract function'
+    );
+
+    expect(server.request).toHaveBeenCalledWith(
+      'textDocument/codeAction',
+      {
+        textDocument: { uri: URI },
+        range: {
+          start: { line: 0, character: 6 },
+          end: { line: 0, character: 6 },
+        },
+        context: { diagnostics: [] },
+      },
+      signal
+    );
+  });
+
+  it('reports no code actions when the server returns none', async () => {
+    server.request.mockResolvedValue(null);
+
+    const result = await run({
+      action: 'codeAction',
+      filePath: FILE_PATH,
+      line: 1,
+      character: 7,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.data.output).toBe('No code actions available.');
+  });
+
+  it('applies the selected code action edit', async () => {
+    server.request.mockResolvedValue([
+      {
+        title: 'Extract constant',
+        edit: { changes: { [URI]: [edit([0, 6, 0, 11], 'gamma')] } },
+      },
+    ]);
+
+    const result = await run({
+      action: 'codeAction',
+      filePath: FILE_PATH,
+      line: 1,
+      character: 7,
+      actionIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.data?.data.output).toBe(`${FILE_PATH}: 1 edit`);
+    expect(fakeFs.files.get(FILE_PATH)).toBe(
+      'const gamma = 1;\nconst beta = alpha;\n'
+    );
+  });
+
+  it('errors when the selected code action only has a command', async () => {
+    server.request.mockResolvedValue([
+      { title: 'Run tests', command: 'test.run' },
+    ]);
+
+    const result = await run({
+      action: 'codeAction',
+      filePath: FILE_PATH,
+      line: 1,
+      character: 7,
+      actionIndex: 0,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe(
+      'Code action "Run tests" requires command execution, which is not supported'
+    );
+  });
+
+  it('errors when the selected code action index is out of range', async () => {
+    server.request.mockResolvedValue([]);
+
+    const result = await run({
+      action: 'codeAction',
+      filePath: FILE_PATH,
+      line: 1,
+      character: 7,
+      actionIndex: 3,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe(
+      'Code action index 3 is out of range (0 actions available)'
+    );
   });
 });

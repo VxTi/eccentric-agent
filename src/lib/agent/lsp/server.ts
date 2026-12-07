@@ -1,4 +1,4 @@
-import { isNil } from '@vxti/typed';
+import { isNil, isNotNil } from '@vxti/typed';
 import { spawn } from 'node:child_process';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
@@ -6,16 +6,24 @@ import { z } from 'zod';
 import { optional, type Optional } from '../../optional';
 import { Result } from '@/utils';
 import {
+  configurationParamsSchema,
   diagnosticSchema,
   diagnosticsReportSchema,
+  lspMethodSchemas,
+  METHOD_NOT_FOUND,
   methodNotFoundErrorSchema,
   notificationSchema,
   requestMessageSchema,
   responseSchema,
+  serverRequestMessageSchema,
+  type LspMethod,
+  type LspRequestParams,
+  type LspRequestResult,
 } from './models';
 import type { Diagnostic, LspServerDefinition } from './types';
 
 const REQUEST_TIMEOUT_MS = 15_000;
+const SHUTDOWN_TIMEOUT_MS = 2_000;
 const CLOSE_TIMEOUT_MS = 2_000;
 const DIAGNOSTICS_POLL_INTERVAL_MS = 100;
 const HEADER_SEPARATOR = '\r\n\r\n';
@@ -174,11 +182,11 @@ export class LanguageServer {
     return this._status;
   }
 
-  public async request(
-    method: string,
-    params: unknown,
+  public async request<M extends LspMethod>(
+    method: M,
+    params: LspRequestParams<M>,
     signal?: AbortSignal
-  ): Promise<unknown> {
+  ): Promise<LspRequestResult<M>> {
     const id = this._nextId++;
     const response = new Promise<unknown>((resolve, reject) => {
       this._pending.set(id, { resolve, reject });
@@ -212,7 +220,15 @@ export class LanguageServer {
     aborted.catch(() => {});
 
     try {
-      return await Promise.race([response, expiry, aborted]);
+      const raw = await Promise.race([response, expiry, aborted]);
+      const resultSchema: z.ZodType<unknown> = lspMethodSchemas[method].result;
+      const parsed = resultSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw new Error(
+          `Language server "${this.name}" sent an unexpected result for "${method}"`
+        );
+      }
+      return parsed.data as LspRequestResult<M>;
     } finally {
       this._pending.delete(id);
     }
@@ -265,13 +281,30 @@ export class LanguageServer {
 
   public async close(): Promise<void> {
     try {
-      if (this._child.exitCode === null && this._child.signalCode === null) {
+      await this._gracefulShutdown();
+      if (isNil(this._child.exitCode) && isNil(this._child.signalCode)) {
         this._child.kill('SIGTERM');
       }
       await this._waitForExit();
     } catch {
       // Best-effort teardown: a failed close must not break the shutdown.
     }
+  }
+
+  private async _gracefulShutdown(): Promise<void> {
+    if (isNotNil(this._child.exitCode) || isNotNil(this._child.signalCode))
+      return;
+
+    try {
+      await this.request(
+        'shutdown',
+        null,
+        AbortSignal.timeout(SHUTDOWN_TIMEOUT_MS)
+      );
+    } catch {
+      // The server may be hung or already gone; teardown continues regardless.
+    }
+    this.notify('exit', null);
   }
 
   private _waitForExit(): Promise<void> {
@@ -301,6 +334,16 @@ export class LanguageServer {
   }
 
   private _onMessage(message: unknown): void {
+    const serverRequest = serverRequestMessageSchema.safeParse(message);
+    if (serverRequest.success) {
+      this._onServerRequest(
+        serverRequest.data.id,
+        serverRequest.data.method,
+        serverRequest.data.params
+      );
+      return;
+    }
+
     const requestId = requestMessageSchema.safeParse(message);
     if (!requestId.success) {
       this._onNotification(message);
@@ -332,6 +375,46 @@ export class LanguageServer {
     }
 
     pending.resolve(response.data.result);
+  }
+
+  private _onServerRequest(id: number, method: string, params: unknown): void {
+    switch (method) {
+      case 'workspace/configuration': {
+        const config = configurationParamsSchema.safeParse(params);
+        this._send({
+          jsonrpc: '2.0',
+          id,
+          result: config.success
+            ? (config.data.items?.map(() => null) ?? [])
+            : [],
+        });
+        return;
+      }
+      case 'client/registerCapability':
+      case 'client/unregisterCapability':
+      case 'window/workDoneProgress/create':
+        this._send({ jsonrpc: '2.0', id, result: null });
+        return;
+      case 'workspace/applyEdit':
+        this._send({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            applied: false,
+            failureReason: 'applyEdit is not supported by this client',
+          },
+        });
+        return;
+      default:
+        this._send({
+          jsonrpc: '2.0',
+          id,
+          error: {
+            code: METHOD_NOT_FOUND,
+            message: `Method not found: ${method}`,
+          },
+        });
+    }
   }
 
   private _onNotification(message: unknown): void {

@@ -19,6 +19,11 @@ const initializeMessage = {
   params: { processId: 4242, capabilities: {} },
 };
 
+const hoverParams = {
+  textDocument: { uri: 'file:///x.ts' },
+  position: { line: 0, character: 0 },
+};
+
 function frame(body: string): Buffer {
   return Buffer.from(
     `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
@@ -160,6 +165,12 @@ function respondRaw(child: FakeChildProcess, body: unknown): void {
   child.stdout.emit('data', frame(JSON.stringify(body)));
 }
 
+function flushAsync(): Promise<void> {
+  return new Promise(resolve => {
+    setImmediate(resolve);
+  });
+}
+
 function sentMessages(child: FakeChildProcess): JsonRpcMessage[] {
   const frames = child.stdin.write.mock.calls.map(call => call[0]);
   return decodeAll(frames);
@@ -168,7 +179,7 @@ function sentMessages(child: FakeChildProcess): JsonRpcMessage[] {
 describe('LanguageServer', () => {
   it('resolves request with the result field of the response', async () => {
     const { child, server } = createServer();
-    const pending = server.request('textDocument/hover', {});
+    const pending = server.request('textDocument/hover', hoverParams);
 
     respond(child, {
       jsonrpc: '2.0',
@@ -183,7 +194,7 @@ describe('LanguageServer', () => {
 
   it('rejects request when the response carries a JSON-RPC error', async () => {
     const { child, server } = createServer();
-    const pending = server.request('textDocument/hover', {});
+    const pending = server.request('textDocument/hover', hoverParams);
 
     respond(child, {
       jsonrpc: '2.0',
@@ -197,7 +208,7 @@ describe('LanguageServer', () => {
 
   it('carries the JSON-RPC error code on the rejection', async () => {
     const { child, server } = createServer();
-    const pending = server.request('textDocument/hover', {});
+    const pending = server.request('textDocument/hover', hoverParams);
 
     respond(child, {
       jsonrpc: '2.0',
@@ -210,11 +221,39 @@ describe('LanguageServer', () => {
 
   it('rejects a pending request when the response is malformed', async () => {
     const { child, server } = createServer();
-    const pending = server.request('textDocument/hover', {});
+    const pending = server.request('textDocument/hover', hoverParams);
 
     respondRaw(child, { jsonrpc: '2.0', id: 1, error: { code: 'bogus' } });
 
     await expect(pending).rejects.toThrow('malformed');
+  });
+
+  it('rejects a response whose result fails the method schema', async () => {
+    const { child, server } = createServer();
+    const pending = server.request('textDocument/hover', hoverParams);
+
+    respond(child, { jsonrpc: '2.0', id: 1, result: { contents: 42 } });
+
+    await expect(pending).rejects.toThrow(
+      'Language server "typescript" sent an unexpected result for "textDocument/hover"'
+    );
+  });
+
+  it('passes a schema-valid result through to the caller', async () => {
+    const { child, server } = createServer();
+    const pending = server.request('textDocument/definition', hoverParams);
+
+    const location = {
+      uri: 'file:///y.ts',
+      range: {
+        start: { line: 1, character: 2 },
+        end: { line: 1, character: 4 },
+      },
+    };
+    respond(child, { jsonrpc: '2.0', id: 1, result: location });
+
+    const result = await pending;
+    expect(result).toEqual(location);
   });
 
   it('sends a notification without an id', () => {
@@ -370,11 +409,133 @@ describe('LanguageServer', () => {
   });
 });
 
+describe('LanguageServer server-to-client requests', () => {
+  it('answers workspace/configuration with one null per requested item', () => {
+    const { child, server } = createServer();
+
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'workspace/configuration',
+      params: { items: [{ section: 'typescript' }, { section: 'format' }] },
+    });
+
+    expect(sentMessages(child)).toEqual([
+      { jsonrpc: '2.0', id: 7, result: [null, null] },
+    ]);
+    expect(server.status).toBe('active');
+  });
+
+  it('answers workspace/configuration with an empty array when items are missing', () => {
+    const { child } = createServer();
+
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'workspace/configuration',
+      params: {},
+    });
+
+    expect(sentMessages(child)).toEqual([
+      { jsonrpc: '2.0', id: 7, result: [] },
+    ]);
+  });
+
+  it('answers capability registration requests with a null result', () => {
+    const { child } = createServer();
+
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'client/registerCapability',
+      params: { registrations: [] },
+    });
+
+    expect(sentMessages(child)).toEqual([
+      { jsonrpc: '2.0', id: 3, result: null },
+    ]);
+  });
+
+  it('declines workspace/applyEdit without applying the edit', () => {
+    const { child, server } = createServer();
+
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'workspace/applyEdit',
+      params: { edit: {} },
+    });
+
+    expect(sentMessages(child)).toEqual([
+      {
+        jsonrpc: '2.0',
+        id: 5,
+        result: {
+          applied: false,
+          failureReason: 'applyEdit is not supported by this client',
+        },
+      },
+    ]);
+    expect(server.status).toBe('active');
+  });
+
+  it('rejects unknown server requests with METHOD_NOT_FOUND', () => {
+    const { child } = createServer();
+
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'workspace/semanticTokens/refresh',
+    });
+
+    expect(sentMessages(child)).toEqual([
+      {
+        jsonrpc: '2.0',
+        id: 9,
+        error: {
+          code: -32601,
+          message: 'Method not found: workspace/semanticTokens/refresh',
+        },
+      },
+    ]);
+  });
+
+  it('still routes responses to pending requests alongside server requests', async () => {
+    const { child, server } = createServer();
+    const pending = server.request('textDocument/hover', hoverParams);
+
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'window/workDoneProgress/create',
+      params: { token: 'polling' },
+    });
+    respond(child, {
+      jsonrpc: '2.0',
+      id: 1,
+      result: { contents: { kind: 'markdown', value: 'hover' } },
+    });
+
+    await expect(pending).resolves.toEqual({
+      contents: { kind: 'markdown', value: 'hover' },
+    });
+    expect(sentMessages(child)).toEqual([
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'textDocument/hover',
+        params: hoverParams,
+      },
+      { jsonrpc: '2.0', id: 2, result: null },
+    ]);
+  });
+});
+
 describe('LanguageServer lifecycle', () => {
   it('fails in-flight requests and reports failure once when the child exits', async () => {
     const onFailure = vi.fn();
     const { child, server } = createServer('typescript', onFailure);
-    const pending = server.request('textDocument/hover', {});
+    const pending = server.request('textDocument/hover', hoverParams);
     pending.catch(() => {});
 
     child.emit('exit');
@@ -387,7 +548,7 @@ describe('LanguageServer lifecycle', () => {
   it('fails in-flight requests and reports failure once when the child errors', async () => {
     const onFailure = vi.fn();
     const { child, server } = createServer('typescript', onFailure);
-    const pending = server.request('textDocument/hover', {});
+    const pending = server.request('textDocument/hover', hoverParams);
     pending.catch(() => {});
 
     child.emit('error', new Error('spawn gone'));
@@ -401,7 +562,7 @@ describe('LanguageServer lifecycle', () => {
     const onFailure = vi.fn();
     const controller = new AbortController();
     const { server } = createServer('typescript', onFailure, controller.signal);
-    const pending = server.request('textDocument/hover', {});
+    const pending = server.request('textDocument/hover', hoverParams);
     pending.catch(() => {});
 
     controller.abort();
@@ -413,7 +574,7 @@ describe('LanguageServer lifecycle', () => {
 
   it('fails in-flight requests when a stdin write errors (EPIPE)', async () => {
     const { child, server } = createServer();
-    const pending = server.request('textDocument/hover', {});
+    const pending = server.request('textDocument/hover', hoverParams);
     pending.catch(() => {});
 
     child.stdin.emit('error', new Error('write EPIPE'));
@@ -425,7 +586,7 @@ describe('LanguageServer lifecycle', () => {
   it('fails only once when exit, error, and stdin error all fire', async () => {
     const onFailure = vi.fn();
     const { child, server } = createServer('typescript', onFailure);
-    const pending = server.request('textDocument/hover', {});
+    const pending = server.request('textDocument/hover', hoverParams);
     pending.catch(() => {});
 
     child.emit('exit');
@@ -441,18 +602,62 @@ describe('LanguageServer lifecycle', () => {
     const { child, server } = createServer();
 
     const closing = server.close();
-
-    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    respond(child, { jsonrpc: '2.0', id: 1, result: null });
+    await flushAsync();
     child.emit('exit');
+
     await expect(closing).resolves.toBeUndefined();
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+  });
+
+  it('sends the shutdown request and exit notification before the kill signal', async () => {
+    const { child, server } = createServer();
+    const messagesAtKill: JsonRpcMessage[][] = [];
+    child.kill.mockImplementation(() => {
+      messagesAtKill.push(sentMessages(child));
+      return undefined;
+    });
+
+    const closing = server.close();
+    respond(child, { jsonrpc: '2.0', id: 1, result: null });
+    await flushAsync();
+    child.emit('exit');
+
+    await expect(closing).resolves.toBeUndefined();
+    expect(sentMessages(child)).toEqual([
+      { jsonrpc: '2.0', id: 1, method: 'shutdown', params: null },
+      { jsonrpc: '2.0', method: 'exit', params: null },
+    ]);
+    expect(messagesAtKill).toEqual([
+      [
+        { jsonrpc: '2.0', id: 1, method: 'shutdown', params: null },
+        { jsonrpc: '2.0', method: 'exit', params: null },
+      ],
+    ]);
+  });
+
+  it('proceeds with teardown when the shutdown request fails', async () => {
+    const { child, server } = createServer();
+
+    const closing = server.close();
+    child.emit('exit');
+    child.exitCode = 1;
+
+    await expect(closing).resolves.toBeUndefined();
+    expect(sentMessages(child)).toEqual([
+      { jsonrpc: '2.0', id: 1, method: 'shutdown', params: null },
+      { jsonrpc: '2.0', method: 'exit', params: null },
+    ]);
+    expect(child.kill).not.toHaveBeenCalled();
   });
 
   it('resolves close via the 2s timeout when the child never exits', async () => {
     vi.useFakeTimers();
     try {
-      const { server } = createServer();
+      const { child, server } = createServer();
 
       const closing = server.close();
+      respond(child, { jsonrpc: '2.0', id: 1, result: null });
       await vi.advanceTimersByTimeAsync(2000);
 
       await expect(closing).resolves.toBeUndefined();
