@@ -40,7 +40,9 @@ export const shell = createTool({
           resolve({
             stdout,
             stderr: totalErr,
-            exitCode: error ? (error.code ?? 1) : 0,
+            exitCode: isNotNil(error?.code)
+              ? Number.parseInt(String(error.code), 10)
+              : 0,
           });
         }
       );
