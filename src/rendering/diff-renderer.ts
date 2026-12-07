@@ -49,13 +49,13 @@ const DIFF_TRUNCATION_MARK = '...';
 export const DIFF_ELLISION = '—';
 export const DIFF_SEPARATOR = '│';
 
-/** One changed diff row's colour pair: its background and its plain text. */
+/** One changed diff row's color pair: its background and its plain text. */
 interface DiffTint {
   background: ChalkInstance;
   text: ChalkInstance;
 }
 
-// Chalk downsamples colours to its current support level, so the styles must
+// Chalk downsamples colors to its current support level, so the styles must
 // be built at render time, not once at module load.
 const diffRemovedTint = (): DiffTint => ({
   background: chalk.bgRgb(55, 28, 33),
@@ -209,7 +209,7 @@ export class DiffRenderer {
         : undefined;
 
     // Clip after highlighting: the escape sequences are zero-width, so this is
-    // the only order that both preserves colour and fills the column.
+    // the only order that both preserves color and fills the column.
     const content = marker + this.clipAnsi(source, width - marker.length, at);
     const cell = this.padRight(
       tint ? this.tint(tint, content) : content,
@@ -221,8 +221,8 @@ export class DiffRenderer {
   }
 
   /**
-   * Recolours the parts of a changed row the code theme leaves plain, so the
-   * row reads red/green while token colours (strings, keywords, …) survive.
+   * Recolors the parts of a changed row the code theme leaves plain, so the
+   * row reads red/green while token colors (strings, keywords, …) survive.
    * Text the theme produced no escapes for at all takes the tint whole.
    */
   private tint(tint: DiffTint, text: string): string {
@@ -309,7 +309,7 @@ export class DiffRenderer {
     const lines = highlighted.split('\n');
 
     // A highlighter that rewraps or expands would shift every row against its
-    // line number. Misaligned colour is worse than no colour.
+    // line number. Misaligned color is worse than no color.
     return lines.length === plain.length ? lines : plain;
   }
 
@@ -347,7 +347,7 @@ export class DiffRenderer {
 
     if (at === Position.START) {
       // Retain the tail, but carry the escapes that preceded it so the
-      // surviving text keeps the colours it was rendered with.
+      // surviving text keeps the colors it was rendered with.
       let skip = this.textLength(text) - budget;
       const pending: string[] = [];
 

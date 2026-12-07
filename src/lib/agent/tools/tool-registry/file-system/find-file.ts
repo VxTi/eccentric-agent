@@ -2,38 +2,10 @@ import { hasArrayLength } from '@vxti/typed';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as z from 'zod';
-import { Result } from '@/utils';
-import { ellipsize, Position } from '../../../../utils/string-utils';
+import { Result, ellipsize, Position } from '@/utils';
 import { createTool } from '../../tool-definition';
 
 const MAX_SHOWN_FILE_COUNT = 4;
-
-const inputSchema = z.object({
-  directoryPath: z
-    .string()
-    .describe('The directory path in which to search files in'),
-  pattern: z
-    .string()
-    .describe(
-      'A glob pattern (NOT a bare filename) used to match file paths under `directoryPath`. Must use glob' +
-        ' syntax: `**/` for recursive descent, `*` for wildcard, `{a,b,c}` for alternatives. Examples:' +
-        ' `**/foo.ts` (file named foo.ts anywhere in the tree), `**/foo.{ts,tsx,js}` (foo with any of these' +
-        ' extensions), `**/*foo*` (any file whose name contains "foo"), `src/**/*.test.ts` (test files under' +
-        ' src). A pattern like `foo.ts` on its own only matches a file literally at the root of' +
-        ' `directoryPath` and will almost always return nothing — prefix with `**/` instead.'
-    ),
-  maxResults: z
-    .number()
-    .optional()
-    .describe(
-      'The max results for which to search for. This is not required, and when omitted will return any' +
-        ' number of results.'
-    ),
-});
-
-const outputSchema = z.object({
-  files: z.array(z.string().describe('An absolute file path')),
-});
 
 export const findFile = createTool({
   internalName: 'find_file',
@@ -60,8 +32,13 @@ export const findFile = createTool({
     '  • Extension only — "all yaml files". Use `**/*.{yml,yaml}`.\n' +
     'Never pass a bare basename — `foo.ts`, `foo` — unless the user said the file sits at the root' +
     ' of `directoryPath`. Unsure? Go broader. `**/`. Braces. Extra matches beat no matches.',
-  inputSchema,
-  outputSchema,
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
 
   async handle({
     input: { pattern, directoryPath, maxResults },
@@ -101,4 +78,31 @@ export const findFile = createTool({
         : ''
     }`;
   },
+});
+
+const inputSchema = z.object({
+  directoryPath: z
+    .string()
+    .describe('The directory path in which to search files in'),
+  pattern: z
+    .string()
+    .describe(
+      'A glob pattern (NOT a bare filename) used to match file paths under `directoryPath`. Must use glob' +
+        ' syntax: `**/` for recursive descent, `*` for wildcard, `{a,b,c}` for alternatives. Examples:' +
+        ' `**/foo.ts` (file named foo.ts anywhere in the tree), `**/foo.{ts,tsx,js}` (foo with any of these' +
+        ' extensions), `**/*foo*` (any file whose name contains "foo"), `src/**/*.test.ts` (test files under' +
+        ' src). A pattern like `foo.ts` on its own only matches a file literally at the root of' +
+        ' `directoryPath` and will almost always return nothing — prefix with `**/` instead.'
+    ),
+  maxResults: z
+    .number()
+    .optional()
+    .describe(
+      'The max results for which to search for. This is not required, and when omitted will return any' +
+        ' number of results.'
+    ),
+});
+
+const outputSchema = z.object({
+  files: z.array(z.string().describe('An absolute file path')),
 });

@@ -1,35 +1,14 @@
 import * as z from 'zod';
 import path from 'node:path';
-import { Result } from '@/utils';
+import {
+  Result,
+  existsAsync,
+  makeDiffMessagePart,
+  toUnixLineEndings,
+} from '@/utils';
 import { mkdir, writeFile } from 'fs/promises';
-import { existsAsync } from '../../../../utils/fs';
-import { makeDiffMessagePart } from '../../../../utils/message-utils';
-import { toUnixLineEndings } from '../../../../utils/string-utils';
 import { ConfigKey } from '../../../agent-base';
 import { createTool } from '../../tool-definition';
-
-const inputSchema = z.object({
-  path: z.string().describe('The absolute path of the file to create'),
-  content: z.string().describe('The content to write into the new file'),
-  overwrite: z
-    .boolean()
-    .optional()
-    .describe(
-      'When true, an existing file at `path` will be overwritten. Defaults to false: if the file' +
-        ' already exists the call will fail without modifying the existing file.'
-    ),
-  createDirectories: z
-    .boolean()
-    .optional()
-    .describe(
-      'When true (the default), missing parent directories of `path` are created automatically.' +
-        ' Set to false to fail instead when a parent directory does not exist.'
-    ),
-});
-
-const outputSchema = z.object({
-  success: z.boolean().describe('Whether the file was successfully updated'),
-});
 
 export const createFile = createTool({
   internalName: 'create_file',
@@ -40,8 +19,12 @@ export const createFile = createTool({
     ' are created automatically unless `createDirectories` is set to false. Use this tool when you need to' +
     ' produce an entirely new file (e.g. a new module, config file, or script). For editing an existing' +
     ' file, prefer `replace_in_file` instead.',
-  inputSchema,
-  outputSchema,
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
   requiresApproval: ({ input: { overwrite }, agent }) => {
     // Doesn't require approval if auto-approval is enabled
     // and it's not trying to overwrite an existing file
@@ -86,4 +69,27 @@ export const createFile = createTool({
     const after = toUnixLineEndings(newContent);
     return [makeDiffMessagePart(filePath, '', after)];
   },
+});
+
+const inputSchema = z.object({
+  path: z.string().describe('The absolute path of the file to create'),
+  content: z.string().describe('The content to write into the new file'),
+  overwrite: z
+    .boolean()
+    .optional()
+    .describe(
+      'When true, an existing file at `path` will be overwritten. Defaults to false: if the file' +
+        ' already exists the call will fail without modifying the existing file.'
+    ),
+  createDirectories: z
+    .boolean()
+    .optional()
+    .describe(
+      'When true (the default), missing parent directories of `path` are created automatically.' +
+        ' Set to false to fail instead when a parent directory does not exist.'
+    ),
+});
+
+const outputSchema = z.object({
+  success: z.boolean().describe('Whether the file was successfully updated'),
 });

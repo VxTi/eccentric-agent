@@ -142,7 +142,7 @@ describe('DiffRenderer', () => {
     });
   });
 
-  describe('diff colours', () => {
+  describe('diff colors', () => {
     let removedText: ChalkInstance;
     let addedText: ChalkInstance;
     let removedBackground: ChalkInstance;
@@ -151,7 +151,7 @@ describe('DiffRenderer', () => {
 
     beforeEach(() => {
       // Chalk builders capture the support level at creation, so the probes
-      // must be built after the level is forced to true colour.
+      // must be built after the level is forced to true color.
       chalk.level = 3;
       removedText = chalk.rgb(248, 81, 73);
       addedText = chalk.rgb(63, 185, 80);
@@ -195,7 +195,7 @@ describe('DiffRenderer', () => {
       expect(sharedRow).not.toContain(openingOf(addedBackground));
     });
 
-    it('keeps syntax colours and recolours plain text for ts content', () => {
+    it('keeps syntax colors and recolors plain text for ts content', () => {
       const rows = rowsOf(
         render('shared\nconst a = 1;\n', 'shared\nconst a = 2;\n', 'ts')
       );

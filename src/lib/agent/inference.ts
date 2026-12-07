@@ -7,7 +7,12 @@ import {
 } from 'ai';
 import { isNil } from '@vxti/typed';
 import type * as z from 'zod';
-import { MODEL_CATALOG, type ModelDefinition } from './model-catalogue';
+import {
+  type DecisionModel,
+  type ModelDefinition,
+  type SupportedModel,
+  MODEL_CATALOG,
+} from './model-catalogue';
 
 export enum TaskComplexity {
   SIMPLE = 'simple',
@@ -53,15 +58,19 @@ export async function generateText<T>({
 
 export function decide<
   const Questions extends Record<string, Experimental_DecisionQuestion>,
->(...args: Parameters<typeof experimental_decide<Questions>>) {
-  return experimental_decide(...args);
+>(
+  args: Omit<Parameters<typeof experimental_decide<Questions>>[0], 'model'> & {
+    model: DecisionModel;
+  }
+) {
+  return experimental_decide(args);
 }
 
 /** Default decision model for cheap classification calls (`decide`). */
-export const DECISION_MODEL_ID = 'typesafe-ai/jev-1.14.0';
+export const DECISION_MODEL_ID: DecisionModel = 'typesafe-ai/jev-1.14.0';
 
-const SIMPLE_MODEL_ID = 'zai/glm-5.3-flash';
-const COMPLEX_MODEL_ID = 'zai/glm-5.3-flash'; //'alibaba/qwen3.8-omni-flash';
+const SIMPLE_MODEL_ID: SupportedModel = 'zai/glm-5.3-flash';
+const COMPLEX_MODEL_ID: SupportedModel = 'zai/glm-5.3-flash'; //'alibaba/qwen3.8-omni-flash';
 
 export function getAppropriateModel(complexity: TaskComplexity): LanguageModel {
   return getModelDefinition(complexity).id;

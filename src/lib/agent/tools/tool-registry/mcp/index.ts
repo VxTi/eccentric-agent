@@ -1,6 +1,3 @@
-export * from './mcp-list-tools';
-export * from './mcp-tool-call';
-export {
-  discoverMcpTool,
-  listMcpTools as listMcpServerTools,
-} from './mcp-tool-discovery';
+export { listMcpTools } from './mcp-list-tools';
+export { callMcpTool } from './mcp-tool-call';
+export { discoverMcpTool } from './mcp-tool-discovery';

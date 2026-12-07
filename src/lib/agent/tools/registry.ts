@@ -21,5 +21,3 @@ export const toolRegistry = [
   saveMemory,
   ...subAgentTools,
 ];
-
-export type ToolIdentifier = (typeof toolRegistry)[number]['internalName'];

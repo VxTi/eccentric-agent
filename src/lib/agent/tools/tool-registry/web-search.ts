@@ -4,6 +4,65 @@ import { Result } from '@/utils';
 import { getTavilyClient } from '../../tavily';
 import { createTool } from '../tool-definition';
 
+export const webSearch = createTool({
+  internalName: 'web_search',
+  name: 'Web Search',
+  description:
+    'Performs a web search via the Google Custom Search JSON API and returns a list' +
+    ' of relevant results containing a title, URL, and a short snippet summarizing' +
+    ' the page. Use this tool when the information required to answer the user is' +
+    ' not present in the local context, the codebase, or your prior knowledge — for' +
+    ' example to look up current events, library documentation, error messages, or' +
+    ' external references. Invoke the tool multiple times in parallel when several' +
+    ' independent searches are needed. Pair this with a follow-up fetch of a' +
+    ' specific URL when deeper inspection of a result is needed. ONLY invoke this' +
+    ' tool when the current context is insufficient and the answer genuinely' +
+    ' requires up-to-date or external information.',
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
+
+  async handle({ input: { query, maxResults, timeRange, country } }) {
+    const client = getTavilyClient();
+    if (isNil(client)) {
+      return Result.Error(
+        'Web search is not available - Tavily environment variable is unset'
+      );
+    }
+    const response = await client.search(query, {
+      maxResults,
+      timeRange,
+      country,
+    });
+
+    const results: SearchResult[] = response.results.map(
+      (res): SearchResult => ({
+        title: res.title,
+        url: res.url,
+        snippet: res.content,
+      })
+    );
+
+    return Result.Ok({ data: { query, results } });
+  },
+
+  inputToString({ input: { query, country } }) {
+    const regionSuffix = isNonEmptyString(country) ? ` in \`${country}\`` : '';
+    return `Searching the web for \`${query}\`${regionSuffix}`;
+  },
+
+  outputToString({ output: { query, results } }) {
+    if (isEmptyArray(results)) {
+      return `\`${query}\` returned no results`;
+    }
+    return `\`${query}\` returned \`${results.length} result${results.length === 1 ? '' : 's'}\``;
+  },
+});
+
 const inputSchema = z.object({
   query: z
     .string()
@@ -44,58 +103,4 @@ type SearchResult = z.infer<typeof resultSchema>;
 const outputSchema = z.object({
   query: z.string(),
   results: z.array(resultSchema),
-});
-
-export const webSearch = createTool({
-  internalName: 'web_search',
-  name: 'Web Search',
-  description:
-    'Performs a web search via the Google Custom Search JSON API and returns a list' +
-    ' of relevant results containing a title, URL, and a short snippet summarizing' +
-    ' the page. Use this tool when the information required to answer the user is' +
-    ' not present in the local context, the codebase, or your prior knowledge — for' +
-    ' example to look up current events, library documentation, error messages, or' +
-    ' external references. Invoke the tool multiple times in parallel when several' +
-    ' independent searches are needed. Pair this with a follow-up fetch of a' +
-    ' specific URL when deeper inspection of a result is needed. ONLY invoke this' +
-    ' tool when the current context is insufficient and the answer genuinely' +
-    ' requires up-to-date or external information.',
-  inputSchema,
-  outputSchema,
-
-  async handle({ input: { query, maxResults, timeRange, country } }) {
-    const client = getTavilyClient();
-    if (isNil(client)) {
-      return Result.Error(
-        'Web search is not available - Tavily environment variable is unset'
-      );
-    }
-    const response = await client.search(query, {
-      maxResults,
-      timeRange,
-      country,
-    });
-
-    const results: SearchResult[] = response.results.map(
-      (res): SearchResult => ({
-        title: res.title,
-        url: res.url,
-        snippet: res.content,
-      })
-    );
-
-    return Result.Ok({ data: { query, results } });
-  },
-
-  inputToString({ input: { query, country } }) {
-    const regionSuffix = isNonEmptyString(country) ? ` in \`${country}\`` : '';
-    return `Searching the web for \`${query}\`${regionSuffix}`;
-  },
-
-  outputToString({ output: { query, results } }) {
-    if (isEmptyArray(results)) {
-      return `\`${query}\` returned no results`;
-    }
-    return `\`${query}\` returned \`${results.length} result${results.length === 1 ? '' : 's'}\``;
-  },
 });

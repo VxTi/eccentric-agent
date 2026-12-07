@@ -5,6 +5,112 @@ import { DECISION_MODEL_ID, decide } from '../../../inference';
 import { getMCPServer, type MCP, type McpTool } from '../../../mcp/mcp';
 import { createTool } from '../../tool-definition';
 
+const DECISION_TIMEOUT_MS = 10_000;
+const SELECTION_CONFIDENCE_THRESHOLD = 0.6;
+/** Not a valid MCP tool name, so it can never collide with a real tool. */
+const NO_MATCH_OPTION = '(none of these tools)';
+
+export const discoverMcpTool = createTool({
+  internalName: 'discover_mcp_tool',
+  name: 'Discover MCP tool',
+  description:
+    'Given a natural-language task and an MCP server, identify which tool on that server best fits the task. Use this before `call_mcp_tool` when you are unsure which tool to invoke. Returns the selected tool name and a short reasoning, or null when no tool is a plausible match.',
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
+
+  quiet: true,
+
+  async handle({ input: { mcpServer, task }, signal, agent }) {
+    const tools = await listMcpTools(
+      getMCPServer(mcpServer, agent.mcpRegistry.servers)
+    );
+
+    if (isEmptyArray(tools)) {
+      return Result.Ok({
+        data: {
+          mcpServer,
+          reasoning: `MCP server "${mcpServer}" exposes no tools.`,
+          resolvedBy: 'none' as const,
+        },
+      });
+    }
+
+    if (hasArrayLength(tools, 1)) {
+      const tool = tools[0];
+      return Result.Ok({
+        data: {
+          mcpServer,
+          toolName: tool.name,
+          description: tool.description,
+          reasoning: 'Only one tool is available on this server.',
+          resolvedBy: 'only-tool' as const,
+        },
+      });
+    }
+
+    const exact = findExactNameMatch(task, tools);
+    if (exact) {
+      return Result.Ok({
+        data: {
+          mcpServer,
+          toolName: exact.name,
+          description: exact.description,
+          reasoning: `Task references tool name "${exact.name}" verbatim.`,
+          resolvedBy: 'exact-name' as const,
+        },
+      });
+    }
+
+    const selection = await selectToolWithDecisionModel({
+      mcpServer,
+      task,
+      tools,
+      signal,
+    });
+
+    if (!selection.tool || !isConfidentSelection(selection.probability)) {
+      return Result.Ok({
+        data: {
+          mcpServer,
+          reasoning: isNil(selection.tool)
+            ? 'No tool on this server plausibly matches the task.'
+            : `Decision model picked "${selection.tool.name}" at only ${formatConfidence(selection.probability)} confidence.`,
+          resolvedBy: 'none',
+        },
+      });
+    }
+
+    return Result.Ok({
+      data: {
+        mcpServer,
+        toolName: selection.tool.name,
+        description: selection.tool.description,
+        reasoning: `Selected by decision model with ${formatConfidence(selection.probability)} confidence.`,
+        resolvedBy: 'llm',
+      },
+    });
+  },
+
+  inputToString: ({ input: { mcpServer, task } }) =>
+    `Finding the best MCP tool in \`${mcpServer}\` for: ${task}`,
+
+  outputToString({ output: { mcpServer, toolName, resolvedBy } }) {
+    if (isNil(toolName)) {
+      return `No matching tool found in \`${mcpServer}\``;
+    }
+    const suffix =
+      resolvedBy === 'llm'
+        ? ''
+        : ` (resolved by ${resolvedBy.replace('-', ' ')})`;
+    return `Selected MCP tool \`${toolName}\` from \`${mcpServer}\`${suffix}`;
+  },
+});
+
 const inputSchema = z.object({
   mcpServer: z
     .string()
@@ -29,11 +135,6 @@ const outputSchema = z.object({
     .describe('Short explanation of why this tool was selected.'),
   resolvedBy: z.enum(['only-tool', 'exact-name', 'llm', 'none']),
 });
-
-const DECISION_TIMEOUT_MS = 10_000;
-const SELECTION_CONFIDENCE_THRESHOLD = 0.6;
-/** Not a valid MCP tool name, so it can never collide with a real tool. */
-const NO_MATCH_OPTION = '(none of these tools)';
 
 interface DecisionSelection {
   tool: McpTool | undefined;
@@ -131,98 +232,3 @@ function findExactNameMatch(
   if (!hasArrayLength(candidates, 1)) return undefined;
   return candidates[0];
 }
-
-export const discoverMcpTool = createTool({
-  internalName: 'discover_mcp_tool',
-  name: 'Discover MCP tool',
-  description:
-    'Given a natural-language task and an MCP server, identify which tool on that server best fits the task. Use this before `call_mcp_tool` when you are unsure which tool to invoke. Returns the selected tool name and a short reasoning, or null when no tool is a plausible match.',
-  inputSchema,
-  outputSchema,
-  quiet: true,
-
-  async handle({ input: { mcpServer, task }, signal, agent }) {
-    const tools = await listMcpTools(
-      getMCPServer(mcpServer, agent.mcpRegistry.servers)
-    );
-
-    if (isEmptyArray(tools)) {
-      return Result.Ok({
-        data: {
-          mcpServer,
-          reasoning: `MCP server "${mcpServer}" exposes no tools.`,
-          resolvedBy: 'none' as const,
-        },
-      });
-    }
-
-    if (hasArrayLength(tools, 1)) {
-      const tool = tools[0];
-      return Result.Ok({
-        data: {
-          mcpServer,
-          toolName: tool.name,
-          description: tool.description,
-          reasoning: 'Only one tool is available on this server.',
-          resolvedBy: 'only-tool' as const,
-        },
-      });
-    }
-
-    const exact = findExactNameMatch(task, tools);
-    if (exact) {
-      return Result.Ok({
-        data: {
-          mcpServer,
-          toolName: exact.name,
-          description: exact.description,
-          reasoning: `Task references tool name "${exact.name}" verbatim.`,
-          resolvedBy: 'exact-name' as const,
-        },
-      });
-    }
-
-    const selection = await selectToolWithDecisionModel({
-      mcpServer,
-      task,
-      tools,
-      signal,
-    });
-
-    if (!selection.tool || !isConfidentSelection(selection.probability)) {
-      return Result.Ok({
-        data: {
-          mcpServer,
-          reasoning: isNil(selection.tool)
-            ? 'No tool on this server plausibly matches the task.'
-            : `Decision model picked "${selection.tool.name}" at only ${formatConfidence(selection.probability)} confidence.`,
-          resolvedBy: 'none',
-        },
-      });
-    }
-
-    return Result.Ok({
-      data: {
-        mcpServer,
-        toolName: selection.tool.name,
-        description: selection.tool.description,
-        reasoning: `Selected by decision model with ${formatConfidence(selection.probability)} confidence.`,
-        resolvedBy: 'llm',
-      },
-    });
-  },
-
-  inputToString: ({ input: { mcpServer, task } }) =>
-    `Finding the best MCP tool in \`${mcpServer}\` for: ${task}`,
-
-  outputToString({ output: { mcpServer, toolName, resolvedBy } }) {
-    if (isNil(toolName)) {
-      return `No matching tool found in \`${mcpServer}\``;
-    }
-    const suffix =
-      resolvedBy === 'llm'
-        ? ''
-        : ` (resolved by ${resolvedBy.replace('-', ' ')})`;
-    return `Selected MCP tool \`${toolName}\` from \`${mcpServer}\`${suffix}`;
-  },
-});

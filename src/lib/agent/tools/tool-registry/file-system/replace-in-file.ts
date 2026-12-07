@@ -3,54 +3,15 @@ import { readFile, realpath, writeFile } from 'fs/promises';
 import { escapeRegExp, last, range, sumBy } from 'lodash-es';
 import path from 'node:path';
 import * as z from 'zod';
-import { Result } from '@/utils';
-import { makeDiffMessagePart } from '../../../../utils/message-utils';
 import {
+  Result,
+  makeDiffMessagePart,
   detectLineEnding,
   levenshteinDistance,
   toUnixLineEndings,
-} from '../../../../utils/string-utils';
+} from '@/utils';
 import { ConfigKey } from '../../../agent-base';
 import { createTool } from '../../tool-definition';
-
-const inputSchema = z.object({
-  filePath: z
-    .string()
-    .describe(
-      'The path of the file to edit. May be absolute or relative to the working directory.'
-    ),
-  oldString: z
-    .string()
-    .describe(
-      'The exact text to replace. Must appear in the file exactly once, including' +
-        ' indentation, unless `replaceAll` is set. Copy it verbatim from the file' +
-        ' content — from `read_file` output without the `<n>\\t` line-number prefixes.'
-    ),
-  newString: z
-    .string()
-    .describe(
-      'The text to put in place of `oldString`. May span multiple lines separated by' +
-        ' `\\n`, or be empty to delete `oldString` entirely. Content outside the match' +
-        " is preserved, as are the file's line endings and trailing-newline state."
-    ),
-  replaceAll: z
-    .boolean()
-    .optional()
-    .describe(
-      'Replace every occurrence of `oldString` instead of requiring a unique match.' +
-        ' Defaults to false. Fuzzy matching is never applied when set.'
-    ),
-});
-
-const outputSchema = z.object({
-  filePath: z.string(),
-  startLine: z.number(),
-  matchKind: z.enum(['exact', 'whitespace', 'token', 'fuzzy']),
-  occurrences: z.number(),
-  similarity: z.number().optional(),
-});
-
-type MatchKind = z.infer<typeof outputSchema>['matchKind'];
 
 const MAX_DIFF_PREVIEW_LINES = 5;
 const MAX_LISTED_MATCH_LINES = 5;
@@ -107,8 +68,13 @@ export const replaceInFile = createTool({
     '  • An edit that would leave the file unchanged is rejected.\n' +
     '  • `newString` may be empty to delete the match. Line endings and content' +
     ' outside the match are preserved.',
-  inputSchema,
-  outputSchema,
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
 
   requiresApproval: ({ agent }) => {
     return !agent.getConfigValue(ConfigKey.AUTO_APPROVE, false);
@@ -183,6 +149,45 @@ export const replaceInFile = createTool({
     return [makeDiffMessagePart(filePath, before, after)];
   },
 });
+
+const inputSchema = z.object({
+  filePath: z
+    .string()
+    .describe(
+      'The path of the file to edit. May be absolute or relative to the working directory.'
+    ),
+  oldString: z
+    .string()
+    .describe(
+      'The exact text to replace. Must appear in the file exactly once, including' +
+        ' indentation, unless `replaceAll` is set. Copy it verbatim from the file' +
+        ' content — from `read_file` output without the `<n>\\t` line-number prefixes.'
+    ),
+  newString: z
+    .string()
+    .describe(
+      'The text to put in place of `oldString`. May span multiple lines separated by' +
+        ' `\\n`, or be empty to delete `oldString` entirely. Content outside the match' +
+        " is preserved, as are the file's line endings and trailing-newline state."
+    ),
+  replaceAll: z
+    .boolean()
+    .optional()
+    .describe(
+      'Replace every occurrence of `oldString` instead of requiring a unique match.' +
+        ' Defaults to false. Fuzzy matching is never applied when set.'
+    ),
+});
+
+const outputSchema = z.object({
+  filePath: z.string(),
+  startLine: z.number(),
+  matchKind: z.enum(['exact', 'whitespace', 'token', 'fuzzy']),
+  occurrences: z.number(),
+  similarity: z.number().optional(),
+});
+
+type MatchKind = z.infer<typeof outputSchema>['matchKind'];
 
 interface EditRequest {
   filePath: string;

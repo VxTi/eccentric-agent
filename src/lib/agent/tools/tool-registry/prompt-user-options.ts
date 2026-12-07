@@ -9,57 +9,6 @@ import {
 import { Result } from '@/utils';
 import { createTool } from '../tool-definition';
 
-const optionSchema = z.object({
-  value: z
-    .string()
-    .min(1)
-    .describe(
-      'Stable, short identifier for this option (e.g. `overwrite`, `create_new`). Returned to you' +
-        ' verbatim when the user picks this option, so use it as the key to branch on.'
-    ),
-  label: z
-    .string()
-    .min(1)
-    .describe(
-      'Human-readable label shown to the user for this option. Keep it short and unambiguous.'
-    ),
-});
-
-const inputSchema = z.object({
-  question: z
-    .string()
-    .min(1)
-    .describe(
-      'The question to show the user. Be specific about what is ambiguous and why a decision is' +
-        ' needed.'
-    ),
-  options: z
-    .array(optionSchema)
-    .min(2)
-    .max(9)
-    .describe(
-      'Between 2 and 9 mutually exclusive options for the user to choose from. Each must have a' +
-        ' unique `id`. Always include a catch-all option (e.g. `other` / `something_else`) so the' +
-        ' user can escape if none of your proposed options fit.'
-    ),
-  selectMultiple: z
-    .boolean()
-    .describe(
-      'Whether the selection of multiple options is required. By default, this is not the case'
-    )
-    .optional()
-    .default(false),
-});
-
-const outputSchema = z.object({
-  selectedOptions: z.array(
-    z.object({
-      selectedId: z.string(),
-      selectedLabel: z.string(),
-    })
-  ),
-});
-
 export const promptUserOptions = createTool({
   internalName: 'prompt_user_options',
   name: 'Prompt user options',
@@ -83,8 +32,13 @@ export const promptUserOptions = createTool({
     ' the codebase, or sensible defaults. Prefer making a reasonable choice and stating your' +
     ' assumption when the question would be pedantic. But once you have decided a question is' +
     ' genuinely needed, it MUST go through this tool — no exceptions.',
-  inputSchema,
-  outputSchema,
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
 
   async handle({
     input: { options, question, selectMultiple },
@@ -147,6 +101,57 @@ export const promptUserOptions = createTool({
 
     return `${question}:\n\`${selected}\``;
   },
+});
+
+const optionSchema = z.object({
+  value: z
+    .string()
+    .min(1)
+    .describe(
+      'Stable, short identifier for this option (e.g. `overwrite`, `create_new`). Returned to you' +
+        ' verbatim when the user picks this option, so use it as the key to branch on.'
+    ),
+  label: z
+    .string()
+    .min(1)
+    .describe(
+      'Human-readable label shown to the user for this option. Keep it short and unambiguous.'
+    ),
+});
+
+const inputSchema = z.object({
+  question: z
+    .string()
+    .min(1)
+    .describe(
+      'The question to show the user. Be specific about what is ambiguous and why a decision is' +
+        ' needed.'
+    ),
+  options: z
+    .array(optionSchema)
+    .min(2)
+    .max(9)
+    .describe(
+      'Between 2 and 9 mutually exclusive options for the user to choose from. Each must have a' +
+        ' unique `id`. Always include a catch-all option (e.g. `other` / `something_else`) so the' +
+        ' user can escape if none of your proposed options fit.'
+    ),
+  selectMultiple: z
+    .boolean()
+    .describe(
+      'Whether the selection of multiple options is required. By default, this is not the case'
+    )
+    .optional()
+    .default(false),
+});
+
+const outputSchema = z.object({
+  selectedOptions: z.array(
+    z.object({
+      selectedId: z.string(),
+      selectedLabel: z.string(),
+    })
+  ),
 });
 
 function checkForDuplicates(

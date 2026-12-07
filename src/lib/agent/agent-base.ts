@@ -63,7 +63,7 @@ export const enum AgentEvents {
 
 export type HookFn<TOut, TIn extends any[] = []> = (...input: TIn) => TOut;
 type InferHookReturnType<T> = T extends HookFn<infer Ret, any> ? Ret : never;
-type InferHookArgs<T> = T extends HookFn<any, infer F> ? F : never;
+type InferHookArgs<T> = any[] & (T extends HookFn<any, infer F> ? F : []);
 
 export const enum HookType {
   SYSTEM_PROMPT_INITIALIZATION = 'system-prompt-init',
@@ -184,10 +184,11 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   public executeHook<T extends HookType>(
     type: T,
     ...args: InferHookArgs<AgentHooks[T]>
-  ): Nullable<InferHookReturnType<AgentHooks[T]>> {
-    // eslint-disable-next-line
-    // @ts-ignore
-    return this._hooks[type]?.(...args) as never;
+  ): InferHookReturnType<AgentHooks[T]> {
+    // TS can't resolve signatures of the deferred indexed access `AgentHooks[T]`
+    // to type-check the spread, so the callee is widened to a plain rest param.
+    const hook = this._hooks[type] as HookFn<unknown, unknown[]> | undefined;
+    return hook?.(...args) as never;
   }
 
   /** The registered `STATUS_UPDATE` hook, if any. Only delegated task agents
@@ -378,7 +379,9 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
 
     if (!this._hooks[HookType.SYSTEM_PROMPT_INITIALIZATION]) return '';
 
-    const updated = await this._hooks[HookType.SYSTEM_PROMPT_INITIALIZATION]();
+    const updated = await this.executeHook(
+      HookType.SYSTEM_PROMPT_INITIALIZATION
+    );
     this._systemPrompt = updated;
 
     return updated;

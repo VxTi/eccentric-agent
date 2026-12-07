@@ -4,10 +4,6 @@ import { Result } from '@/utils';
 import { USE_SKILL_TOOL } from '../../skills/activated-skills';
 import { createTool } from '../tool-definition';
 
-const inputSchema = z.object({
-  skill: z.string(),
-});
-
 export const useSkill = createTool({
   internalName: USE_SKILL_TOOL,
   name: 'Use a skill',
@@ -15,7 +11,9 @@ export const useSkill = createTool({
     Use a skill to perform a task. Accepts a single argument of which tool to invoke.
     Returns the skill's instructions, which apply from then on.
   `,
-  inputSchema,
+  inputSchema: z.object({
+    skill: z.string(),
+  }),
   outputSchema: z.object({ skill: z.string(), content: z.string() }),
 
   handle({ input: { skill }, agent }) {

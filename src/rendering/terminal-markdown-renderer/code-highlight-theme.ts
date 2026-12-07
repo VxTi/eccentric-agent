@@ -1,7 +1,7 @@
 import chalk from 'chalk';
 import { plain, type Theme } from 'cli-highlight';
 
-// Chalk builders freeze the colour-support level they were created with, so
+// Chalk builders freeze the color-support level they were created with, so
 // the theme must be built at render time via the factory below, never cached
 // at module load.
 export function buildGithubDarkTheme(): Theme {
@@ -60,7 +60,7 @@ export function buildGithubDarkTheme(): Theme {
     symbol: chalk.rgb(121, 192, 255),
 
     /**
-     * class or class-level declaration (interfaces, traits, modules, etc)
+     * class or class-level declaration (interfaces, traits, modules, etc.)
      * GitHub Dark: Orange #ffa657
      */
     class: chalk.rgb(255, 166, 87).bold,
@@ -94,7 +94,7 @@ export function buildGithubDarkTheme(): Theme {
     doctag: chalk.rgb(139, 148, 158).bold,
 
     /**
-     * flags, modifiers, annotations, processing instructions, preprocessor directive, etc
+     * flags, modifiers, annotations, processing instructions, preprocessor directive, etc.
      * GitHub Dark: Gray #8b949e
      */
     meta: chalk.rgb(139, 148, 158),

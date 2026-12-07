@@ -3,42 +3,6 @@ import * as z from 'zod';
 import { Result } from '@/utils';
 import { createTool } from '../tool-definition';
 
-const inputSchema = z.object({
-  urls: z
-    .string()
-    .array()
-    .describe(
-      'The full URL of the web page to fetch (e.g. `https://example.com/path`). Must include the' +
-        ' protocol (`http://` or `https://`). This can be a single one or a list of URLs if the request demands' +
-        ' multiple sources'
-    ),
-  maxBytes: z
-    .number()
-    .optional()
-    .describe(
-      'Optional maximum number of bytes to return from all individual response bodies. When omitted, the full' +
-        ' body is returned.'
-    ),
-});
-
-const websiteSchema = z.object({
-  url: z
-    .string()
-    .describe('The URL of the web page that was attempted to fetch'),
-  status: z.number().describe('The HTTP status code of the response'),
-  contentType: z
-    .string()
-    .describe(
-      'The `Content-Type` header of the response, or an empty string if missing'
-    ),
-  content: z.string().describe('The textual body of the response'),
-});
-const outputSchema = z.object({
-  websites: z
-    .array(websiteSchema)
-    .describe('A list of websites that were requested, and their content'),
-});
-
 export const webFetch = createTool({
   internalName: 'web_fetch',
   name: 'Web Fetch',
@@ -51,8 +15,12 @@ export const webFetch = createTool({
     ' responses. Do NOT use this tool to discover content (use `web_search` for that) or to read' +
     ' local files (use `read_file` for that). ONLY invoke this tool when the URL is known and the' +
     ' page content is not already available in the current context.',
-  inputSchema,
-  outputSchema,
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
 
   async handle({ input: { urls, maxBytes } }) {
     if (isEmptyArray(urls)) {
@@ -101,6 +69,43 @@ export const webFetch = createTool({
 
     return `\`${count - errStatuses}\` / \`${count}\` requests were made successfully`;
   },
+});
+
+const inputSchema = z.object({
+  urls: z
+    .string()
+    .array()
+    .describe(
+      'The full URL of the web page to fetch (e.g. `https://example.com/path`). Must include the' +
+        ' protocol (`http://` or `https://`). This can be a single one or a list of URLs if the request demands' +
+        ' multiple sources'
+    ),
+  maxBytes: z
+    .number()
+    .optional()
+    .describe(
+      'Optional maximum number of bytes to return from all individual response bodies. When omitted, the full' +
+        ' body is returned.'
+    ),
+});
+
+const websiteSchema = z.object({
+  url: z
+    .string()
+    .describe('The URL of the web page that was attempted to fetch'),
+  status: z.number().describe('The HTTP status code of the response'),
+  contentType: z
+    .string()
+    .describe(
+      'The `Content-Type` header of the response, or an empty string if missing'
+    ),
+  content: z.string().describe('The textual body of the response'),
+});
+
+const outputSchema = z.object({
+  websites: z
+    .array(websiteSchema)
+    .describe('A list of websites that were requested, and their content'),
 });
 
 async function makeRequest(

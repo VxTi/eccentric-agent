@@ -5,39 +5,6 @@ import { Color } from '../../../../ui/colors';
 import { describeTaskProgress, type Task, TaskStatus } from '../../../tasks';
 import { createTool } from '../../tool-definition';
 
-const statusNameMapping: Record<TaskStatus, string> = {
-  [TaskStatus.PENDING]: 'Pending',
-  [TaskStatus.IN_PROGRESS]: 'In Progress',
-  [TaskStatus.COMPLETED]: 'Completed',
-};
-
-const TaskStatusUpdateSchema = z.object({
-  id: z
-    .string()
-    .describe('The `id` of the task to update, as set in `create_task_list`.'),
-  status: z
-    .enum(TaskStatus)
-    .describe('The new status for the referenced task.'),
-});
-
-const TaskStatusSchema = z.object({
-  id: z.string(),
-  description: z.string(),
-  status: z.enum(TaskStatus),
-});
-
-const inputSchema = z.object({
-  updates: z
-    .array(TaskStatusUpdateSchema)
-    .min(1)
-    .describe('The set of task status updates to apply.'),
-});
-
-const outputSchema = z.object({
-  tasks: z.array(TaskStatusSchema),
-  progress: z.string(),
-});
-
 export const updateTaskList = createTool({
   internalName: 'update_task_list',
   name: 'Update Task List',
@@ -47,8 +14,13 @@ export const updateTaskList = createTool({
     ` "${TaskStatus.COMPLETED}"). Mark a task "${TaskStatus.IN_PROGRESS}" right before you start working on it and "${TaskStatus.COMPLETED}"` +
     ' immediately after it is finished — do not batch completions at the end. Fails if no task list' +
     ' has been created yet or if an `id` does not match any existing task.',
-  inputSchema,
-  outputSchema,
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
 
   handle({ input: { updates }, agent: { taskList } }) {
     if (!taskList.hasTasks) {
@@ -103,3 +75,36 @@ function progressBar(completed: number, total: number): string {
   const progressed = chalk.hex(Color.PRIMARY_FG)(full + partial);
   return `${progressed}${filler}`;
 }
+
+const statusNameMapping: Record<TaskStatus, string> = {
+  [TaskStatus.PENDING]: 'Pending',
+  [TaskStatus.IN_PROGRESS]: 'In Progress',
+  [TaskStatus.COMPLETED]: 'Completed',
+};
+
+const TaskStatusUpdateSchema = z.object({
+  id: z
+    .string()
+    .describe('The `id` of the task to update, as set in `create_task_list`.'),
+  status: z
+    .enum(TaskStatus)
+    .describe('The new status for the referenced task.'),
+});
+
+const TaskStatusSchema = z.object({
+  id: z.string(),
+  description: z.string(),
+  status: z.enum(TaskStatus),
+});
+
+const inputSchema = z.object({
+  updates: z
+    .array(TaskStatusUpdateSchema)
+    .min(1)
+    .describe('The set of task status updates to apply.'),
+});
+
+const outputSchema = z.object({
+  tasks: z.array(TaskStatusSchema),
+  progress: z.string(),
+});

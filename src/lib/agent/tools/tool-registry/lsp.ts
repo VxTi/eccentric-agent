@@ -14,15 +14,146 @@ import {
 } from '../../lsp';
 import { createTool } from '../tool-definition';
 
+export const lsp = createTool({
+  internalName: 'lsp',
+  name: 'Code',
+  description:
+    'Queries language servers for code intelligence about a single file:' +
+    ' diagnostics (type and lint errors), hover (type and symbol information at a' +
+    ' position), definition, references, and documentSymbol (a structural outline' +
+    ' of the file). Prefer this over reading an entire file whenever you need to' +
+    ' know what a symbol is, where it is defined or used, or whether the file' +
+    ' compiles — one targeted query answers that without scanning the whole file.' +
+    ' Auto-activates the TypeScript language server on first use; line and' +
+    ' character positions are 1-based.',
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
+
+  async handle({ input, signal, agent }) {
+    const { action, filePath } = input;
+    const absolutePath = isAbsolute(filePath)
+      ? filePath
+      : join(agent.cwd, filePath);
+
+    let server = agent.lspRegistry.activeServer(TYPESCRIPT_SERVER_NAME);
+    if (!server.hasValue) {
+      try {
+        await agent.activateLspServer(TYPESCRIPT_SERVER_NAME);
+        server = agent.lspRegistry.activeServer(TYPESCRIPT_SERVER_NAME);
+      } catch (err) {
+        return Result.Error(failureReason(err));
+      }
+    }
+    if (!server.hasValue) {
+      return Result.Error(
+        'Language server "typescript" could not be activated'
+      );
+    }
+    const languageServer: LanguageServer = server.value();
+
+    try {
+      const { line, character } = input;
+      const position = toLspPosition(line, character);
+      if (POSITIONAL_ACTIONS.has(action) && isNil(position)) {
+        return Result.Error(
+          `action "${action}" requires "line" and "character"`
+        );
+      }
+
+      const text = await readFile(absolutePath, 'utf8');
+      const uri = fileUri(absolutePath);
+      languageServer.syncDocument(uri, languageIdFor(absolutePath), text);
+
+      switch (action) {
+        case LspAction.HOVER:
+        case LspAction.DEFINITION:
+        case LspAction.REFERENCES: {
+          const params: Record<string, unknown> = {
+            textDocument: { uri },
+            position,
+          };
+          if (action === LspAction.REFERENCES) {
+            params.context = { includeDeclaration: true };
+          }
+
+          const result = await languageServer.request(
+            `textDocument/${action}`,
+            params,
+            signal
+          );
+          const output =
+            action === LspAction.HOVER
+              ? formatHover(result)
+              : formatLocations(result, agent.cwd);
+          return Result.Ok({
+            data: { output },
+            context: { action, filePath: absolutePath },
+          });
+        }
+
+        case LspAction.DOCUMENT_SYMBOL: {
+          const result = await languageServer.request(
+            'textDocument/documentSymbol',
+            { textDocument: { uri } },
+            signal
+          );
+          return Result.Ok({
+            data: { output: formatSymbols(result) },
+            context: { action, filePath: absolutePath },
+          });
+        }
+
+        case LspAction.DIAGNOSTICS: {
+          const pulled = await pullDiagnostics(languageServer, uri, signal);
+          const diagnostics =
+            pulled ?? (await languageServer.waitForDiagnostics(uri));
+
+          if (diagnostics.length === 0) {
+            return Result.Ok({
+              data: { output: 'No diagnostics reported.' },
+              context: { action, filePath: absolutePath },
+            });
+          }
+
+          const output = diagnostics
+            .map(d => `${severityTag(d)}${formatDiagnostic(d, absolutePath)}`)
+            .join('\n');
+          return Result.Ok({
+            data: { output },
+            context: { action, filePath: absolutePath },
+          });
+        }
+      }
+    } catch (err) {
+      return Result.Error(failureReason(err));
+    }
+  },
+
+  formatArguments: input => formatCall(input),
+
+  inputToString: ({ input }) => formatCall(input),
+
+  outputToString({ output: { output }, context: { action, filePath } }) {
+    return `Code \`${action}\` \`${filePath}\`\n\`\`\`plaintext\n${output}\n\`\`\``;
+  },
+});
+
+export enum LspAction {
+  DIAGNOSTICS = 'diagnostics',
+  HOVER = 'hover',
+  DEFINITION = 'definition',
+  REFERENCES = 'references',
+  DOCUMENT_SYMBOL = 'documentSymbol',
+}
+
 const inputSchema = z.object({
   action: z
-    .enum([
-      'diagnostics',
-      'hover',
-      'definition',
-      'references',
-      'documentSymbol',
-    ])
+    .enum(LspAction)
     .describe(
       'The language-server query to run: `diagnostics` lists the file problems,' +
         ' `hover` shows type/symbol information at a position, `definition` finds' +
@@ -55,12 +186,10 @@ const outputSchema = z.object({
 });
 
 type LspInput = z.infer<typeof inputSchema>;
-type LspAction = LspInput['action'];
-
 const POSITIONAL_ACTIONS: ReadonlySet<LspAction> = new Set([
-  'hover',
-  'definition',
-  'references',
+  LspAction.HOVER,
+  LspAction.DEFINITION,
+  LspAction.REFERENCES,
 ]);
 
 /** LSP `SymbolKind` numeric values → readable names. */
@@ -327,132 +456,3 @@ function formatCall({ action, filePath, line, character }: LspInput): string {
     isNotNil(line) && isNotNil(character) ? `:${line}:${character}` : '';
   return `Code \`${action}\` \`${filePath}\`${position}`;
 }
-
-interface LspContext {
-  action: LspAction;
-  filePath: string;
-}
-
-export const lsp = createTool<LspInput, { output: string }, 'lsp', LspContext>({
-  internalName: 'lsp',
-  name: 'Code',
-  description:
-    'Queries language servers for code intelligence about a single file:' +
-    ' diagnostics (type and lint errors), hover (type and symbol information at a' +
-    ' position), definition, references, and documentSymbol (a structural outline' +
-    ' of the file). Prefer this over reading an entire file whenever you need to' +
-    ' know what a symbol is, where it is defined or used, or whether the file' +
-    ' compiles — one targeted query answers that without scanning the whole file.' +
-    ' Auto-activates the TypeScript language server on first use; line and' +
-    ' character positions are 1-based.',
-  inputSchema,
-  outputSchema,
-
-  async handle({ input, signal, agent }) {
-    const { action, filePath } = input;
-    const absolutePath = isAbsolute(filePath)
-      ? filePath
-      : join(agent.cwd, filePath);
-
-    let server = agent.lspRegistry.activeServer(TYPESCRIPT_SERVER_NAME);
-    if (!server.hasValue) {
-      try {
-        await agent.activateLspServer(TYPESCRIPT_SERVER_NAME);
-        server = agent.lspRegistry.activeServer(TYPESCRIPT_SERVER_NAME);
-      } catch (err) {
-        return Result.Error(failureReason(err));
-      }
-    }
-    if (!server.hasValue) {
-      return Result.Error(
-        'Language server "typescript" could not be activated'
-      );
-    }
-    const languageServer: LanguageServer = server.value();
-
-    try {
-      const { line, character } = input;
-      const position = toLspPosition(line, character);
-      if (POSITIONAL_ACTIONS.has(action) && isNil(position)) {
-        return Result.Error(
-          `action "${action}" requires "line" and "character"`
-        );
-      }
-
-      const text = await readFile(absolutePath, 'utf8');
-      const uri = fileUri(absolutePath);
-      languageServer.syncDocument(uri, languageIdFor(absolutePath), text);
-
-      switch (action) {
-        case 'hover':
-        case 'definition':
-        case 'references': {
-          const params: Record<string, unknown> = {
-            textDocument: { uri },
-            position,
-          };
-          if (action === 'references') {
-            params.context = { includeDeclaration: true };
-          }
-
-          const result = await languageServer.request(
-            `textDocument/${action}`,
-            params,
-            signal
-          );
-          const output =
-            action === 'hover'
-              ? formatHover(result)
-              : formatLocations(result, agent.cwd);
-          return Result.Ok({
-            data: { output },
-            context: { action, filePath: absolutePath },
-          });
-        }
-
-        case 'documentSymbol': {
-          const result = await languageServer.request(
-            'textDocument/documentSymbol',
-            { textDocument: { uri } },
-            signal
-          );
-          return Result.Ok({
-            data: { output: formatSymbols(result) },
-            context: { action, filePath: absolutePath },
-          });
-        }
-
-        case 'diagnostics': {
-          const pulled = await pullDiagnostics(languageServer, uri, signal);
-          const diagnostics =
-            pulled ?? (await languageServer.waitForDiagnostics(uri));
-
-          if (diagnostics.length === 0) {
-            return Result.Ok({
-              data: { output: 'No diagnostics reported.' },
-              context: { action, filePath: absolutePath },
-            });
-          }
-
-          const output = diagnostics
-            .map(d => `${severityTag(d)}${formatDiagnostic(d, absolutePath)}`)
-            .join('\n');
-          return Result.Ok({
-            data: { output },
-            context: { action, filePath: absolutePath },
-          });
-        }
-      }
-    } catch (err) {
-      return Result.Error(failureReason(err));
-    }
-  },
-
-  formatArguments: input => formatCall(input),
-
-  inputToString: ({ input }) => formatCall(input),
-
-  outputToString({ output: { output }, context: { action, filePath } }) {
-    return `Code \`${action}\` \`${filePath}\`\n\`\`\`plaintext\n${output}\n\`\`\``;
-  },
-});

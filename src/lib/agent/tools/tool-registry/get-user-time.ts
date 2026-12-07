@@ -2,13 +2,6 @@ import * as z from 'zod';
 import { Result } from '@/utils';
 import { createTool } from '../tool-definition';
 
-const inputSchema = z.object();
-const outputSchema = z.object({
-  formatted: z.string(),
-  timeZone: z.string(),
-  iso: z.string(),
-});
-
 export const getUserTime = createTool({
   internalName: 'get_user_time',
   name: 'Get user time',
@@ -17,8 +10,12 @@ export const getUserTime = createTool({
     ' resolved IANA time zone and the raw ISO 8601 timestamp. Use this tool when you need to know' +
     " *when* it is for the user — for example to answer 'what time is it?', to timestamp output," +
     ' or to reason about deadlines relative to "now". Takes no arguments.',
-  inputSchema,
-  outputSchema,
+  inputSchema: z.object(),
+  outputSchema: z.object({
+    formatted: z.string(),
+    timeZone: z.string(),
+    iso: z.string(),
+  }),
 
   handle() {
     const now = new Date();

@@ -3,15 +3,6 @@ import { isNil } from '@vxti/typed';
 import { Result } from '@/utils';
 import { createTool } from '../tool-definition';
 
-const inputSchema = z.object({
-  status: z
-    .string()
-    .describe('Short, present-tense summary of what you are currently doing.'),
-});
-const outputSchema = z.object({
-  ok: z.boolean(),
-});
-
 export const reportTaskStatus = createTool({
   internalName: 'report_task_status',
   name: 'Report Task Status',
@@ -23,8 +14,13 @@ export const reportTaskStatus = createTool({
     ' Your task displays as Pending until its dependencies finish, so report' +
     ' early and often. Do NOT use it to signal completion — finishing is' +
     ' signalled by `complete_goal`.',
-  inputSchema,
-  outputSchema,
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
 
   handle({ input, agent }) {
     const { onStatusReport } = agent;
@@ -40,4 +36,13 @@ export const reportTaskStatus = createTool({
 
   inputToString: ({ input: { status } }) => `Reporting status: ${status}`,
   outputToString: () => 'Status reported',
+});
+
+const inputSchema = z.object({
+  status: z
+    .string()
+    .describe('Short, present-tense summary of what you are currently doing.'),
+});
+const outputSchema = z.object({
+  ok: z.boolean(),
 });

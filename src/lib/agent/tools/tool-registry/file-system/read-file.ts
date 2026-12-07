@@ -3,62 +3,10 @@ import type { Dirent } from 'node:fs';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as z from 'zod';
-import { Result } from '@/utils';
-import { existsAsync } from '../../../../utils/fs';
-import { detectLineEnding, LINE_BREAK } from '../../../../utils/string-utils';
+import { Result, existsAsync, detectLineEnding, LINE_BREAK } from '@/utils';
 import { createTool } from '../../tool-definition';
 
 const MIN_LINE_NUMBER_OFFSET = 1;
-
-const inputSchema = z.object({
-  filePath: z
-    .string()
-    .describe(
-      'The path to the file to read. May be absolute or relative to the working directory.'
-    ),
-  selection: z
-    .optional(
-      z.object({
-        fromLineNumber: z
-          .number()
-          .describe(
-            `The starting line position of which frame to read, starting from ${MIN_LINE_NUMBER_OFFSET}`
-          ),
-        lineCount: z
-          .number()
-          .optional()
-          .describe(
-            "The amount of lines to read. If it's clear that you require all lines after the starting one, " +
-              ' this can be omitted'
-          ),
-      })
-    )
-    .describe(
-      "An optional selection to provide, if you don't need to read the entire file. ONLY omit this if you need" +
-        ' to read everything in the file, otherwise provide a selection.'
-    ),
-});
-
-const outputSchema = z.object({
-  content: z.string(),
-  filePath: z.string(),
-});
-
-function prefixWithLineNumbers(
-  lines: string[],
-  newline: string,
-  offset: number = 0
-): string {
-  const maxLineNumber = lines.length + offset;
-  const width = String(maxLineNumber).length;
-
-  return lines
-    .map(
-      (line, i) =>
-        `${String(i + MIN_LINE_NUMBER_OFFSET + offset).padStart(width, ' ')}\t${line}`
-    )
-    .join(newline);
-}
 
 export const readFile = createTool({
   internalName: 'read_file',
@@ -80,8 +28,13 @@ export const readFile = createTool({
     " file's total line count, and `fromLineNumber + lineCount - 1` must not exceed that total." +
     ' `lineCount` must be at least 1. Never guess the total: if unknown, read the whole file or' +
     " use a smaller range. An invalid selection fails and reports the file's total line count.",
-  inputSchema,
-  outputSchema,
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
 
   async handle({ input: { filePath, selection }, agent: { cwd } }) {
     const absolutePath = path.isAbsolute(filePath)
@@ -136,6 +89,56 @@ export const readFile = createTool({
     return `Read \`${path.relative(cwd, filePath)}\`${formatSelection(selection)}`;
   },
 });
+
+const inputSchema = z.object({
+  filePath: z
+    .string()
+    .describe(
+      'The path to the file to read. May be absolute or relative to the working directory.'
+    ),
+  selection: z
+    .optional(
+      z.object({
+        fromLineNumber: z
+          .number()
+          .describe(
+            `The starting line position of which frame to read, starting from ${MIN_LINE_NUMBER_OFFSET}`
+          ),
+        lineCount: z
+          .number()
+          .optional()
+          .describe(
+            "The amount of lines to read. If it's clear that you require all lines after the starting one, " +
+              ' this can be omitted'
+          ),
+      })
+    )
+    .describe(
+      "An optional selection to provide, if you don't need to read the entire file. ONLY omit this if you need" +
+        ' to read everything in the file, otherwise provide a selection.'
+    ),
+});
+
+const outputSchema = z.object({
+  content: z.string(),
+  filePath: z.string(),
+});
+
+function prefixWithLineNumbers(
+  lines: string[],
+  newline: string,
+  offset: number = 0
+): string {
+  const maxLineNumber = lines.length + offset;
+  const width = String(maxLineNumber).length;
+
+  return lines
+    .map(
+      (line, i) =>
+        `${String(i + MIN_LINE_NUMBER_OFFSET + offset).padStart(width, ' ')}\t${line}`
+    )
+    .join(newline);
+}
 
 function isValidSelection(
   selection: z.infer<typeof inputSchema>['selection'],

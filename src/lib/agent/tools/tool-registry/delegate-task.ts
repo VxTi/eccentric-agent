@@ -33,6 +33,202 @@ import { createTaskList, updateTaskList } from './tasks';
 import { webFetch } from './web-fetch';
 import { webSearch } from './web-search';
 
+export const delegateTask = createTool({
+  internalName: 'delegate_task',
+  name: 'Delegate Task',
+  description:
+    'Delegates concrete, self-contained units of work — above all any work that WRITES — to sub-agents' +
+    ' that can read, search, edit files and run shell commands. THIS IS THE DEFAULT TOOL FOR ALL' +
+    ' WRITE AND EXECUTE WORK: whenever a request involves editing, creating, or verifying files, or' +
+    ' running commands, dispatch it here as one or more separate tasks instead of doing it in your' +
+    ' own loop. Reach for it proactively, not as a last resort — even for a single edit, a one-file' +
+    ' rename, or a lone command run. Typical jobs: refactors spanning several files, adding a feature' +
+    ' across layers, renaming a symbol and updating its callers, scaffolding a module and wiring it' +
+    ' into an index, migrating a set of call sites, or running a build or test suite and repairing' +
+    ' what it reports. Boundary with the other tools: for purely read-only work that stays cheap' +
+    ' (a few lookups, summarizing, comparing, auditing), search and read inline with `grep`,' +
+    ' `find_in_file`, or `read_file` instead — those are cheaper than a sub-agent; but if the' +
+    ' read-only work would require running commands or consuming many file reads, delegate it after' +
+    ' all. Use `create_task_list` only to PLAN large ordered work for yourself — it executes nothing;' +
+    ' execution always happens here. Each task agent receives ONLY the goal you provide, with no' +
+    ' access to your conversation history, so make every goal fully self-contained: exact file paths,' +
+    ' constraints, and the shape of the expected result. Keep each task small enough for one agent to' +
+    ' finish — a batch of three tight tasks beats one vague task. Independent tasks run CONCURRENTLY' +
+    ' to save time and tokens; when one task builds on another’s edits or would touch the same files,' +
+    ' chain them with `dependsOn` so they run in order.',
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
+
+  // Quiet: the delegated-task list itself is the live surface for this tool's
+  // progress (this handler emits the DEFERRED_TASK record directly), so
+  // core.ts's loading-input and output notices would only render an
+  // ever-changing tool-call row above it.
+  quiet: true,
+
+  async handle({ input: { tasks }, channel, signal, agent }) {
+    const deps = resolveDependencies(tasks);
+    const status: TaskStatus[] = tasks.map(() => 'pending');
+    const results: (TaskResult | undefined)[] = tasks.map(() => undefined);
+
+    const dependencyFailedSkip = 'Skipped: a task it depends on failed.';
+    const cyclicSkip = 'Skipped: cyclic or unresolved dependency.';
+
+    const recordStateChange = (
+      index: number,
+      name: string,
+      success: boolean,
+      taskResult: string
+    ) => {
+      status[index] = success ? 'success' : 'failed';
+      results[index] = { taskName: name, success, taskResult };
+    };
+
+    // Same-named tasks must not share a deferred-task row (their status
+    // updates would overwrite each other), so key every row by the unique
+    // keys computed once up front. Results keep the original task names.
+    const taskKeys = uniqueTaskKeys(tasks);
+    const deferredTasks: Record<string, DeferredTask> = Object.fromEntries(
+      tasks.map((task, index) => [
+        taskKeys[index]!,
+        { goal: task.goal, status: DeferredTaskStatus.PENDING },
+      ])
+    );
+    // `channel.channelId` is the execution's uuid stamped by core.ts, so
+    // deriving the row id here keeps every emission of this execution on one
+    // Redux row while keeping core.ts generic.
+    const deferredTasksId = `${channel.channelId}-deferred`;
+
+    const emitDeferredTasks = (): void =>
+      emitMessage({
+        type: MessageType.DEFERRED_TASK,
+        id: deferredTasksId,
+        deferredTasks: { ...deferredTasks },
+      });
+
+    const updateTask = (
+      task: string,
+      update: { status?: DeferredTaskStatus; report?: string }
+    ): void => {
+      deferredTasks[task] = {
+        ...deferredTasks[task]!,
+        status: update.status ?? deferredTasks[task]!.status,
+        report: update.report,
+      };
+      emitDeferredTasks();
+    };
+
+    // Surface the batch once before anything runs: every task starts pending.
+    // Afterwards the record is advanced only through per-task updates.
+    emitDeferredTasks();
+
+    // Schedule in dependency waves: every pending task whose dependencies have
+    // all succeeded is independent of the others in its wave, so the wave runs
+    // concurrently. A task whose dependency failed is skipped (its prerequisite
+    // edits never happened); a wave that can neither run nor skip anything means
+    // the remaining tasks form a cycle.
+    while (status.includes('pending')) {
+      const ready: number[] = [];
+      let skippedAny = false;
+
+      for (const [index, task] of tasks.entries()) {
+        if (status[index] !== 'pending') continue;
+        const taskDeps = deps[index] ?? [];
+        if (taskDeps.some(dep => status[dep] === 'failed')) {
+          recordStateChange(index, task.name, false, dependencyFailedSkip);
+          updateTask(taskKeys[index]!, {
+            status: DeferredTaskStatus.FAILED,
+            report: dependencyFailedSkip,
+          });
+          skippedAny = true;
+        } else if (taskDeps.every(dep => status[dep] === 'success')) {
+          ready.push(index);
+        }
+      }
+
+      if (isEmptyArray(ready)) {
+        if (skippedAny) continue;
+        // Nothing can advance and nothing was skipped: the leftovers depend on
+        // one another cyclically. Fail them rather than loop forever.
+        for (const [index, task] of tasks.entries()) {
+          if (status[index] === 'pending') {
+            recordStateChange(index, task.name, false, cyclicSkip);
+            updateTask(taskKeys[index]!, {
+              status: DeferredTaskStatus.FAILED,
+              report: cyclicSkip,
+            });
+          }
+        }
+        break;
+      }
+
+      // Tasks in this wave are about to run: reflect it in the record.
+      for (const index of ready) {
+        updateTask(taskKeys[index]!, { status: DeferredTaskStatus.RUNNING });
+      }
+
+      await Promise.all(
+        ready.map(async index => {
+          const task = tasks[index];
+          if (!task) return;
+          const result = await runTaskAgent({
+            goal: task.goal,
+            channel,
+            signal,
+            complexity: task.complexity,
+            skills: task.skills,
+            cwd: agent.cwd,
+            primaryAgent: agent,
+            onStatusChange: report => updateTask(taskKeys[index]!, { report }),
+          });
+          recordStateChange(
+            index,
+            task.name,
+            result.ok,
+            result.ok ? result.data : result.error.message
+          );
+
+          updateTask(taskKeys[index]!, {
+            status: result.ok
+              ? DeferredTaskStatus.SUCCEEDED
+              : DeferredTaskStatus.FAILED,
+            report: result.error?.message,
+          });
+        })
+      );
+    }
+
+    return Result.Ok({
+      data: {
+        results: results.filter((result): result is TaskResult =>
+          isNotNil(result)
+        ),
+      },
+      context: {},
+    });
+  },
+
+  inputToString({ input: { tasks } }): string {
+    return `Delegating ${tasks.length} task${tasks.length === 1 ? '' : 's'}`;
+  },
+
+  outputToString({ output: { results } }) {
+    if (isEmptyArray(results)) return `No tasks were performed`;
+
+    const failedTasks = results.filter(res => !res.success);
+
+    if (isEmptyArray(failedTasks)) {
+      return `All delegated tasks finished`;
+    }
+
+    return `\`${results.length - failedTasks.length}\` out of \`${results.length}\` tasks succeeded`;
+  },
+});
+
 const taskAgentTools: SomeTool[] = [
   findFile,
   findInFile,
@@ -219,193 +415,3 @@ function uniqueTaskKeys(tasks: TaskSpec[]): string[] {
     return key;
   });
 }
-
-export const delegateTask = createTool({
-  internalName: 'delegate_task',
-  name: 'Delegate Task',
-  description:
-    'Delegates concrete, self-contained units of work — above all any work that WRITES — to sub-agents' +
-    ' that can read, search, edit files and run shell commands. THIS IS THE DEFAULT TOOL FOR ALL' +
-    ' WRITE AND EXECUTE WORK: whenever a request involves editing, creating, or verifying files, or' +
-    ' running commands, dispatch it here as one or more separate tasks instead of doing it in your' +
-    ' own loop. Reach for it proactively, not as a last resort — even for a single edit, a one-file' +
-    ' rename, or a lone command run. Typical jobs: refactors spanning several files, adding a feature' +
-    ' across layers, renaming a symbol and updating its callers, scaffolding a module and wiring it' +
-    ' into an index, migrating a set of call sites, or running a build or test suite and repairing' +
-    ' what it reports. Boundary with the other tools: for purely read-only work that stays cheap' +
-    ' (a few lookups, summarizing, comparing, auditing), search and read inline with `grep`,' +
-    ' `find_in_file`, or `read_file` instead — those are cheaper than a sub-agent; but if the' +
-    ' read-only work would require running commands or consuming many file reads, delegate it after' +
-    ' all. Use `create_task_list` only to PLAN large ordered work for yourself — it executes nothing;' +
-    ' execution always happens here. Each task agent receives ONLY the goal you provide, with no' +
-    ' access to your conversation history, so make every goal fully self-contained: exact file paths,' +
-    ' constraints, and the shape of the expected result. Keep each task small enough for one agent to' +
-    ' finish — a batch of three tight tasks beats one vague task. Independent tasks run CONCURRENTLY' +
-    ' to save time and tokens; when one task builds on another’s edits or would touch the same files,' +
-    ' chain them with `dependsOn` so they run in order.',
-  inputSchema,
-  outputSchema,
-  // Quiet: the delegated-task list itself is the live surface for this tool's
-  // progress (this handler emits the DEFERRED_TASK record directly), so
-  // core.ts's loading-input and output notices would only render an
-  // ever-changing tool-call row above it.
-  quiet: true,
-
-  async handle({ input: { tasks }, channel, signal, agent }) {
-    const deps = resolveDependencies(tasks);
-    const status: TaskStatus[] = tasks.map(() => 'pending');
-    const results: (TaskResult | undefined)[] = tasks.map(() => undefined);
-
-    const dependencyFailedSkip = 'Skipped: a task it depends on failed.';
-    const cyclicSkip = 'Skipped: cyclic or unresolved dependency.';
-
-    const recordStateChange = (
-      index: number,
-      name: string,
-      success: boolean,
-      taskResult: string
-    ) => {
-      status[index] = success ? 'success' : 'failed';
-      results[index] = { taskName: name, success, taskResult };
-    };
-
-    // Same-named tasks must not share a deferred-task row (their status
-    // updates would overwrite each other), so key every row by the unique
-    // keys computed once up front. Results keep the original task names.
-    const taskKeys = uniqueTaskKeys(tasks);
-    const deferredTasks: Record<string, DeferredTask> = Object.fromEntries(
-      tasks.map((task, index) => [
-        taskKeys[index]!,
-        { goal: task.goal, status: DeferredTaskStatus.PENDING },
-      ])
-    );
-    // `channel.channelId` is the execution's uuid stamped by core.ts, so
-    // deriving the row id here keeps every emission of this execution on one
-    // Redux row while keeping core.ts generic.
-    const deferredTasksId = `${channel.channelId}-deferred`;
-
-    const emitDeferredTasks = (): void =>
-      emitMessage({
-        type: MessageType.DEFERRED_TASK,
-        id: deferredTasksId,
-        deferredTasks: { ...deferredTasks },
-      });
-
-    const updateTask = (
-      task: string,
-      update: { status?: DeferredTaskStatus; report?: string }
-    ): void => {
-      deferredTasks[task] = {
-        ...deferredTasks[task]!,
-        status: update.status ?? deferredTasks[task]!.status,
-        report: update.report,
-      };
-      emitDeferredTasks();
-    };
-
-    // Surface the batch once before anything runs: every task starts pending.
-    // Afterwards the record is advanced only through per-task updates.
-    emitDeferredTasks();
-
-    // Schedule in dependency waves: every pending task whose dependencies have
-    // all succeeded is independent of the others in its wave, so the wave runs
-    // concurrently. A task whose dependency failed is skipped (its prerequisite
-    // edits never happened); a wave that can neither run nor skip anything means
-    // the remaining tasks form a cycle.
-    while (status.includes('pending')) {
-      const ready: number[] = [];
-      let skippedAny = false;
-
-      for (const [index, task] of tasks.entries()) {
-        if (status[index] !== 'pending') continue;
-        const taskDeps = deps[index] ?? [];
-        if (taskDeps.some(dep => status[dep] === 'failed')) {
-          recordStateChange(index, task.name, false, dependencyFailedSkip);
-          updateTask(taskKeys[index]!, {
-            status: DeferredTaskStatus.FAILED,
-            report: dependencyFailedSkip,
-          });
-          skippedAny = true;
-        } else if (taskDeps.every(dep => status[dep] === 'success')) {
-          ready.push(index);
-        }
-      }
-
-      if (isEmptyArray(ready)) {
-        if (skippedAny) continue;
-        // Nothing can advance and nothing was skipped: the leftovers depend on
-        // one another cyclically. Fail them rather than loop forever.
-        for (const [index, task] of tasks.entries()) {
-          if (status[index] === 'pending') {
-            recordStateChange(index, task.name, false, cyclicSkip);
-            updateTask(taskKeys[index]!, {
-              status: DeferredTaskStatus.FAILED,
-              report: cyclicSkip,
-            });
-          }
-        }
-        break;
-      }
-
-      // Tasks in this wave are about to run: reflect it in the record.
-      for (const index of ready) {
-        updateTask(taskKeys[index]!, { status: DeferredTaskStatus.RUNNING });
-      }
-
-      await Promise.all(
-        ready.map(async index => {
-          const task = tasks[index];
-          if (!task) return;
-          const result = await runTaskAgent({
-            goal: task.goal,
-            channel,
-            signal,
-            complexity: task.complexity,
-            skills: task.skills,
-            cwd: agent.cwd,
-            primaryAgent: agent,
-            onStatusChange: report => updateTask(taskKeys[index]!, { report }),
-          });
-          recordStateChange(
-            index,
-            task.name,
-            result.ok,
-            result.ok ? result.data : result.error.message
-          );
-
-          updateTask(taskKeys[index]!, {
-            status: result.ok
-              ? DeferredTaskStatus.SUCCEEDED
-              : DeferredTaskStatus.FAILED,
-            report: result.error?.message,
-          });
-        })
-      );
-    }
-
-    return Result.Ok({
-      data: {
-        results: results.filter((result): result is TaskResult =>
-          isNotNil(result)
-        ),
-      },
-      context: {},
-    });
-  },
-
-  inputToString({ input: { tasks } }): string {
-    return `Delegating ${tasks.length} task${tasks.length === 1 ? '' : 's'}`;
-  },
-
-  outputToString({ output: { results } }) {
-    if (isEmptyArray(results)) return `No tasks were performed`;
-
-    const failedTasks = results.filter(res => !res.success);
-
-    if (isEmptyArray(failedTasks)) {
-      return `All delegated tasks finished`;
-    }
-
-    return `\`${results.length - failedTasks.length}\` out of \`${results.length}\` tasks succeeded`;
-  },
-});

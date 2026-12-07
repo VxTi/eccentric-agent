@@ -16,7 +16,7 @@ import {
   emitContextUsageEvent,
 } from '../../events/emitters/token-usage';
 import { requestUserInput } from '../../events/emitters/user-input';
-import { app, clearMessages, store } from '../../state';
+import { clearMessages, exitApp, store } from '../../state';
 import { MessageType } from '../../types/messages';
 import { ellipsize, Position } from '../../utils/string-utils';
 
@@ -162,7 +162,7 @@ export async function processCommand(command: string, agent: Agent) {
     }
     case 'exit':
     case 'quit': {
-      dispatch(app.exit());
+      exitApp();
       break;
     }
     case 'system-prompt':

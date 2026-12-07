@@ -47,6 +47,7 @@ const TOOL_COLLAPSE_SUMMARIES: Partial<
     `looked for ${count} ${count === 1 ? 'pattern' : 'patterns'} in files`,
   web_fetch: count => `read ${count} web${count === 1 ? 'page' : 'pages'}`,
   web_search: count => `searched ${count} ${count === 1 ? 'site' : 'sites'}`,
+  lsp: count => `Used LSP ${count} time${count === 1 ? '' : 's'}`,
 };
 
 function isCollapsableTool(tool: Nullable<string>) {

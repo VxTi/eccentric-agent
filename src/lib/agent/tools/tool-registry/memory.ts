@@ -1,25 +1,7 @@
 import * as z from 'zod';
 import { Result } from '@/utils';
-
 import { ConfigScope } from '../../config/types';
 import { createTool } from '../tool-definition';
-
-const inputSchema = z.object({
-  title: z.string().min(1),
-  summary: z.string().min(1),
-  scope: z
-    .enum(ConfigScope)
-    .optional()
-    .describe(
-      'Where to persist: project-level (default) or user-level for memories ' +
-        'that must be global. Only set user when the memory is required to be ' +
-        'saved globally.'
-    ),
-});
-const outputSchema = z.object({
-  title: z.string(),
-  summary: z.string(),
-});
 
 export const saveMemory = createTool({
   internalName: 'save_memory',
@@ -36,8 +18,13 @@ export const saveMemory = createTool({
     ' save with a different scope also removes the stale copy from the old' +
     " level's file. Do NOT use it for transient conversation state — things" +
     ' already in the current exchange, scratch notes, or one-off task details.',
-  inputSchema,
-  outputSchema,
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
   quiet: true,
 
   async handle({ input, agent }) {
@@ -51,4 +38,21 @@ export const saveMemory = createTool({
 
   inputToString: ({ input: { title } }) => `Saving memory \`${title}\``,
   outputToString: ({ output: { title } }) => `Saved memory \`${title}\``,
+});
+
+const inputSchema = z.object({
+  title: z.string().min(1),
+  summary: z.string().min(1),
+  scope: z
+    .enum(ConfigScope)
+    .optional()
+    .describe(
+      'Where to persist: project-level (default) or user-level for memories ' +
+        'that must be global. Only set user when the memory is required to be ' +
+        'saved globally.'
+    ),
+});
+const outputSchema = z.object({
+  title: z.string(),
+  summary: z.string(),
 });

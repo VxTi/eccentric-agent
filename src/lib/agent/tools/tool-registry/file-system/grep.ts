@@ -12,6 +12,74 @@ const DEFAULT_MAX_RESULTS = 200;
 const MAX_MATCHES_PER_FILE = 20;
 const MAX_LINE_DISPLAY_LENGTH = 250;
 
+export const grep = createTool({
+  internalName: 'grep',
+  name: 'Grep',
+  description:
+    'Searches the contents of files under a directory for a regular expression (or literal substring with' +
+    ' `isRegex: false`) and returns matching lines with their file path, line number, column, matched text,' +
+    ' and line content — or, with `outputMode: files_with_matches`, just the paths of matching files. This' +
+    ' is the preferred tool for searching across many files by content — PREFER IT over invoking `Shell`' +
+    ' with `grep`, `rg`, or similar commands, which require approval and are less structured. Use `find_file`' +
+    ' when you need to locate files by name rather than by content, and `find_in_file` when you already know' +
+    ' the single file to inspect. For broad or vague patterns, pass `maxResults` or use' +
+    ' `outputMode: files_with_matches` — unrestricted searches on common terms produce very large result' +
+    ' sets. Restrict the search with `filePattern` (a glob) when only certain files are relevant. ONLY use' +
+    ' this tool when the current context does not already contain the information being searched for.' +
+    ' `node_modules` and `.git` directories are skipped automatically.',
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
+
+  handle({ input, signal }) {
+    return handleGrep(input, signal);
+  },
+
+  inputToString({ input: { pattern, directoryPath } }) {
+    return `Searching for pattern \`${pattern}\` in \`${directoryPath}\``;
+  },
+
+  outputToString({
+    output: { matches, files },
+    context: { pattern, truncated },
+    agent: { cwd },
+  }): string {
+    if (files.length > 0) {
+      return formatMatchingFiles(files, cwd, pattern, truncated);
+    }
+
+    if (matches.length === 0) {
+      return `Found no matches for pattern \`${pattern}\`.`;
+    }
+
+    const limitVisible = matches.length > MAX_SHOWN_MATCHES;
+    const shown = limitVisible ? matches.slice(0, MAX_SHOWN_MATCHES) : matches;
+    const formatted = shown
+      .map(
+        m =>
+          `${relativeToCwd(cwd, m.filePath)}:${m.line}: ${truncateLine(m.lineContent)}`
+      )
+      .join('\n');
+    const fileCount = new Set(matches.map(m => m.filePath)).size;
+
+    const truncationNotice = truncated
+      ? '\n\nResults were truncated. Narrow the search with `filePattern`, raise `maxResults`, or use' +
+        ' `outputMode: files_with_matches` for broad patterns.'
+      : '';
+
+    return (
+      `Found ${matches.length} match${matches.length === 1 ? '' : 'es'} for pattern \`${pattern}\`` +
+      ` across ${fileCount} file${fileCount === 1 ? '' : 's'}:\n\n${formatted}\n${
+        limitVisible ? `\\n${MORE_MATCHES_INDICATOR}` : ''
+      }${truncationNotice}`
+    );
+  },
+});
+
 const inputSchema = z.object({
   directoryPath: z
     .string()
@@ -89,69 +157,6 @@ const outputSchema = z.object({
       'Absolute paths of files containing at least one match (only populated with' +
         ' `outputMode: files_with_matches`)'
     ),
-});
-
-export const grep = createTool({
-  internalName: 'grep',
-  name: 'Grep',
-  description:
-    'Searches the contents of files under a directory for a regular expression (or literal substring with' +
-    ' `isRegex: false`) and returns matching lines with their file path, line number, column, matched text,' +
-    ' and line content — or, with `outputMode: files_with_matches`, just the paths of matching files. This' +
-    ' is the preferred tool for searching across many files by content — PREFER IT over invoking `Shell`' +
-    ' with `grep`, `rg`, or similar commands, which require approval and are less structured. Use `find_file`' +
-    ' when you need to locate files by name rather than by content, and `find_in_file` when you already know' +
-    ' the single file to inspect. For broad or vague patterns, pass `maxResults` or use' +
-    ' `outputMode: files_with_matches` — unrestricted searches on common terms produce very large result' +
-    ' sets. Restrict the search with `filePattern` (a glob) when only certain files are relevant. ONLY use' +
-    ' this tool when the current context does not already contain the information being searched for.' +
-    ' `node_modules` and `.git` directories are skipped automatically.',
-  inputSchema,
-  outputSchema,
-
-  handle({ input, signal }) {
-    return handleGrep(input, signal);
-  },
-
-  inputToString({ input: { pattern, directoryPath } }) {
-    return `Searching for pattern \`${pattern}\` in \`${directoryPath}\``;
-  },
-
-  outputToString({
-    output: { matches, files },
-    context: { pattern, truncated },
-    agent: { cwd },
-  }): string {
-    if (files.length > 0) {
-      return formatMatchingFiles(files, cwd, pattern, truncated);
-    }
-
-    if (matches.length === 0) {
-      return `Found no matches for pattern \`${pattern}\`.`;
-    }
-
-    const limitVisible = matches.length > MAX_SHOWN_MATCHES;
-    const shown = limitVisible ? matches.slice(0, MAX_SHOWN_MATCHES) : matches;
-    const formatted = shown
-      .map(
-        m =>
-          `${relativeToCwd(cwd, m.filePath)}:${m.line}: ${truncateLine(m.lineContent)}`
-      )
-      .join('\n');
-    const fileCount = new Set(matches.map(m => m.filePath)).size;
-
-    const truncationNotice = truncated
-      ? '\n\nResults were truncated. Narrow the search with `filePattern`, raise `maxResults`, or use' +
-        ' `outputMode: files_with_matches` for broad patterns.'
-      : '';
-
-    return (
-      `Found ${matches.length} match${matches.length === 1 ? '' : 'es'} for pattern \`${pattern}\`` +
-      ` across ${fileCount} file${fileCount === 1 ? '' : 's'}:\n\n${formatted}\n${
-        limitVisible ? `\\n${MORE_MATCHES_INDICATOR}` : ''
-      }${truncationNotice}`
-    );
-  },
 });
 
 async function handleGrep(

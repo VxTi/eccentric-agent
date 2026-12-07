@@ -44,7 +44,7 @@ export const appSlice = createSlice({
   },
 });
 
-export const { setController, setIO, exit } = appSlice.actions;
+export const { setController, exit } = appSlice.actions;
 
 export const app = {
   ...appSlice.actions,

@@ -3,31 +3,6 @@ import * as z from 'zod';
 import { Result } from '@/utils';
 import { createTool } from '../tool-definition';
 
-const geoSuccessResponseDecoder = z.object({
-  success: z.literal(true),
-  ip: z.string(),
-  continent: z.string(),
-  country: z.string(),
-  continent_code: z.string(),
-  region: z.string(),
-  region_code: z.string(),
-  city: z.string(),
-  latitude: z.number(),
-  longitude: z.number(),
-});
-const geoFailureResponseDecoder = z.object({
-  success: z.literal(false),
-  message: z.string(),
-});
-const geoResponseDecoder = z.discriminatedUnion('success', [
-  geoSuccessResponseDecoder,
-  geoFailureResponseDecoder,
-]);
-type GeoData = z.infer<typeof geoResponseDecoder>;
-
-const inputSchema = z.object();
-const outputSchema = geoSuccessResponseDecoder;
-
 export const getUserLocation = createTool({
   internalName: 'get_user_location',
   name: 'Get user location',
@@ -38,9 +13,12 @@ export const getUserLocation = createTool({
     ' this for navigation or anything safety-critical. Use this tool when you need rough locale' +
     ' context, e.g. to localize a recommendation, infer business hours, or interpret a relative' +
     " reference like 'nearby'. Takes no arguments.",
-  inputSchema,
-  outputSchema,
-
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
   async handle() {
     const result = await httpsGetJson(GEO_ENDPOINT);
 
@@ -119,3 +97,28 @@ function httpsGetJson(
     req.end();
   });
 }
+
+const geoSuccessResponseDecoder = z.object({
+  success: z.literal(true),
+  ip: z.string(),
+  continent: z.string(),
+  country: z.string(),
+  continent_code: z.string(),
+  region: z.string(),
+  region_code: z.string(),
+  city: z.string(),
+  latitude: z.number(),
+  longitude: z.number(),
+});
+const geoFailureResponseDecoder = z.object({
+  success: z.literal(false),
+  message: z.string(),
+});
+const geoResponseDecoder = z.discriminatedUnion('success', [
+  geoSuccessResponseDecoder,
+  geoFailureResponseDecoder,
+]);
+type GeoData = z.infer<typeof geoResponseDecoder>;
+
+const inputSchema = z.object();
+const outputSchema = geoSuccessResponseDecoder;

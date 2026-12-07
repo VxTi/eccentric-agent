@@ -1,87 +1,11 @@
 import { isNonEmptyArray, isNonEmptyString, isNotNil } from '@vxti/typed';
-import { experimental_decide } from 'ai';
 import chalk from 'chalk';
 import { exec } from 'child_process';
 import * as z from 'zod';
 import { Result, ellipsize, Position, TimeFormat, TimeScale } from '@/utils';
 import { ConfigKey } from '../../agent-base';
-import { DECISION_MODEL_ID } from '../../inference';
+import { decide, DECISION_MODEL_ID } from '../../inference';
 import { createTool, ToolSelectionOption } from '../tool-definition';
-
-const inputSchema = z.object({
-  command: z
-    .string()
-    .describe(
-      'The shell command to execute. Commands are matched against an allow-list of safe patterns; commands' +
-        ' that do not match are rejected.'
-    ),
-  cwd: z
-    .string()
-    .optional()
-    .describe(
-      'Optional working directory in which to run the command. Defaults to the process working directory.'
-    ),
-  description: z
-    .string()
-    .describe(
-      'An user-facing message describing the intent of the command. Useful for overly' +
-        " complicated commands that aren't self-explanatory, e.g., 'Reading some files', 'Testing some hypothesis'" +
-        ' etc. Must be in as few words as possible. Be clear and concise, and no more than one sentence.'
-    ),
-  timeoutMs: z
-    .number()
-    .optional()
-    .describe(
-      'Maximum execution time in milliseconds before the command is killed. Defaults to 30000 (30s).'
-    ),
-});
-
-const outputSchema = z.object({
-  stdout: z.string().describe('Standard output captured from the command'),
-  stderr: z.string().describe('Standard error captured from the command'),
-  exitCode: z
-    .number()
-    .describe('The exit code of the command. 0 indicates success.'),
-});
-
-const DECISION_TIMEOUT_MS = 10_000;
-const COMMAND_CONFIDENCE_THRESHOLD = 0.6;
-const ALLOWED_COMMAND_PATTERNS: string[] = [];
-const MAX_SHOWN_OUTPUT_LINES = 5;
-const MAX_BUFFER_10_MB = 10 * 1024 * 1024;
-const DEFAULT_TIMEOUT_MS = 30_000;
-
-export function isAllowedCommand(command: string): boolean {
-  const trimmed = command.trim();
-  return ALLOWED_COMMAND_PATTERNS.some(allowedCmd => allowedCmd === trimmed);
-}
-
-/**
- * Asks the decision model whether `command` is safe to run unattended. Fails
- * safe: any error, timeout, or abort is treated as "not safe" so the user is
- * still prompted rather than silently running an unvetted command.
- */
-async function isCommandSafe(command: string): Promise<boolean> {
-  return await experimental_decide({
-    model: DECISION_MODEL_ID,
-    state: command,
-    questions: {
-      safe: {
-        type: 'boolean',
-        instructions:
-          'A score indicating how safe the command is to run unattended. ' +
-          'A score of 0 means the command is definitely unsafe, and a score of 1 means ' +
-          'the command is definitely safe. Scores between 0 and 1 indicate varying degrees of safety.',
-      },
-    },
-    abortSignal: AbortSignal.timeout(DECISION_TIMEOUT_MS),
-    providerOptions: {
-      gateway: { zeroDataRetention: true },
-    },
-  })
-    .then(res => res.answers.safe.probability >= COMMAND_CONFIDENCE_THRESHOLD)
-    .catch(() => false);
-}
 
 export const shell = createTool({
   internalName: 'shell',
@@ -89,8 +13,13 @@ export const shell = createTool({
   description:
     'Executes a command and returns its stdout, stderr, and exit code. ' +
     'Use this tool if no other tools are available, or when the user makes the request to do so.',
-  inputSchema,
-  outputSchema,
+
+  get inputSchema() {
+    return inputSchema;
+  },
+  get outputSchema() {
+    return outputSchema;
+  },
 
   async handle({ input: { command, timeoutMs, cwd, description }, channel }) {
     const { stdout, stderr, exitCode } = await new Promise<{
@@ -198,3 +127,78 @@ ${formattedLines}
     return `Shell \`${description}\` failed (status \`${exitCode}\`): \n${stderr.split('\n').slice(0, MAX_SHOWN_OUTPUT_LINES).join('\n')}`;
   },
 });
+
+const inputSchema = z.object({
+  command: z
+    .string()
+    .describe(
+      'The shell command to execute. Commands are matched against an allow-list of safe patterns; commands' +
+        ' that do not match are rejected.'
+    ),
+  cwd: z
+    .string()
+    .optional()
+    .describe(
+      'Optional working directory in which to run the command. Defaults to the process working directory.'
+    ),
+  description: z
+    .string()
+    .describe(
+      'An user-facing message describing the intent of the command. Useful for overly' +
+        " complicated commands that aren't self-explanatory, e.g., 'Reading some files', 'Testing some hypothesis'" +
+        ' etc. Must be in as few words as possible. Be clear and concise, and no more than one sentence.'
+    ),
+  timeoutMs: z
+    .number()
+    .optional()
+    .describe(
+      'Maximum execution time in milliseconds before the command is killed. Defaults to 30000 (30s).'
+    ),
+});
+
+const outputSchema = z.object({
+  stdout: z.string().describe('Standard output captured from the command'),
+  stderr: z.string().describe('Standard error captured from the command'),
+  exitCode: z
+    .number()
+    .describe('The exit code of the command. 0 indicates success.'),
+});
+
+const DECISION_TIMEOUT_MS = 10_000;
+const COMMAND_CONFIDENCE_THRESHOLD = 0.6;
+const ALLOWED_COMMAND_PATTERNS: string[] = [];
+const MAX_SHOWN_OUTPUT_LINES = 5;
+const MAX_BUFFER_10_MB = 10 * 1024 * 1024;
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+export function isAllowedCommand(command: string): boolean {
+  const trimmed = command.trim();
+  return ALLOWED_COMMAND_PATTERNS.some(allowedCmd => allowedCmd === trimmed);
+}
+
+/**
+ * Asks the decision model whether `command` is safe to run unattended. Fails
+ * safe: any error, timeout, or abort is treated as "not safe" so the user is
+ * still prompted rather than silently running an unvetted command.
+ */
+async function isCommandSafe(command: string): Promise<boolean> {
+  return await decide({
+    model: DECISION_MODEL_ID,
+    state: command,
+    questions: {
+      safe: {
+        type: 'boolean',
+        instructions:
+          'A score indicating how safe the command is to run unattended. ' +
+          'A score of 0 means the command is definitely unsafe, and a score of 1 means ' +
+          'the command is definitely safe. Scores between 0 and 1 indicate varying degrees of safety.',
+      },
+    },
+    abortSignal: AbortSignal.timeout(DECISION_TIMEOUT_MS),
+    providerOptions: {
+      gateway: { zeroDataRetention: true },
+    },
+  })
+    .then(res => res.answers.safe.probability >= COMMAND_CONFIDENCE_THRESHOLD)
+    .catch(() => false);
+}
