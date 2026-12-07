@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as z from 'zod';
-import { Result } from '../../../result';
+import { Result } from '@/utils';
 import {
   failureReason,
   isMethodNotFound,

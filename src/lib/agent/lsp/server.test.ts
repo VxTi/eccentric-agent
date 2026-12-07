@@ -10,7 +10,7 @@ import {
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
 
-vi.mock('node:child_process', () => ({ spawn: spawnMock }));
+vi.mock('node:child_process', () => ({ spawn: spawnMock, exec: vi.fn() }));
 
 const initializeMessage = {
   jsonrpc: '2.0',

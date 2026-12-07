@@ -64,7 +64,8 @@ export default defineConfig([
         },
       ],
 
-      'no-duplicate-imports': 2,
+      'no-duplicate-imports': 0,
+      'import/no-duplicates': 2,
 
       'max-params': ['error', { max: 4 }],
 

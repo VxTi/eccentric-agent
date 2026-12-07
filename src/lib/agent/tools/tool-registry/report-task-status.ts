@@ -1,6 +1,6 @@
 import * as z from 'zod';
 import { isNil } from '@vxti/typed';
-import { Result } from '../../../result';
+import { Result } from '@/utils';
 import { createTool } from '../tool-definition';
 
 const inputSchema = z.object({

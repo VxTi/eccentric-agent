@@ -1,6 +1,6 @@
 import { compact, isNonEmptyString, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
-import { Result } from '../../../../result';
+import { Result } from '@/utils';
 import { getMCPServer, type McpTool } from '../../../mcp/mcp';
 import { createTool } from '../../tool-definition';
 

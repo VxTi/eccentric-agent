@@ -1,6 +1,6 @@
 import { hasArrayLength, isEmptyArray } from '@vxti/typed';
 import * as z from 'zod';
-import { Result } from '../../../result';
+import { Result } from '@/utils';
 import { createTool } from '../tool-definition';
 
 const inputSchema = z.object({

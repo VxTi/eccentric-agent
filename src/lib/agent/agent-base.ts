@@ -1,18 +1,17 @@
 import type { ModelMessage, ToolSet } from 'ai';
 import type { EventCleanupFn } from '../events/events';
 import type { Message } from '../types/messages';
-import type { MaybePromise } from '../types/types';
+import { type MaybePromise, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { Notifier } from '../events/notifier';
 import { TaskList } from './tasks';
 import { EventEmitter } from 'node:events';
-import { isNil, isNotNil, type Nullable } from '@vxti/typed';
-import { BitSet } from '../utils/bitset';
+import { BitSet } from '@/utils';
 import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
 import { AgentMemory } from './agent-memory';
 import { DEFAULT_MODEL, type ModelDefinition } from './inference';
 import { McpRegistry } from './mcp/registry';
-import { LspRegistry } from './lsp/registry';
+import { LspRegistry } from './lsp';
 import { constructSkillStateReminder } from './system-prompt';
 import { discoverSkillFiles } from './skills/discovery';
 import {

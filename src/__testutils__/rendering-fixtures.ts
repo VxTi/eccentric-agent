@@ -1,4 +1,4 @@
-import type { MaybePromise } from '../lib/types/types';
+import type { MaybePromise } from '@vxti/typed';
 import type { RenderableMessageBlock } from '../rendering/terminal-markdown-renderer/markdown-renderer';
 import chalk from 'chalk';
 

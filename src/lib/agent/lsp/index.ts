@@ -12,13 +12,13 @@ export {
 export {
   lspConfigSchema,
   lspServerConfigSchema,
+  METHOD_NOT_FOUND,
   type LspServerConfig,
 } from './models';
 export {
   isMethodNotFound,
   LanguageServer,
   LspRequestError,
-  METHOD_NOT_FOUND,
   encodeLspMessage,
   LspFrameDecoder,
 } from './server';

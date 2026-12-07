@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolSet } from 'ai';
 import * as z from 'zod';
 import { Notifier, type NotifierChannel } from '../../events/notifier';
-import { Result } from '../../result';
+import { Result } from '@/utils';
 import { type EmittableMessage, MessageType } from '../../types/messages';
 import type { AgentBase } from '../agent-base';
 import { makeToolSet } from './core';

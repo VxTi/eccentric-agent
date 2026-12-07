@@ -1,6 +1,6 @@
 import { isEmptyArray, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
-import { Result } from '../../../result';
+import { Result } from '@/utils';
 import { emitMessage } from '../../../events/emitters/messaging';
 import {
   type DeferredTask,

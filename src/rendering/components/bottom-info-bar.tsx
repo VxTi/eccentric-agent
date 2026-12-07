@@ -8,8 +8,8 @@ import {
   eventOn,
   type ResponseTokensEvent,
 } from '../../lib/events/events';
-import { formatTokenCount } from '../../lib/text-formatting';
 import { Color } from '../../lib/ui/colors';
+import { formatTokenCount } from '../../lib/utils/string-utils';
 import { useAgent } from '../hooks/use-agent';
 import { InputHint } from './input-hint';
 import { Button, useButtonState } from './primitives/button';

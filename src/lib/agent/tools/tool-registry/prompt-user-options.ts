@@ -6,7 +6,7 @@ import {
   FREE_TEXT_INPUT_ID,
   type SelectedInputOption,
 } from '../../../events/events';
-import { Result } from '../../../result';
+import { Result } from '@/utils';
 import { createTool } from '../tool-definition';
 
 const optionSchema = z.object({

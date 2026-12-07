@@ -1,4 +1,4 @@
-import type { MaybePromise } from './types/types';
+import type { MaybePromise } from '@vxti/typed';
 
 export type ErrorResult<T = undefined> = {
   ok: false;

@@ -1,6 +1,6 @@
 import * as z from 'zod';
 import path from 'node:path';
-import { Result } from '../../../../result';
+import { Result } from '@/utils';
 import { mkdir, writeFile } from 'fs/promises';
 import { existsAsync } from '../../../../utils/fs';
 import { makeDiffMessagePart } from '../../../../utils/message-utils';

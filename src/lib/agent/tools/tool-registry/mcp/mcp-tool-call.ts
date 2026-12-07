@@ -1,5 +1,5 @@
 import { isNonEmptyArray } from '@vxti/typed';
-import { Result } from '../../../../result';
+import { Result } from '@/utils';
 import { getMCPServer } from '../../../mcp/mcp';
 import * as z from 'zod';
 import { createTool, ToolSelectionOption } from '../../tool-definition';

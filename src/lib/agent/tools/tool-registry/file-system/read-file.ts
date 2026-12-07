@@ -3,7 +3,7 @@ import type { Dirent } from 'node:fs';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as z from 'zod';
-import { Result } from '../../../../result';
+import { Result } from '@/utils';
 import { existsAsync } from '../../../../utils/fs';
 import { detectLineEnding, LINE_BREAK } from '../../../../utils/string-utils';
 import { createTool } from '../../tool-definition';

@@ -22,6 +22,8 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node"],
     "paths": {
+      "@/utils": ["./src/lib/utils"],
+      "@/utils/*": ["./src/lib/utils/*"],
       "@__testutils__/*": ["./src/__testutils__/*"],
       "@__testutils__": ["./src/__testutils__"]
     }

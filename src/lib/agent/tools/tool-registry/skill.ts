@@ -1,6 +1,6 @@
 import { isNil } from '@vxti/typed';
 import * as z from 'zod';
-import { Result } from '../../../result';
+import { Result } from '@/utils';
 import { USE_SKILL_TOOL } from '../../skills/activated-skills';
 import { createTool } from '../tool-definition';
 

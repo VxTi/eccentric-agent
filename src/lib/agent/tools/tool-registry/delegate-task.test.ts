@@ -14,7 +14,7 @@ import {
 import '../../../state/store';
 import { createAgent } from '@__testutils__/agent-fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Result } from '../../../result';
+import { Result } from '@/utils';
 import { TaskComplexity } from '../../inference';
 import { delegateTask } from './delegate-task';
 

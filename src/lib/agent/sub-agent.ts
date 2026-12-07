@@ -20,7 +20,7 @@ import {
 } from './inference';
 import { approveToolUse } from './tools/core';
 import { contextCompactionNotice } from './context-compaction';
-import { Result } from '../result';
+import { Result } from '@/utils';
 import {
   AgentBase,
   ConfigKey,

@@ -3,7 +3,7 @@ import { readFile, realpath, writeFile } from 'fs/promises';
 import { escapeRegExp, last, range, sumBy } from 'lodash-es';
 import path from 'node:path';
 import * as z from 'zod';
-import { Result } from '../../../../result';
+import { Result } from '@/utils';
 import { makeDiffMessagePart } from '../../../../utils/message-utils';
 import {
   detectLineEnding,

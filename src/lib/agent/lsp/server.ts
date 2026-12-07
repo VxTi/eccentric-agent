@@ -4,7 +4,7 @@ import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { optional, type Optional } from '../../optional';
-import { Result } from '../../result';
+import { Result } from '@/utils';
 import {
   diagnosticSchema,
   diagnosticsReportSchema,

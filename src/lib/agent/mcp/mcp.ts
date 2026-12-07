@@ -14,7 +14,7 @@ import { isNil } from '@vxti/typed';
 import { first } from 'lodash-es';
 import { EventEmitter } from 'node:events';
 import { debug } from '../../events/emitters/messaging';
-import { Result } from '../../result';
+import { Result } from '@/utils';
 import {
   discoverMcpConfigs,
   emitFailedConfigs,

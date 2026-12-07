@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { Result } from '../../../../result';
+import { Result } from '@/utils';
 import { describeTaskProgress, type Task, TaskStatus } from '../../../tasks';
 import { createTool } from '../../tool-definition';
 

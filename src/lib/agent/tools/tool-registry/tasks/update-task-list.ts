@@ -1,6 +1,6 @@
 import * as z from 'zod';
 import chalk from 'chalk';
-import { Result } from '../../../../result';
+import { Result } from '@/utils';
 import { Color } from '../../../../ui/colors';
 import { describeTaskProgress, type Task, TaskStatus } from '../../../tasks';
 import { createTool } from '../../tool-definition';

@@ -1,6 +1,6 @@
 import * as https from 'node:https';
 import * as z from 'zod';
-import { Result } from '../../../result';
+import { Result } from '@/utils';
 import { createTool } from '../tool-definition';
 
 const geoSuccessResponseDecoder = z.object({

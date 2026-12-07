@@ -1,6 +1,6 @@
 import { withoutFormatting } from '@__testutils__/rendering-fixtures';
 import type { ToolChannelParams } from '../../tool-definition';
-import type { Result, SuccessResult } from '../../../../result';
+import type { Result, SuccessResult } from '@/utils';
 import type { Agent } from '../../../agent';
 import type { AgentBase } from '../../../agent-base';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

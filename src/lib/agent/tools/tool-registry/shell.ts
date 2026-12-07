@@ -3,8 +3,7 @@ import { experimental_decide } from 'ai';
 import chalk from 'chalk';
 import { exec } from 'child_process';
 import * as z from 'zod';
-import { Result } from '../../../result';
-import { ellipsize, Position } from '../../../utils/string-utils';
+import { Result, ellipsize, Position, TimeFormat, TimeScale } from '@/utils';
 import { ConfigKey } from '../../agent-base';
 import { DECISION_MODEL_ID } from '../../inference';
 import { createTool, ToolSelectionOption } from '../tool-definition';
@@ -168,7 +167,7 @@ export const shell = createTool({
   inputToString({ input: { command, timeoutMs, description } }) {
     const timeoutStr =
       isNotNil(timeoutMs) && timeoutMs > 0
-        ? ` (timeout: \`${timeoutMs}ms\`)`
+        ? ` (timeout: \`${TimeFormat.format(timeoutMs, TimeScale.MILLI_SECONDS)}\`)`
         : '';
 
     return `Shell \`${description}\`${timeoutStr}\n\`\`\`bash\n${command}\n\`\`\``;

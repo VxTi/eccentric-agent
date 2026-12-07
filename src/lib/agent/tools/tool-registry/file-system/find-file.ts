@@ -2,7 +2,7 @@ import { hasArrayLength } from '@vxti/typed';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as z from 'zod';
-import { Result } from '../../../../result';
+import { Result } from '@/utils';
 import { ellipsize, Position } from '../../../../utils/string-utils';
 import { createTool } from '../../tool-definition';
 

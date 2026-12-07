@@ -5,7 +5,7 @@ import { v7 as uuid } from 'uuid';
 import { basicHighlightFormatting } from '../../../rendering/terminal-markdown-renderer/markdown-renderer';
 import { emitMessage } from '../../events/emitters/messaging';
 import { requestUserInput } from '../../events/emitters/user-input';
-import { Result } from '../../result';
+import { Result } from '@/utils';
 import { MessageType } from '../../types/messages';
 import type { AgentBase } from '../agent-base';
 import {

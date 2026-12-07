@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { Result } from '../../../../result';
+import { Result } from '@/utils';
 import { readFile, stat } from 'fs/promises';
 import { createTool } from '../../tool-definition';
 

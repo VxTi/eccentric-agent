@@ -1,5 +1,3 @@
-type MaybePromise<T> = T | Promise<T>;
-
 export type MakeOptional<In extends object, Fields extends keyof In> = Omit<
   In,
   Fields
