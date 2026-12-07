@@ -45,26 +45,30 @@ export function ScrollList({
 
   const maxScroll = Math.max(
     0,
-    contentMetrics.clientHeight - containerMetrics.clientHeight
+    Math.floor(contentMetrics.clientHeight - containerMetrics.clientHeight)
   );
 
   const followedScrollTop =
     followContent && isPinnedToBottom.current
       ? maxScroll
       : Math.min(ownScrollTop, maxScroll);
-  const scrollTop = isControlled ? controlledScrollTop : followedScrollTop;
+  // scrollTop is a row index, so it is always a whole number: the velocity-
+  // smoothed wheel deltas stay fractional in the scroll target below and are
+  // floored when applied.
+  const scrollTop = isControlled
+    ? Math.floor(controlledScrollTop)
+    : followedScrollTop;
 
   const scrollTo = (next: number): void => {
-    const clamped = Math.min(Math.max(next, 0), maxScroll);
+    const bounded = Math.min(Math.max(next, 0), maxScroll);
 
     if (isControlled) {
-      onScrollTopChange?.(clamped);
-      return;
+      onScrollTopChange?.(Math.floor(bounded));
+    } else {
+      isPinnedToBottom.current = bounded >= maxScroll;
+      setOwnScrollTop(Math.floor(bounded));
     }
-
-    isPinnedToBottom.current = clamped >= maxScroll;
-    scrollTargetRef.current = clamped;
-    setOwnScrollTop(clamped);
+    scrollTargetRef.current = bounded;
   };
 
   const [queueWheelDelta] = useState(() =>
@@ -93,7 +97,12 @@ export function ScrollList({
   });
 
   useEffect(() => {
-    scrollTargetRef.current = scrollTop;
+    // `scrollTo` already left an up-to-date target behind; re-syncing from the
+    // floored `scrollTop` here would discard its fractional remainder, so the
+    // target is only touched for scroll changes made outside `scrollTo`.
+    if (scrollTop !== Math.floor(scrollTargetRef.current)) {
+      scrollTargetRef.current = scrollTop;
+    }
     scrollOffsetRef.current = scrollTop;
   }, [scrollTop]);
 

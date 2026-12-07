@@ -8,7 +8,7 @@ interface IEvent<T extends string> {
    * Claims the key press: later handlers and the input field's own handling
    * will not see it.
    */
-  stopPropagating(): void;
+  stopPropagating: () => void;
 }
 
 export type MouseButton = 0 | 1 | 2;
@@ -32,9 +32,9 @@ export interface WheelEvent extends IEvent<'wheel'> {
 export interface KeyPressEvent extends IEvent<'keypress'> {
   char: string;
   key: Key;
-  isKeyCombinationPressed(
+  isKeyCombinationPressed: (
     ...combination: NonEmptyArray<KeyCombination>
-  ): boolean;
+  ) => boolean;
 }
 
 export type Event = MouseEvent | WheelEvent | KeyPressEvent;

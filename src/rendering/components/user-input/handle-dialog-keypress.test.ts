@@ -5,6 +5,7 @@ import type { KeyPressEvent } from '../../../lib/events/types';
 import { isKeyCombinationPressed } from '../../../lib/events/key-combination';
 import {
   handleDialogKeyPress,
+  nextSelectableRowIndex,
   type DialogKeyState,
 } from './handle-dialog-keypress';
 
@@ -173,6 +174,27 @@ describe('handleDialogKeyPress', () => {
       expect(
         handleDialogKeyPress(press('a', { ctrl: true }), selected)
       ).toEqual({ type: 'ignore' });
+    });
+  });
+
+  describe('nextSelectableRowIndex', () => {
+    const rowCount = 3;
+    const allSelectable = () => true;
+
+    it('steps and wraps around the row count', () => {
+      expect(nextSelectableRowIndex(2, 1, rowCount, allSelectable)).toBe(0);
+      expect(nextSelectableRowIndex(0, -1, rowCount, allSelectable)).toBe(2);
+    });
+
+    it('skips unselectable rows while wrapping', () => {
+      const selectable = (index: number) => index !== 1;
+
+      expect(nextSelectableRowIndex(0, 1, rowCount, selectable)).toBe(2);
+      expect(nextSelectableRowIndex(2, -1, rowCount, selectable)).toBe(0);
+    });
+
+    it('keeps the highlighted row when nothing else is selectable', () => {
+      expect(nextSelectableRowIndex(1, 1, rowCount, () => false)).toBe(1);
     });
   });
 

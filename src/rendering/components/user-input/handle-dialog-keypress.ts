@@ -83,16 +83,37 @@ function handleTextAreaKeyPress(
   return { type: 'ignore' };
 }
 
+/**
+ * Wrapping step across the dialog rows that never rests on an unselectable
+ * row; a list with no selectable row other than the highlighted one keeps it.
+ */
+export function nextSelectableRowIndex(
+  highlightedIndex: number,
+  step: 1 | -1,
+  rowCount: number,
+  isSelectable: (index: number) => boolean
+): number {
+  let next = highlightedIndex;
+  do {
+    next = (next + step + rowCount) % rowCount;
+  } while (!isSelectable(next) && next !== highlightedIndex);
+  return next;
+}
+
 function moveHighlight(
   { options, allowTextInput, highlightedIndex }: DialogKeyState,
   step: 1 | -1
 ): DialogKeyAction {
   const rowCount = options.length + (allowTextInput ? 1 : 0);
-  let next = highlightedIndex;
-  do {
-    next = (next + step + rowCount) % rowCount;
-  } while (isDisabledRow(next, options) && next !== highlightedIndex);
-  return { type: 'move-highlight', to: next };
+  return {
+    type: 'move-highlight',
+    to: nextSelectableRowIndex(
+      highlightedIndex,
+      step,
+      rowCount,
+      index => !isDisabledRow(index, options)
+    ),
+  };
 }
 
 function isDeletion(key: KeyPressEvent['key']): boolean {

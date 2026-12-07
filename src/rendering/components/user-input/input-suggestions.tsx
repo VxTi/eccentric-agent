@@ -6,7 +6,7 @@ import {
   isNotNil,
   type Nullable,
 } from '@vxti/typed';
-import { Box, type DOMElement, Text, useBoxMetrics, useInput } from 'ink';
+import { Box, type DOMElement, Text, useBoxMetrics } from 'ink';
 import {
   type ReactNode,
   useCallback,
@@ -24,9 +24,10 @@ import {
 } from '../../../lib/input/suggestions';
 import { MessageType } from '../../../lib/types/messages';
 import { Color } from '../../../lib/ui/colors';
-import { ellipsize, Position } from '../../../lib/utils/string-utils';
+import { ellipsize, Position } from '@/utils';
 import { useInputArea } from '../../context/user-input-context';
-import { useAgent, usePointerFocus, useScroll } from '../../hooks';
+import { useAgent, useKeyPress } from '../../hooks';
+import { SelectionWindowList } from '../primitives/selection-window-list';
 import { PrefixSymbol } from '../primitives/prefix-symbol';
 import { Spinner } from '../primitives/spinner';
 import { TextButton } from '../primitives/text-button';
@@ -42,9 +43,7 @@ const COLUMN_GAP = 2;
 const FILE_TOKEN_PATTERN = /@[\w./_-]*$/;
 
 interface SuggestionWindowState {
-  offsetIndex: number;
-  shown: Suggestion[];
-  itemsAfter: number;
+  values: Suggestion[];
   commandWidth: number;
 }
 
@@ -116,79 +115,48 @@ export function InputSuggestions(): ReactNode {
     return () => handlePickSuggestion(type, suggestion.value);
   };
 
-  useInput(
-    (_, key) => {
-      if (!isNonEmptyArray(suggestions?.values)) return;
+  useKeyPress(({ key }) => {
+    if (isNotNil(inputRequest) || !isNonEmptyArray(suggestions?.values)) return;
 
-      const { values } = suggestions;
-      const direction = key.upArrow ? -1 : key.downArrow ? 1 : 0;
+    const { values } = suggestions;
+    const direction = key.upArrow ? -1 : key.downArrow ? 1 : 0;
 
-      if (direction !== 0) {
-        setSuggestionIndex(
-          prev => (prev + values.length + direction) % values.length
-        );
+    if (direction !== 0) {
+      setSuggestionIndex(
+        prev => (prev + values.length + direction) % values.length
+      );
 
-        return;
-      }
-
-      if (key.escape) {
-        // Dismiss the list; it reappears when the input changes again.
-        setSuggestions(undefined);
-        return;
-      }
-
-      if (!key.tab && !key.return) return;
-
-      const suggestion = values[suggestionIndex];
-      if (isNil(suggestion) || suggestion.disabled) return;
-
-      void handlePickSuggestion(suggestions.type, suggestion.value);
-    },
-    {
-      isActive: isNil(inputRequest) && isNonEmptyArray(suggestions?.values),
+      return;
     }
-  );
+
+    if (key.escape) {
+      // Dismiss the list; it reappears when the input changes again.
+      setSuggestions(undefined);
+      return;
+    }
+
+    if (!key.tab && !key.return) return;
+
+    const suggestion = values[suggestionIndex];
+    if (isNil(suggestion) || suggestion.disabled) return;
+
+    void handlePickSuggestion(suggestions.type, suggestion.value);
+  });
 
   const state = useMemo<SuggestionWindowState | undefined>(() => {
     if (!isNonEmptyArray(suggestions?.values)) return undefined;
 
     const { values } = suggestions;
-    const halfWindow = Math.floor(MAX_SUGGESTION_COUNT / 2);
-    const maxOffset = values.length - MAX_SUGGESTION_COUNT;
-
-    // With fewer entries than the window, maxOffset is negative and the clamp
-    // collapses to a full list from the top.
-    const offsetIndex = Math.max(
-      0,
-      Math.min(maxOffset, suggestionIndex - halfWindow)
-    );
-    const offsetUpperBound = offsetIndex + MAX_SUGGESTION_COUNT;
-    const shown = values.slice(offsetIndex, offsetUpperBound);
 
     return {
-      offsetIndex,
-      shown,
-      itemsAfter: Math.max(0, values.length - offsetUpperBound),
+      values,
       commandWidth: Math.max(
         ...values.map(
           ({ value }) => ellipsize(value, maxWidth, Position.END).length
         )
       ),
     };
-  }, [suggestions, suggestionIndex, maxWidth]);
-
-  // Wheel scrolling steps the highlight like the arrow keys. The lib reports
-  // wheel up as 1, so the delta is negated to move the selection with the wheel.
-  const containerFocussed = usePointerFocus(containerRef);
-
-  useScroll(({ direction }) => {
-    if (isNotNil(inputRequest) || !isNonEmptyArray(suggestions?.values)) return;
-
-    if (!containerFocussed) return;
-    const { length } = suggestions.values;
-
-    setSuggestionIndex(prev => (prev + length - direction) % length);
-  });
+  }, [suggestions, maxWidth]);
 
   if (!state) return;
 
@@ -196,15 +164,25 @@ export function InputSuggestions(): ReactNode {
     return <Spinner />;
   }
 
-  const { itemsAfter, offsetIndex, shown } = state;
+  const { values, commandWidth } = state;
 
   return (
-    <Box flexDirection="column" ref={containerRef}>
-      {shown.map((suggestion, i) => (
+    <SelectionWindowList
+      items={values}
+      selectedIndex={suggestionIndex}
+      windowSize={MAX_SUGGESTION_COUNT}
+      containerRef={containerRef}
+      onWheelStep={step => {
+        if (isNotNil(inputRequest)) return;
+        setSuggestionIndex(
+          prev => (prev + values.length + step) % values.length
+        );
+      }}
+    >
+      {(suggestion, index) => (
         <SuggestionText
-          key={i}
-          selected={suggestionIndex === i + offsetIndex}
-          commandWidth={state.commandWidth}
+          selected={suggestionIndex === index}
+          commandWidth={commandWidth}
           maxWidth={maxWidth}
           disabled={suggestion.disabled}
           disabledReason={suggestion.disabledReason}
@@ -212,11 +190,8 @@ export function InputSuggestions(): ReactNode {
         >
           {suggestion}
         </SuggestionText>
-      ))}
-      <Text color={Color.DISABLED_FG}>
-        {itemsAfter > 0 ? `  +${itemsAfter} more` : '  ...'}
-      </Text>
-    </Box>
+      )}
+    </SelectionWindowList>
   );
 }
 

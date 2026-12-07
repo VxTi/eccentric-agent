@@ -1,15 +1,13 @@
-import type {
-  EventHandler,
-  WheelDirection,
-  WheelEvent,
-} from '../../lib/events/types';
+import type { EventHandler, WheelEvent } from '../../lib/events/types';
 import { useEffect, useRef } from 'react';
 import { useEventWrapper } from '../context/input-event-context';
 
 const SCROLL_STEP = 1;
 
-export interface ScrollEvent {
-  direction: WheelDirection;
+export interface ScrollEvent extends Pick<
+  WheelEvent,
+  'stopPropagating' | 'direction'
+> {
   mouseX: number;
   mouseY: number;
   scrollDy: number;
@@ -54,7 +52,12 @@ export function useScroll(callback: ScrollCallback, config?: ScrollHookConfig) {
   useEffect(() => {
     let lastScrollTimeMs = -1;
 
-    const listener: EventHandler<WheelEvent> = ({ direction, x, y }) => {
+    const listener: EventHandler<WheelEvent> = ({
+      direction,
+      x,
+      y,
+      stopPropagating,
+    }) => {
       const now = Date.now();
       const dt = lastScrollTimeMs === -1 ? 0 : now - lastScrollTimeMs;
       lastScrollTimeMs = now;
@@ -66,6 +69,7 @@ export function useScroll(callback: ScrollCallback, config?: ScrollHookConfig) {
         mouseX: x,
         mouseY: y,
         scrollDy,
+        stopPropagating,
       });
     };
 
