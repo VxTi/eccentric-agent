@@ -1,15 +1,9 @@
-import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import tsconfigPaths from 'vite-tsconfig-paths';
 
 export default defineConfig({
-  plugins: [react()],
-  resolve: {
-    alias: {
-      '@/utils': path.resolve(__dirname, 'src/lib/utils'),
-      '@__testutils__': path.resolve(__dirname, 'src/__testutils__'),
-    },
-  },
+  plugins: [tsconfigPaths(), react()],
   test: {
     pool: 'forks',
     environment: 'node',
