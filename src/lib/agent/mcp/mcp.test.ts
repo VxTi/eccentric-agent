@@ -1,14 +1,14 @@
+import { stubMessaging } from '@__testutils__/messaging-mock';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessageType } from '../../types/messages';
 import type { mcp } from './types';
 
-const { connectMock } = vi.hoisted(() => ({ connectMock: vi.fn() }));
-const emitMessageMock = vi.fn<(message: unknown) => void>();
-
-vi.mock('../../events/emitters/messaging', () => ({
-  debug: vi.fn(),
-  emitMessage: (message: unknown) => emitMessageMock(message),
+const { connectMock, emitted } = vi.hoisted(() => ({
+  connectMock: vi.fn(),
+  emitted: [] as unknown[],
 }));
+
+vi.mock('../../events/emitters/messaging', () => stubMessaging(emitted));
 
 vi.mock('@modelcontextprotocol/client', () => ({
   Client: class {
@@ -72,7 +72,7 @@ function hangingClient(): Client {
 
 beforeEach(() => {
   connectMock.mockReset();
-  emitMessageMock.mockClear();
+  emitted.length = 0;
 });
 
 describe('loadMcpConfig', () => {
@@ -102,8 +102,8 @@ describe('loadMcpConfig', () => {
         sourcePath: `${testCwd}/.agents/mcp.json`,
       },
     ]);
-    const failureMessage = emitMessageMock.mock.calls
-      .map(([message]) => message as { content: string })
+    const failureMessage = emitted
+      .map(message => message as { content: string })
       .find(message => message.content.includes('broken'));
     expect(failureMessage).toMatchObject({
       type: MessageType.GENERIC,
@@ -127,7 +127,7 @@ describe('loadMcpConfig', () => {
 
     expect(servers[0]).toBeInstanceOf(MCP);
     expect(servers[0]!.params.name).toBe('weather');
-    expect(emitMessageMock).not.toHaveBeenCalled();
+    expect(emitted).toHaveLength(0);
   });
 
   it('passes through the disabled list from discovery unchanged', async () => {
@@ -152,7 +152,7 @@ describe('loadMcpConfig', () => {
     );
 
     expect(passed).toEqual(disabled);
-    expect(emitMessageMock).not.toHaveBeenCalled();
+    expect(emitted).toHaveLength(0);
   });
 });
 

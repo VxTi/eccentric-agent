@@ -7,6 +7,10 @@ import {
   DeferredTaskStatus,
   MessageType,
 } from '../../../types/messages';
+// Imported before the store below: the store import kicks off the module cycle
+// that reaches emitters/messaging, whose vi.mock factory (hoisted to run during
+// that evaluation) needs this binding to already be initialized.
+import { recordEmitMessage } from '@__testutils__/messaging-mock';
 // Enter through the store first: delegate-task -> tools/registry -> Agent ->
 // state/index forms a cycle, and the store must be the module that kicks off
 // that evaluation (as the app does), otherwise the registry sees a half-built
@@ -22,18 +26,9 @@ const { emitted } = vi.hoisted(() => ({
   emitted: [] as EmittableMessage[],
 }));
 
-vi.mock('../../../../lib/events/emitters/messaging', async importOriginal => {
-  const actual =
-    await importOriginal<
-      typeof import('../../../../lib/events/emitters/messaging')
-    >();
-  return {
-    ...actual,
-    emitMessage: vi.fn((message: EmittableMessage) => {
-      emitted.push(message);
-    }),
-  };
-});
+vi.mock('../../../../lib/events/emitters/messaging', importOriginal =>
+  recordEmitMessage(emitted, importOriginal)
+);
 
 /** One recorded `SubAgent` construction, in arrival order. */
 interface SubAgentCall {

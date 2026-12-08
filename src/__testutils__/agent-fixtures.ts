@@ -1,6 +1,8 @@
 import type { LanguageModelResponseMetadata, ModelMessage } from 'ai';
 import { Agent } from '../lib/agent/agent';
-import { SkillInclusion, type AgentSkill } from '../lib/agent/skills/model';
+import { AgentBase } from '../lib/agent/agent-base';
+import { Modality, type ModelDefinition } from '../lib/agent/model-catalogue';
+import { type AgentSkill, SkillInclusion } from '../lib/agent/skills/model';
 
 /** A streamText result whose promises resolve immediately and carry nothing. */
 export function mockSuccessfulStream(
@@ -73,4 +75,33 @@ export function useSkillResponse(skill: AgentSkill): ResponseModelMessage[] {
       ],
     },
   ];
+}
+
+export function mockModelDefinition(
+  updates: Partial<ModelDefinition> = {}
+): ModelDefinition {
+  return {
+    id: 'test-model',
+    label: 'Test Model',
+    contextWindow: 128_000,
+    modalities: [Modality.TEXT],
+    ...updates,
+  };
+}
+
+/** Subclass is required because `AgentBase`'s constructor is protected. */
+class FixtureAgent extends AgentBase {
+  constructor(modalities: [Modality, ...Modality[]]) {
+    super({
+      signal: new AbortController().signal,
+      cwd: '/tmp/eccentric-agent-tests',
+    });
+    this.model = mockModelDefinition({ modalities });
+  }
+}
+
+export function testAgent(
+  modalities: [Modality, ...Modality[]] = [Modality.TEXT]
+): AgentBase {
+  return new FixtureAgent(modalities);
 }

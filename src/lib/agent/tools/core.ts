@@ -1,18 +1,41 @@
 import type { Notifier, NotifierChannel } from '../../events/notifier';
-import { tool as createTool, type Tool, type ToolSet } from 'ai';
+import {
+  tool as aiSdk_createTool,
+  type JSONValue,
+  type Tool,
+  type ToolResultPart,
+  type ToolSet,
+} from 'ai';
+import { isNil, isNonEmptyArray } from '@vxti/typed';
 import chalk from 'chalk';
 import { v7 as uuid } from 'uuid';
 import { basicHighlightFormatting } from '../../../rendering/terminal-markdown-renderer/markdown-renderer';
 import { emitMessage } from '../../events/emitters/messaging';
 import { requestUserInput } from '../../events/emitters/user-input';
-import { Result } from '@/utils';
+import { type ErrorResult, type SuccessResult, Result } from '@/utils';
 import { MessageType } from '../../types/messages';
 import type { AgentBase } from '../agent-base';
+import type { Modality } from '../model-catalogue';
 import {
   type SomeTool,
+  type ToolArtifact,
   type ToolChannelParams,
   ToolSelectionOption,
 } from './tool-definition';
+
+/**
+ * The success payload a tool's `handle` produces: the model-facing `data`,
+ * channel-only `context`, and optional binary `artifacts`.
+ */
+interface ToolExecutionPayload {
+  data: object;
+  context?: object;
+  artifacts?: ToolArtifact[];
+}
+
+export type ToolExecutionResult =
+  | SuccessResult<ToolExecutionPayload>
+  | ErrorResult<string>;
 
 interface ToolApproval {
   approved: true;
@@ -109,17 +132,100 @@ export async function approveToolUse({
   return { approved: true };
 }
 
+/**
+ * The tool's required modalities that the given model does not support.
+ * Empty when the tool has no requirement (or an empty one).
+ */
+function getMissingModalities(
+  tool: SomeTool,
+  modalities: Modality[]
+): Modality[] {
+  const required = tool.requiresModality;
+  if (isNil(required) || required.length === 0) return [];
+  return required.filter(modality => !modalities.includes(modality));
+}
+
+/**
+ * Whether the tool may run for a model exposing `modalities`: a tool without a
+ * requirement always passes, otherwise every required modality must be
+ * supported by the model.
+ */
+export function supportsRequiredModalities(
+  tool: SomeTool,
+  modalities: Modality[]
+): boolean {
+  return getMissingModalities(tool, modalities).length === 0;
+}
+
+function makeUnmetModalityReason(
+  tool: SomeTool,
+  modalities: Modality[]
+): string {
+  const listed = getMissingModalities(tool, modalities)
+    .map(modality => `\`${modality}\``)
+    .join(', ');
+  return `Tool \`${tool.name}\` requires ${listed} modality support, which the selected model does not provide.`;
+}
+
+/**
+ * Maps a tool execution result to what the model sees for the tool call:
+ * `data` as JSON — or, when the result carries artifacts, the JSON-serialized
+ * `data` followed by one file part per artifact. `context` is channel-only
+ * metadata and never reaches the model.
+ */
+function toModelToolOutput({
+  output,
+}: {
+  output: ToolExecutionResult;
+}): ToolResultPart['output'] {
+  if (!output.ok) {
+    return { type: 'json', value: output };
+  }
+  const { data, artifacts } = output.data;
+  if (!isNonEmptyArray(artifacts)) {
+    return { type: 'json', value: toJsonValue(data) };
+  }
+  return {
+    type: 'content',
+    value: [
+      { type: 'text', text: JSON.stringify(data) },
+      ...artifacts.map(artifact => toFileContentPart(artifact)),
+    ],
+  };
+}
+
+/**
+ * Round-trips through JSON so an arbitrary tool payload satisfies the SDK's
+ * `JSONValue`: `JSON.parse` is typed `any`, so this is the single audited
+ * boundary where tool output is narrowed to a JSON value.
+ */
+function toJsonValue(value: object): JSONValue {
+  return JSON.parse(JSON.stringify(value)) as JSONValue;
+}
+
+function toFileContentPart(artifact: ToolArtifact): {
+  type: 'file';
+  data: { type: 'data'; data: string };
+  mediaType: string;
+} {
+  return {
+    type: 'file',
+    data: { type: 'data', data: artifact.data },
+    mediaType: artifact.mimeType,
+  };
+}
+
 export function makeToolSet(
   tools: SomeTool[],
   notifier: Notifier,
   signal: AbortSignal,
   agent: AgentBase
 ): ToolSet {
+  const { modalities } = agent.model;
   return Object.fromEntries(
-    tools.map(tool => [
-      tool.internalName,
-      makeTool(tool, notifier, signal, agent),
-    ])
+    tools
+      .filter(tool => supportsRequiredModalities(tool, modalities))
+      .map(tool => [tool.internalName, makeTool(tool, notifier, signal, agent)])
   );
 }
 
@@ -129,11 +235,15 @@ function makeTool(
   signal: AbortSignal,
   agent: AgentBase
 ): Tool {
-  const { description, inputSchema, outputSchema, name } = tool;
-  return createTool({
+  const { description, inputSchema, name } = tool;
+  // `outputSchema` is deliberately not forwarded: `execute` resolves to a
+  // `Result` envelope, so the tool's `TOut` schema would no longer describe
+  // what the SDK sees as the tool output — and it would not type-check
+  // against the `ToolExecutionResult` OUTPUT generic below.
+  return aiSdk_createTool<unknown, ToolExecutionResult, Record<string, never>>({
     description,
     inputSchema,
-    outputSchema,
+    toModelOutput: ({ output }) => toModelToolOutput({ output }),
     execute: async (input: unknown) => {
       const toolCallId = uuid();
 
@@ -151,6 +261,16 @@ function makeTool(
           });
         }
       );
+
+      // Safety net for a stale toolset reused after a model switch: the
+      // toolset is filtered at build time, but `agent.model` is re-checked
+      // here so an unmet tool can never execute.
+      if (!supportsRequiredModalities(tool, agent.model.modalities)) {
+        const reason = makeUnmetModalityReason(tool, agent.model.modalities);
+        channel.notify({ failure: true, loading: false, content: reason });
+        notifier.unsubscribe(toolCallId);
+        return Result.Error(reason);
+      }
 
       const quiet = tool.quiet === true;
 
@@ -203,10 +323,9 @@ function makeTool(
 
       notifier.unsubscribe(toolCallId);
 
-      // Exclude metadata from result to omit from model context window.
-      // Metadata is only present for passing data between functions within the same tool
-      if (result.ok) return result.data.data;
-
+      // The full `Result` is returned and `toModelOutput` decides what the
+      // model sees: `data` only — `context` stays internal to the tool and
+      // artifacts are delivered as file parts rather than raw JSON.
       return result;
     },
   });

@@ -4,8 +4,9 @@ import type { MessagePart, ToolCallMessage } from '../../types/messages';
 import type { NotifierChannel } from '../../events/notifier';
 import type { MakeOptional } from '../../types/types';
 import type { AgentBase } from '../agent-base';
-import { isBoolean, isNumber, isObject, isString } from 'lodash-es';
 import type { Result } from '@/utils';
+import type { Modality } from '../model-catalogue';
+import { isBoolean, isNumber, isObject, isString } from 'lodash-es';
 import chalk from 'chalk';
 
 export const enum ToolSelectionOption {
@@ -33,8 +34,23 @@ export const DEFAULT_APPROVAL_OPTIONS: ApprovalRequest = {
   ],
 };
 
+export interface ToolArtifact {
+  /**
+   * Artifact kind; more kinds (audio, video) may be added later.
+   */
+  type: 'image';
+  /**
+   * IANA media type of the artifact payload, e.g. image/png.
+   */
+  mimeType: string;
+  /**
+   * Payload encoded as base64.
+   */
+  data: string;
+}
+
 export type ToolCallResult<TData, TContext> = Result<
-  { data: TData; context?: TContext },
+  { data: TData; context?: TContext; artifacts?: ToolArtifact[] },
   string
 >;
 
@@ -61,6 +77,12 @@ export interface IToolDefinition<
    * Whether the tool should be executed quietly
    */
   readonly quiet?: boolean;
+
+  /**
+   * Modalities the currently selected model must support for this tool to be
+   * invocable. Tools with unmet modalities are excluded from the toolset.
+   */
+  readonly requiresModality?: Modality[];
 
   /**
    * @returns {@link DEFAULT_APPROVAL_OPTIONS} if not provided upon tool creation

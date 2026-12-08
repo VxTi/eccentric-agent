@@ -1,16 +1,22 @@
+import { mockModelDefinition, testAgent } from '@__testutils__/agent-fixtures';
+import {
+  executeTool,
+  makeTestTool,
+  RecordingNotifier,
+  type TestToolOverrides,
+} from '@__testutils__/tool-fixtures';
+import { type ToolSet } from 'ai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ToolSet } from 'ai';
-import * as z from 'zod';
-import { Notifier, type NotifierChannel } from '../../events/notifier';
 import { Result } from '@/utils';
 import { type EmittableMessage, MessageType } from '../../types/messages';
-import type { AgentBase } from '../agent-base';
-import { makeToolSet } from './core';
+import { type AgentBase } from '../agent-base';
+import { Modality } from '../model-catalogue';
 import {
-  createTool,
-  ToolSelectionOption,
-  type SomeTool,
-} from './tool-definition';
+  makeToolSet,
+  supportsRequiredModalities,
+  type ToolExecutionResult,
+} from './core';
+import { type SomeTool, ToolSelectionOption } from './tool-definition';
 
 const { emitted, requestUserInputMock } = vi.hoisted(() => ({
   emitted: [] as EmittableMessage[],
@@ -18,124 +24,114 @@ const { emitted, requestUserInputMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../events/emitters/messaging', async importOriginal => {
-  const actual =
-    await importOriginal<typeof import('../../events/emitters/messaging')>();
-  return {
-    ...actual,
-    emitMessage: vi.fn((message: EmittableMessage) => {
-      emitted.push(message);
-    }),
-  };
+  const { recordEmitMessage } = await import('@__testutils__/messaging-mock');
+  return recordEmitMessage(emitted, importOriginal);
 });
 
 vi.mock('../../events/emitters/user-input', () => ({
   requestUserInput: requestUserInputMock,
 }));
 
-class RecordingNotifier extends Notifier {
-  public readonly messages: unknown[] = [];
+const agent = testAgent([Modality.TEXT, Modality.IMAGE]);
 
-  public override subscribe<T>(
-    channelId: string,
-    cb: (message: T) => void
-  ): NotifierChannel<T> {
-    return super.subscribe(channelId, (message: T) => {
-      this.messages.push(message);
-      cb(message);
-    });
-  }
-}
+const textOnlyAgent = testAgent([Modality.TEXT]);
 
-const agent = {} as unknown as AgentBase;
-
-const loudTool = createTool({
+const loudTool = makeTestTool({
   internalName: 'loud_tool',
   name: 'Loud Tool',
   description: 'A tool that notifies',
-  inputSchema: z.object({}),
-  outputSchema: z.object({ ok: z.boolean() }),
-  handle: () => Result.Ok({ data: { ok: true } }),
   inputToString: () => 'loud input notice',
   outputToString: () => 'loud output notice',
 });
 
-const quietTool = createTool({
+const quietTool = makeTestTool({
   internalName: 'quiet_tool',
   name: 'Quiet Tool',
   description: 'A quiet tool',
   quiet: true,
-  inputSchema: z.object({}),
-  outputSchema: z.object({ ok: z.boolean() }),
-  handle: () => Result.Ok({ data: { ok: true } }),
   inputToString: () => 'quiet input notice',
   outputToString: () => 'quiet output notice',
 });
 
-const quietFailingTool = createTool({
+const quietFailingTool = makeTestTool({
   internalName: 'quiet_failing_tool',
   name: 'Quiet Failing Tool',
   description: 'A quiet tool that fails',
   quiet: true,
-  inputSchema: z.object({}),
-  outputSchema: z.object({ ok: z.boolean() }),
   handle: () => Result.Error('boom'),
   inputToString: () => 'quiet failing input notice',
   outputToString: () => 'quiet failing output notice',
 });
 
-const approvalTool = createTool({
-  internalName: 'approval_tool',
+const approvalOverrides = {
   name: 'Approval Tool',
   description: 'A tool that requires approval',
-  inputSchema: z.object({}),
-  outputSchema: z.object({ ok: z.boolean() }),
-  handle: () => Result.Ok({ data: { ok: true } }),
-  inputToString: () => 'approval input notice',
-  outputToString: () => 'approval output notice',
   requiresApproval: () => true,
   onOptionSelect: ({ option }) => option,
+  inputToString: () => 'approval input notice',
+  outputToString: () => 'approval output notice',
+} satisfies TestToolOverrides;
+
+const approvalTool = makeTestTool({
+  ...approvalOverrides,
+  internalName: 'approval_tool',
 });
 
-async function executeTool(toolSet: ToolSet, internalName: string) {
-  const execute = toolSet[internalName]!.execute as unknown as (
-    input: unknown
-  ) => Promise<unknown>;
-  return execute({});
+const imageToolHandle = vi.fn(() => Result.Ok({ data: { ok: true } }));
+
+const imageTool = makeTestTool({
+  internalName: 'image_tool',
+  name: 'Image Tool',
+  description: 'A tool that requires image support',
+  requiresModality: [Modality.IMAGE],
+  handle: imageToolHandle,
+  inputToString: () => 'image input notice',
+  outputToString: () => 'image output notice',
+});
+
+const artifactTool = makeTestTool({
+  internalName: 'artifact_tool',
+  name: 'Artifact Tool',
+  description: 'A tool that returns image artifacts',
+  handle: () =>
+    Result.Ok({
+      data: { ok: true },
+      context: { internal: 'detail' },
+      artifacts: [{ type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' }],
+    }),
+  inputToString: () => 'artifact input notice',
+  outputToString: () => 'artifact output notice',
+});
+
+function buildToolSet(
+  tools: SomeTool[],
+  agent: AgentBase,
+  notifier: RecordingNotifier = new RecordingNotifier()
+): ToolSet {
+  return makeToolSet(tools, notifier, new AbortController().signal, agent);
 }
 
 describe('makeToolSet quiet flag', () => {
   it('a loud tool notifies its input and output messages', async () => {
     const notifier = new RecordingNotifier();
-    const toolSet = makeToolSet(
-      [loudTool] as SomeTool[],
-      notifier,
-      new AbortController().signal,
-      agent
-    );
+    const toolSet = buildToolSet([loudTool], agent, notifier);
 
     await executeTool(toolSet, 'loud_tool');
 
     expect(notifier.messages).toHaveLength(2);
-    const [inputNotice, outputNotice] = notifier.messages as [
-      { loading: boolean; content: string },
-      { loading: boolean; content: string },
-    ];
-    expect(inputNotice).toMatchObject({
+    expect(notifier.messages[0]).toMatchObject({
       loading: true,
       content: 'loud input notice',
     });
-    expect(outputNotice.loading).toBe(false);
-    expect(outputNotice.content).toContain('loud output notice');
+    expect(notifier.messages[1]).toMatchObject({
+      loading: false,
+      content: expect.stringContaining('loud output notice'),
+    });
   });
 
   it('a quiet tool notifies nothing', async () => {
     const notifier = new RecordingNotifier();
-    const toolSet = makeToolSet(
-      [quietTool] as SomeTool[],
-      notifier,
-      new AbortController().signal,
-      agent
-    );
+    const toolSet = buildToolSet([quietTool], agent, notifier);
 
     await executeTool(toolSet, 'quiet_tool');
 
@@ -144,12 +140,7 @@ describe('makeToolSet quiet flag', () => {
 
   it('a quiet tool that fails still notifies', async () => {
     const notifier = new RecordingNotifier();
-    const toolSet = makeToolSet(
-      [quietFailingTool] as SomeTool[],
-      notifier,
-      new AbortController().signal,
-      agent
-    );
+    const toolSet = buildToolSet([quietFailingTool], agent, notifier);
 
     await executeTool(toolSet, 'quiet_failing_tool');
 
@@ -165,18 +156,18 @@ describe('makeToolSet message routing', () => {
 
   it('ordinary input and output notifications emit TOOL_CALL rows stamped with the internal tool name', async () => {
     const notifier = new RecordingNotifier();
-    const toolSet = makeToolSet(
-      [loudTool] as SomeTool[],
-      notifier,
-      new AbortController().signal,
-      agent
-    );
+    const toolSet = buildToolSet([loudTool], agent, notifier);
 
     await executeTool(toolSet, 'loud_tool');
 
     const toolCalls = emitted.filter(
-      message => message.type === MessageType.TOOL_CALL
-    ) as Array<{ toolCallId: string; content: string }>;
+      (
+        message
+      ): message is Extract<
+        EmittableMessage,
+        { type: MessageType.TOOL_CALL }
+      > => message.type === MessageType.TOOL_CALL
+    );
 
     expect(toolCalls).toHaveLength(2);
     expect(toolCalls[0]).toMatchObject({
@@ -202,24 +193,15 @@ describe('makeToolSet approval denial', () => {
       { value: ToolSelectionOption.DENY },
     ]);
     const notifier = new RecordingNotifier();
-    const toolSet = makeToolSet(
-      [approvalTool] as SomeTool[],
-      notifier,
-      new AbortController().signal,
-      agent
-    );
+    const toolSet = buildToolSet([approvalTool], agent, notifier);
 
-    const result = (await executeTool(toolSet, 'approval_tool')) as {
-      ok: boolean;
-    };
+    const result = await executeTool(toolSet, 'approval_tool');
 
     expect(result.ok).toBe(false);
-    const last = notifier.messages.at(-1) as {
-      loading: boolean;
-      content: string;
-    };
-    expect(last.loading).toBe(false);
-    expect(last.content).toContain('denied');
+    expect(notifier.messages.at(-1)).toMatchObject({
+      loading: false,
+      content: expect.stringContaining('denied'),
+    });
   });
 
   it('a cancelled approval emits a terminal loading:false notification', async () => {
@@ -227,23 +209,209 @@ describe('makeToolSet approval denial', () => {
       { value: ToolSelectionOption.ALLOW, cancelled: true },
     ]);
     const notifier = new RecordingNotifier();
-    const toolSet = makeToolSet(
-      [approvalTool] as SomeTool[],
-      notifier,
-      new AbortController().signal,
-      agent
-    );
+    const toolSet = buildToolSet([approvalTool], agent, notifier);
 
-    const result = (await executeTool(toolSet, 'approval_tool')) as {
-      ok: boolean;
-    };
+    const result = await executeTool(toolSet, 'approval_tool');
 
     expect(result.ok).toBe(false);
-    const last = notifier.messages.at(-1) as {
-      loading: boolean;
-      content: string;
-    };
-    expect(last.loading).toBe(false);
-    expect(last.content).toContain('cancelled');
+    expect(notifier.messages.at(-1)).toMatchObject({
+      loading: false,
+      content: expect.stringContaining('cancelled'),
+    });
+  });
+});
+
+describe('supportsRequiredModalities', () => {
+  it('accepts a tool without a modality requirement', () => {
+    expect(supportsRequiredModalities(loudTool, [Modality.TEXT])).toBe(true);
+  });
+
+  it('accepts a tool whose required modalities are all supported', () => {
+    const modalities = [Modality.TEXT, Modality.IMAGE];
+    expect(supportsRequiredModalities(imageTool, modalities)).toBe(true);
+  });
+
+  it('rejects a tool with any unsupported required modality', () => {
+    expect(supportsRequiredModalities(imageTool, [Modality.TEXT])).toBe(false);
+  });
+
+  it('accepts a tool with an empty requirement list', () => {
+    const noRequirements = { ...imageTool, requiresModality: [] };
+    expect(supportsRequiredModalities(noRequirements, [])).toBe(true);
+  });
+});
+
+describe('makeToolSet modality gating', () => {
+  it('includes an image-requiring tool when the model supports images', () => {
+    const toolSet = buildToolSet([imageTool], agent);
+
+    expect(Object.keys(toolSet)).toContain('image_tool');
+  });
+
+  it('excludes an image-requiring tool when the model is text-only', () => {
+    const toolSet = buildToolSet([imageTool], textOnlyAgent);
+
+    expect(Object.keys(toolSet)).not.toContain('image_tool');
+  });
+
+  it('still includes modality-free tools for a text-only model', () => {
+    const toolSet = buildToolSet([loudTool], textOnlyAgent);
+
+    expect(Object.keys(toolSet)).toContain('loud_tool');
+  });
+});
+
+describe('makeToolSet modality safety guard', () => {
+  it('refuses to run an unmet tool that survived in a stale toolset', async () => {
+    const staleAgent = testAgent([Modality.TEXT, Modality.IMAGE]);
+    const notifier = new RecordingNotifier();
+    const toolSet = buildToolSet([imageTool], staleAgent, notifier);
+    // The model switches to a text-only model after the toolset was built.
+    staleAgent.model = mockModelDefinition({ modalities: [Modality.TEXT] });
+
+    const result = await executeTool(toolSet, 'image_tool');
+
+    expect(imageToolHandle).not.toHaveBeenCalled();
+    expect(result.ok).toBe(false);
+    expect(notifier.messages.at(-1)).toMatchObject({
+      failure: true,
+      loading: false,
+      content: expect.stringContaining('image'),
+    });
+  });
+
+  it('blocks an unmet tool before prompting for approval', async () => {
+    requestUserInputMock.mockReset();
+    const staleAgent = testAgent([Modality.TEXT, Modality.IMAGE]);
+    const guardedApprovalTool = makeTestTool({
+      ...approvalOverrides,
+      internalName: 'guarded_approval_tool',
+      requiresModality: [Modality.IMAGE],
+    });
+    const notifier = new RecordingNotifier();
+    const toolSet = buildToolSet([guardedApprovalTool], staleAgent, notifier);
+    staleAgent.model = mockModelDefinition({ modalities: [Modality.TEXT] });
+
+    const result = await executeTool(toolSet, 'guarded_approval_tool');
+
+    expect(result.ok).toBe(false);
+    expect(requestUserInputMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('makeTool toModelOutput', () => {
+  function getModelOutput(
+    toolSet: ToolSet,
+    internalName: string,
+    output: unknown
+  ) {
+    const { toModelOutput } = toolSet[internalName]!;
+    return toModelOutput?.({ toolCallId: 'call_1', input: {}, output });
+  }
+
+  it('execute returns the full payload, artifacts and context included', async () => {
+    const toolSet = buildToolSet([artifactTool], agent);
+
+    const result = await executeTool(toolSet, 'artifact_tool');
+
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        data: { ok: true },
+        context: { internal: 'detail' },
+        artifacts: [{ type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' }],
+      },
+    });
+  });
+
+  it('maps artifacts to a text part plus one file part per artifact', () => {
+    const toolSet = buildToolSet([artifactTool], agent);
+    const output = {
+      ok: true,
+      data: {
+        data: { ok: true },
+        context: { internal: 'detail' },
+        artifacts: [{ type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' }],
+      },
+    } satisfies ToolExecutionResult;
+
+    const modelOutput = getModelOutput(toolSet, 'artifact_tool', output);
+
+    expect(modelOutput).toEqual({
+      type: 'content',
+      value: [
+        { type: 'text', text: JSON.stringify({ ok: true }) },
+        {
+          type: 'file',
+          data: { type: 'data', data: 'aGVsbG8=' },
+          mediaType: 'image/png',
+        },
+      ],
+    });
+    expect(JSON.stringify(modelOutput)).not.toContain('detail');
+  });
+
+  it('maps artifact-free output to json and never leaks context', () => {
+    const toolSet = buildToolSet([loudTool], agent);
+    const output = {
+      ok: true,
+      data: { data: { ok: true }, context: { internal: 'detail' } },
+    } satisfies ToolExecutionResult;
+
+    const modelOutput = getModelOutput(toolSet, 'loud_tool', output);
+
+    expect(modelOutput).toEqual({ type: 'json', value: { ok: true } });
+    expect(JSON.stringify(modelOutput)).not.toContain('detail');
+  });
+
+  it('passes a handle failure through as json', async () => {
+    const notifier = new RecordingNotifier();
+    const toolSet = buildToolSet([quietFailingTool], agent, notifier);
+
+    const output = await executeTool(toolSet, 'quiet_failing_tool');
+    const modelOutput = getModelOutput(toolSet, 'quiet_failing_tool', output);
+
+    expect(modelOutput).toEqual({
+      type: 'json',
+      value: { ok: false, error: 'boom' },
+    });
+  });
+
+  it('maps every failure shape the execute path can produce to json without throwing', async () => {
+    const failingSet = buildToolSet([quietFailingTool], agent);
+    const handleFailure = await executeTool(failingSet, 'quiet_failing_tool');
+
+    requestUserInputMock.mockReset();
+    requestUserInputMock.mockResolvedValue([
+      { value: ToolSelectionOption.DENY },
+    ]);
+    const deniedSet = buildToolSet([approvalTool], agent);
+    const approvalDenied = await executeTool(deniedSet, 'approval_tool');
+
+    const staleAgent = testAgent([Modality.TEXT, Modality.IMAGE]);
+    const staleSet = buildToolSet([imageTool], staleAgent);
+    staleAgent.model = mockModelDefinition({ modalities: [Modality.TEXT] });
+    const staleGuard = await executeTool(staleSet, 'image_tool');
+
+    expect(handleFailure).toEqual({ ok: false, error: 'boom' });
+    expect(() =>
+      getModelOutput(failingSet, 'quiet_failing_tool', handleFailure)
+    ).not.toThrow();
+
+    const failureCases = [
+      {
+        toolSet: deniedSet,
+        internalName: 'approval_tool',
+        output: approvalDenied,
+      },
+      { toolSet: staleSet, internalName: 'image_tool', output: staleGuard },
+    ] as const;
+
+    for (const { toolSet, internalName, output } of failureCases) {
+      expect(getModelOutput(toolSet, internalName, output)).toEqual({
+        type: 'json',
+        value: { ok: false, error: expect.any(String) },
+      });
+    }
   });
 });

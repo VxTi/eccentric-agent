@@ -15,6 +15,10 @@ export type Result<Success, Error = string> =
   | SuccessResult<Success>
   | ErrorResult<Error>;
 
+export function extractErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 export const Result = {
   Ok: <T = undefined>(data: T): SuccessResult<T> => ({ ok: true, data }),
   Error: <T>(error: T): ErrorResult<T> => ({ ok: false, error }),
@@ -25,7 +29,7 @@ export const Result = {
     try {
       return await callback();
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = extractErrorMessage(err);
       return Result.Error(message) as TRes;
     }
   },

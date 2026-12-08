@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+import { stubMessaging } from '@__testutils__/messaging-mock';
 import type { mcp } from './types';
 
 const testCwd = '/project';
@@ -10,16 +11,14 @@ const missingEnvVar = 'ECA_PROBE_MISSING_SECRET';
 const presentEnvVar = 'ECA_PROBE_PRESENT_SECRET';
 
 const mcpFilePathsRef: { current?: { user?: string; project?: string } } = {};
-const emitMessageMock = vi.fn<(message: unknown) => void>();
+const { emitted } = vi.hoisted(() => ({ emitted: [] as unknown[] }));
 
 vi.mock('../config/discovery', () => ({
   getMcpFilePaths: (cwd: string) =>
     cwd === testCwd ? (mcpFilePathsRef.current ?? {}) : {},
 }));
 
-vi.mock('../../events/messaging', () => ({
-  emitMessage: (message: unknown) => emitMessageMock(message),
-}));
+vi.mock('../../events/emitters/messaging', () => stubMessaging(emitted));
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
@@ -47,7 +46,7 @@ beforeEach(() => {
   resetFakeFs();
   delete process.env[missingEnvVar];
   delete process.env[presentEnvVar];
-  emitMessageMock.mockClear();
+  emitted.length = 0;
   mcpFilePathsRef.current = { project: mcpFilePath };
 });
 
@@ -94,7 +93,7 @@ describe('discoverMcpConfigs', () => {
 
     expect(configs.map(config => config.name)).toEqual(['weather']);
     expect(failures).toEqual([]);
-    expect(emitMessageMock).not.toHaveBeenCalled();
+    expect(emitted).toHaveLength(0);
   });
 
   it('collects explicitly disabled servers separately from enabled ones', async () => {

@@ -7,6 +7,7 @@ export * from './get-user-location';
 export * from './get-user-time';
 export * from './memory';
 export * from './prompt-user-options';
+export * from './screen-capture';
 export * from './shell';
 export * from './web-fetch';
 export * from './web-search';

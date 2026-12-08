@@ -5,6 +5,7 @@ import {
   promptUserOptions,
   replaceInFile,
   saveMemory,
+  screenCapture,
   shell,
 } from './tool-registry';
 import { subAgentTools } from './sub-agent-tools';
@@ -19,5 +20,6 @@ export const toolRegistry = [
   replaceInFile,
   createFile,
   saveMemory,
+  screenCapture,
   ...subAgentTools,
 ];

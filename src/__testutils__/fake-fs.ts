@@ -147,7 +147,7 @@ export function fakeNodeFsModule(actual: typeof NodeFs): unknown {
 
 export function fakeNodeFsPromisesModule(
   actual: typeof NodeFsPromises
-): unknown {
+): Record<string, unknown> {
   const overrides = {
     access: fakeFs.access,
     mkdir: fakeFs.mkdir,
