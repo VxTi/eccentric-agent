@@ -102,6 +102,23 @@ describe('extractMentionedPaths', () => {
   it('returns an empty array when there are no mentions', () => {
     expect(extractMentionedPaths('nothing referenced here')).toEqual([]);
   });
+
+  it('ignores @ inside words such as emails', () => {
+    expect(extractMentionedPaths('email luca@example.com please')).toEqual([]);
+  });
+
+  it('stops mentions at punctuation and brackets', () => {
+    expect(
+      extractMentionedPaths('annotate with @Component({...}) here')
+    ).toEqual(['Component']);
+  });
+
+  it('matches bare non-path tokens', () => {
+    expect(extractMentionedPaths('use @ts-ignore and ask @bob')).toEqual([
+      'ts-ignore',
+      'bob',
+    ]);
+  });
 });
 
 describe('retrieveFileExcerpts', () => {
@@ -159,6 +176,38 @@ describe('retrieveFileExcerpts', () => {
     expect(excerpt).not.toContain('wide.md (lines 1-40)');
   });
 
+  it('caps chunks per file so every mentioned file contributes', async () => {
+    writeFillerLinesFile(
+      'wide.md',
+      510,
+      {
+        4: 'line 5 quokka',
+        104: 'line 105 quokka quokka',
+        204: 'line 205 quokka quokka quokka',
+        314: 'line 315 quokka quokka quokka quokka',
+        404: 'line 405 quokka quokka quokka quokka quokka',
+        504: 'line 505 quokka quokka quokka quokka quokka quokka',
+      },
+      'w'
+    );
+    writeFillerLinesFile(
+      'small.md',
+      300,
+      { 39: 'line 40 quokka', 239: 'line 240 quokka' },
+      'w'
+    );
+
+    const excerpt = await retrieveFileExcerpts(
+      ['wide.md', 'small.md'],
+      'quokka',
+      fixtureDir
+    );
+
+    expect(excerpt).toContain('wide.md (lines');
+    expect(excerpt).toContain('small.md (lines');
+    expect(excerpt!.match(/\(lines /g)).toHaveLength(7);
+  });
+
   it('attaches the spans that fit the output budget and drops the rest', async () => {
     writeFillerLinesFile('loud.txt', 40, {}, 'wombat wombat wombat');
     writePaddedLinesFile('huge.txt', 45, 232);
@@ -185,10 +234,36 @@ describe('retrieveFileExcerpts', () => {
     expect(excerpt).not.toContain('missing.txt');
   });
 
-  it('returns undefined when no chunk matches the query', async () => {
+  it('falls back to the file head when no chunk matches', async () => {
+    const excerpt = await retrieveFileExcerpts(
+      ['a.txt'],
+      'zzzqqqxyzzy',
+      fixtureDir
+    );
+
+    expect(excerpt).toBeDefined();
+    expect(excerpt).toContain('a.txt (lines 1-1):');
+    expect(excerpt).toContain('completely unrelated ordinary words');
+  });
+
+  it('still attaches nothing when no readable file contributes', async () => {
     expect(
-      await retrieveFileExcerpts(['a.txt'], 'zzzqqqxyzzy', fixtureDir)
+      await retrieveFileExcerpts(['missing.txt'], 'anything', fixtureDir)
     ).toBeUndefined();
+  });
+
+  it('attaches the head of a zero-match file alongside matches from another file', async () => {
+    const excerpt = await retrieveFileExcerpts(
+      ['guide.txt', 'a.txt'],
+      'gamma',
+      fixtureDir
+    );
+
+    expect(excerpt).toContain('guide.txt (lines');
+    expect(excerpt).toContain('a.txt (lines 1-1):');
+    expect(excerpt!.indexOf('guide.txt (lines')).toBeLessThan(
+      excerpt!.indexOf('a.txt (lines 1-1)')
+    );
   });
 
   it('wraps the output in the attached-file-context block', async () => {
@@ -244,6 +319,22 @@ describe('retrieveFileExcerpts', () => {
     expect(excerpt!.match(/\(lines /g)).toHaveLength(1);
   });
 
+  it('does not strip words that merely contain a mention as a substring', async () => {
+    writeFillerLinesFile('a.ts', 80, {
+      54: 'line 55 data.ts module exports',
+    });
+
+    const excerpt = await retrieveFileExcerpts(
+      ['a.ts'],
+      'read data.ts and a.ts',
+      fixtureDir
+    );
+
+    expect(excerpt).toContain('data.ts module exports');
+    expect(excerpt).toContain('(lines 31-70)');
+    expect(excerpt).not.toContain('lines 1-40');
+  });
+
   it('falls back to the raw query when stripping mentions leaves it empty', async () => {
     writeContentFile('notes.md', 'notes hold the answer');
 
@@ -254,6 +345,22 @@ describe('retrieveFileExcerpts', () => {
     );
 
     expect(excerpt).toContain('notes hold the answer');
+  });
+
+  it('boosts chunks mentioning the file basename', async () => {
+    writeFillerLinesFile('notes.md', 100, {
+      54: 'line 55 notes overview',
+    });
+
+    const excerpt = await retrieveFileExcerpts(
+      ['notes.md'],
+      'explain the counter',
+      fixtureDir
+    );
+
+    expect(excerpt).toContain('line 55 notes overview');
+    expect(excerpt).toContain('(lines 31-70)');
+    expect(excerpt).not.toContain('lines 1-40');
   });
 
   it('deduplicates repeated paths', async () => {
