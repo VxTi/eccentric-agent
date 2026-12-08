@@ -74,7 +74,7 @@ export class Monitor {
    * `WindowInfo` entries.
    */
   async getWindows(): Promise<Result<WindowInfo[], string>> {
-    const unsupported = this.unsupportedError();
+    const unsupported = this.maybeMakeUnsupportedError();
     if (isNotNil(unsupported)) return Result.Error(unsupported);
 
     const listing = await runCapture(windowListCommandFor(process.platform));
@@ -88,7 +88,7 @@ export class Monitor {
    * screen-targeted monitor has no window dimensions.
    */
   async getDimensions(): Promise<Result<WindowBounds, string>> {
-    const unsupported = this.unsupportedError();
+    const unsupported = this.maybeMakeUnsupportedError();
     if (isNotNil(unsupported)) return Result.Error(unsupported);
 
     const target = this.target;
@@ -114,7 +114,7 @@ export class Monitor {
    * the screen itself.
    */
   async captureWindow(): Promise<Result<CaptureResult, string>> {
-    const unsupported = this.unsupportedError();
+    const unsupported = this.maybeMakeUnsupportedError();
     if (isNotNil(unsupported)) return Result.Error(unsupported);
 
     const tempFilePath = buildTempFilePath();
@@ -128,7 +128,7 @@ export class Monitor {
     }
   }
 
-  private unsupportedError(): Nullable<string> {
+  private maybeMakeUnsupportedError(): Nullable<string> {
     const platform = process.platform;
     return isSupportedPlatform(platform)
       ? undefined

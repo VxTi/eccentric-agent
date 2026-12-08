@@ -19,7 +19,7 @@ import {
   windowsRegionCapture,
   windowsWholeScreenCapture,
   windowsWindowListCommand,
-} from '../../../monitor';
+} from '../../../ui/monitor';
 import { screenCapture } from './screen-capture';
 
 const { execFileMock, unlinkMock, FAKE_TMP_DIR, FAKE_UUID } = vi.hoisted(

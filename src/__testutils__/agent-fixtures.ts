@@ -90,7 +90,7 @@ export function mockModelDefinition(
 }
 
 /** Subclass is required because `AgentBase`'s constructor is protected. */
-class FixtureAgent extends AgentBase {
+export class FixtureAgent extends AgentBase {
   constructor(modalities: [Modality, ...Modality[]]) {
     super({
       signal: new AbortController().signal,

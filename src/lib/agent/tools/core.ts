@@ -1,9 +1,15 @@
-import type { Notifier, NotifierChannel } from '../../events/notifier';
+import type { Notifier } from '../../events/notifier';
+import type {
+  ApproveToolUseProps,
+  FileContentPart,
+  ToolApprovalResult,
+  ToolExecutionResult,
+  ToolResultOutput,
+} from './common';
 import {
   tool as aiSdk_createTool,
   type JSONValue,
   type Tool,
-  type ToolResultPart,
   type ToolSet,
 } from 'ai';
 import { isNil, isNonEmptyArray } from '@vxti/typed';
@@ -12,7 +18,7 @@ import { v7 as uuid } from 'uuid';
 import { basicHighlightFormatting } from '../../../rendering/terminal-markdown-renderer/markdown-renderer';
 import { emitMessage } from '../../events/emitters/messaging';
 import { requestUserInput } from '../../events/emitters/user-input';
-import { type ErrorResult, type SuccessResult, Result } from '@/utils';
+import { Result } from '@/utils';
 import { MessageType } from '../../types/messages';
 import type { AgentBase } from '../agent-base';
 import type { Modality } from '../model-catalogue';
@@ -22,41 +28,6 @@ import {
   type ToolChannelParams,
   ToolSelectionOption,
 } from './tool-definition';
-
-/**
- * The success payload a tool's `handle` produces: the model-facing `data`,
- * channel-only `context`, and optional binary `artifacts`.
- */
-interface ToolExecutionPayload {
-  data: object;
-  context?: object;
-  artifacts?: ToolArtifact[];
-}
-
-export type ToolExecutionResult =
-  | SuccessResult<ToolExecutionPayload>
-  | ErrorResult<string>;
-
-interface ToolApproval {
-  approved: true;
-  reason?: never;
-}
-
-interface ToolRejection {
-  approved: false;
-  reason: string;
-}
-
-export type ToolApprovalResult = ToolApproval | ToolRejection;
-
-interface ApproveToolUseProps {
-  tool: SomeTool;
-  input: unknown;
-  channel: NotifierChannel<ToolChannelParams>;
-  signal?: AbortSignal;
-  timeoutMs?: number;
-  agent: AgentBase;
-}
 
 /**
  * Runs the approval flow for a single tool invocation: consults the tool's
@@ -130,89 +101,6 @@ export async function approveToolUse({
   }
 
   return { approved: true };
-}
-
-/**
- * The tool's required modalities that the given model does not support.
- * Empty when the tool has no requirement (or an empty one).
- */
-function getMissingModalities(
-  tool: SomeTool,
-  modalities: Modality[]
-): Modality[] {
-  const required = tool.requiresModality;
-  if (isNil(required) || required.length === 0) return [];
-  return required.filter(modality => !modalities.includes(modality));
-}
-
-/**
- * Whether the tool may run for a model exposing `modalities`: a tool without a
- * requirement always passes, otherwise every required modality must be
- * supported by the model.
- */
-export function supportsRequiredModalities(
-  tool: SomeTool,
-  modalities: Modality[]
-): boolean {
-  return getMissingModalities(tool, modalities).length === 0;
-}
-
-function makeUnmetModalityReason(
-  tool: SomeTool,
-  modalities: Modality[]
-): string {
-  const listed = getMissingModalities(tool, modalities)
-    .map(modality => `\`${modality}\``)
-    .join(', ');
-  return `Tool \`${tool.name}\` requires ${listed} modality support, which the selected model does not provide.`;
-}
-
-/**
- * Maps a tool execution result to what the model sees for the tool call:
- * `data` as JSON — or, when the result carries artifacts, the JSON-serialized
- * `data` followed by one file part per artifact. `context` is channel-only
- * metadata and never reaches the model.
- */
-function toModelToolOutput({
-  output,
-}: {
-  output: ToolExecutionResult;
-}): ToolResultPart['output'] {
-  if (!output.ok) {
-    return { type: 'json', value: output };
-  }
-  const { data, artifacts } = output.data;
-  if (!isNonEmptyArray(artifacts)) {
-    return { type: 'json', value: toJsonValue(data) };
-  }
-  return {
-    type: 'content',
-    value: [
-      { type: 'text', text: JSON.stringify(data) },
-      ...artifacts.map(artifact => toFileContentPart(artifact)),
-    ],
-  };
-}
-
-/**
- * Round-trips through JSON so an arbitrary tool payload satisfies the SDK's
- * `JSONValue`: `JSON.parse` is typed `any`, so this is the single audited
- * boundary where tool output is narrowed to a JSON value.
- */
-function toJsonValue(value: object): JSONValue {
-  return JSON.parse(JSON.stringify(value)) as JSONValue;
-}
-
-function toFileContentPart(artifact: ToolArtifact): {
-  type: 'file';
-  data: { type: 'data'; data: string };
-  mediaType: string;
-} {
-  return {
-    type: 'file',
-    data: { type: 'data', data: artifact.data },
-    mediaType: artifact.mimeType,
-  };
 }
 
 export function makeToolSet(
@@ -329,4 +217,83 @@ function makeTool(
       return result;
     },
   });
+}
+
+/**
+ * The tool's required modalities that the given model does not support.
+ * Empty when the tool has no requirement (or an empty one).
+ */
+function getMissingModalities(
+  tool: SomeTool,
+  modalities: Modality[]
+): Modality[] {
+  const required = tool.requiresModality;
+  if (isNil(required) || required.length === 0) return [];
+  return required.filter(modality => !modalities.includes(modality));
+}
+
+/**
+ * Whether the tool may run for a model exposing `modalities`: a tool without a
+ * requirement always passes, otherwise every required modality must be
+ * supported by the model.
+ */
+export function supportsRequiredModalities(
+  tool: SomeTool,
+  modalities: Modality[]
+): boolean {
+  return getMissingModalities(tool, modalities).length === 0;
+}
+
+function makeUnmetModalityReason(
+  tool: SomeTool,
+  modalities: Modality[]
+): string {
+  const listed = getMissingModalities(tool, modalities)
+    .map(modality => `\`${modality}\``)
+    .join(', ');
+  return `Tool \`${tool.name}\` requires ${listed} modality support, which the selected model does not provide.`;
+}
+
+/**
+ * Maps a tool execution result to what the model sees for the tool call:
+ * `data` as JSON — or, when the result carries artifacts, the JSON-serialized
+ * `data` followed by one file part per artifact. `context` is channel-only
+ * metadata and never reaches the model.
+ */
+function toModelToolOutput({
+  output,
+}: {
+  output: ToolExecutionResult;
+}): ToolResultOutput {
+  if (!output.ok) {
+    return { type: 'json', value: output };
+  }
+  const { data, artifacts } = output.data;
+  if (!isNonEmptyArray(artifacts)) {
+    return { type: 'json', value: toJsonValue(data) };
+  }
+  return {
+    type: 'content',
+    value: [
+      { type: 'text', text: JSON.stringify(data) },
+      ...artifacts.map(artifact => toFileContentPart(artifact)),
+    ],
+  };
+}
+
+/**
+ * Round-trips through JSON so an arbitrary tool payload satisfies the SDK's
+ * `JSONValue`: `JSON.parse` is typed `any`, so this is the single audited
+ * boundary where tool output is narrowed to a JSON value.
+ */
+function toJsonValue(value: object): JSONValue {
+  return JSON.parse(JSON.stringify(value)) as JSONValue;
+}
+
+function toFileContentPart(artifact: ToolArtifact): FileContentPart {
+  return {
+    type: 'file',
+    data: { type: 'data', data: artifact.data },
+    mediaType: artifact.mimeType,
+  };
 }

@@ -2,7 +2,7 @@ import { isNotNil } from '@vxti/typed';
 import chalk from 'chalk';
 import * as z from 'zod';
 import { Result } from '@/utils';
-import { Monitor } from '../../../monitor';
+import { Monitor } from '../../../ui/monitor';
 import { Modality } from '../../model-catalogue';
 import { createTool, ToolSelectionOption } from '../tool-definition';
 
