@@ -1,3 +1,6 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentBase } from '../agent-base';
+import type { ToolExecutionResult } from './common';
 import { mockModelDefinition, testAgent } from '@__testutils__/agent-fixtures';
 import {
   executeTool,
@@ -6,16 +9,10 @@ import {
   type TestToolOverrides,
 } from '@__testutils__/tool-fixtures';
 import { type ToolSet } from 'ai';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Result } from '@/utils';
 import { type EmittableMessage, MessageType } from '../../types/messages';
-import { type AgentBase } from '../agent-base';
 import { Modality } from '../model-catalogue';
-import {
-  makeToolSet,
-  supportsRequiredModalities,
-  type ToolExecutionResult,
-} from './core';
+import { makeToolSet, supportsRequiredModalities } from './core';
 import { type SomeTool, ToolSelectionOption } from './tool-definition';
 
 const { emitted, requestUserInputMock } = vi.hoisted(() => ({

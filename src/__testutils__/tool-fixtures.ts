@@ -3,7 +3,7 @@ import * as z from 'zod';
 import { Result } from '@/utils';
 import { Notifier, type NotifierChannel } from '../lib/events/notifier';
 import type { Modality } from '../lib/agent/model-catalogue';
-import type { ToolExecutionResult } from '../lib/agent/tools/core';
+import type { ToolExecutionResult } from '../lib/agent/tools/common';
 import {
   createTool,
   type IToolDefinition,

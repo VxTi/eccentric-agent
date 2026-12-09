@@ -96,7 +96,7 @@ export async function approveToolUse({
   if (selectionOption === ToolSelectionOption.DENY) {
     return {
       approved: false,
-      reason: `User denied permission to run  \'${tool.name}\'`,
+      reason: chalk.red(`User denied permission to run ${tool.name}`),
     };
   }
 

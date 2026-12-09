@@ -2,7 +2,8 @@ import { isNotNil } from '@vxti/typed';
 import chalk from 'chalk';
 import * as z from 'zod';
 import { Result } from '@/utils';
-import { Monitor } from '../../../ui/monitor';
+import { captureScreen } from '../../../ui/screen-capture/capture-screen';
+import type { CaptureTarget } from '../../../ui/screen-capture/screen-capturer';
 import { Modality } from '../../model-catalogue';
 import { createTool, ToolSelectionOption } from '../tool-definition';
 
@@ -49,9 +50,7 @@ export const screenCapture = createTool({
   },
 
   async handle({ input: { pid, processName } }) {
-    const monitor = monitorForTarget(pid, processName);
-
-    const result = await monitor.captureWindow();
+    const result = await captureScreen(toCaptureTarget(pid, processName));
 
     if (!result.ok) return Result.Error(result.error);
 
@@ -103,13 +102,13 @@ function captureTarget(
   return 'the entire screen';
 }
 
-function monitorForTarget(
+function toCaptureTarget(
   pid: number | undefined,
   processName: string | undefined
-): Monitor {
-  if (isNotNil(pid)) return Monitor.fromPid(pid);
-  if (isNotNil(processName)) return Monitor.fromName(processName);
-  return Monitor.forScreen();
+): CaptureTarget {
+  if (isNotNil(pid)) return { kind: 'pid', pid };
+  if (isNotNil(processName)) return { kind: 'name', name: processName };
+  return { kind: 'screen' };
 }
 
 function describeWindowTarget(

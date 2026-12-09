@@ -7,19 +7,15 @@ import { NotifierChannel } from '../../../events/notifier';
 import { createAgent } from '@__testutils__/agent-fixtures';
 import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
 import { ToolSelectionOption } from '../tool-definition';
+import { captureScreen } from '../../../ui/screen-capture/capture-screen';
+import { DarwinScreenCapturer } from '../../../ui/screen-capture/darwin-screen-capturer';
+import { LinuxScreenCapturer } from '../../../ui/screen-capture/linux-screen-capturer';
 import {
   buildTempFilePath,
-  darwinRegionCapture,
-  darwinWholeScreenCapture,
-  darwinWindowListCommand,
-  linuxWholeScreenCandidates,
-  linuxWindowCapture,
-  linuxWindowListCommand,
-  Monitor,
-  windowsRegionCapture,
-  windowsWholeScreenCapture,
-  windowsWindowListCommand,
-} from '../../../ui/monitor';
+  type WindowBounds,
+  type WindowInfo,
+} from '../../../ui/screen-capture/screen-capturer';
+import { WindowsScreenCapturer } from '../../../ui/screen-capture/windows-screen-capturer';
 import { screenCapture } from './screen-capture';
 
 const { execFileMock, unlinkMock, FAKE_TMP_DIR, FAKE_UUID } = vi.hoisted(
@@ -149,16 +145,19 @@ function setPlatform(platform: NodeJS.Platform): void {
   });
 }
 
-describe('command builders', () => {
+function windowAt(bounds: WindowBounds): WindowInfo {
+  return { pid: 4242, bounds };
+}
+
+describe('platform command builders', () => {
   it('builds the darwin whole-screen command', () => {
-    expect(darwinWholeScreenCapture('/tmp/shot.png')).toEqual({
-      command: 'screencapture',
-      args: ['-x', '/tmp/shot.png'],
-    });
+    expect(
+      new DarwinScreenCapturer().wholeScreenCommands('/tmp/shot.png')
+    ).toEqual([{ command: 'screencapture', args: ['-x', '/tmp/shot.png'] }]);
   });
 
   it('builds the darwin window-listing command', () => {
-    const resolved = darwinWindowListCommand();
+    const resolved = new DarwinScreenCapturer().windowListCommand();
 
     expect(resolved.command).toBe('osascript');
     expect(resolved.args[0]).toBe('-e');
@@ -167,28 +166,42 @@ describe('command builders', () => {
   });
 
   it('builds the darwin region-capture command for window bounds', () => {
-    expect(
-      darwinRegionCapture(
-        { x: 0, y: 33, width: 1728, height: 1084 },
+    const resolved = expectOk(
+      new DarwinScreenCapturer().windowRegionCommand(
+        windowAt({ x: 0, y: 33, width: 1728, height: 1084 }),
         '/tmp/shot.png'
       )
-    ).toEqual({
+    );
+
+    expect(resolved.data).toEqual({
       command: 'screencapture',
       args: ['-R0,33,1728,1084', '-x', '/tmp/shot.png'],
     });
   });
 
   it('builds the windows whole-screen command', () => {
-    const resolved = windowsWholeScreenCapture('/tmp/shot.png');
+    const [resolved] = new WindowsScreenCapturer().wholeScreenCommands(
+      '/tmp/shot.png'
+    );
 
-    expect(resolved.command).toBe('powershell.exe');
-    expect(resolved.args).toContain('-NoProfile');
-    expect(resolved.args.join(' ')).toContain('CopyFromScreen');
-    expect(resolved.args.join(' ')).toContain('/tmp/shot.png');
+    expect(resolved?.command).toBe('powershell.exe');
+    expect(resolved?.args).toContain('-NoProfile');
+    expect(resolved?.args.join(' ')).toContain('CopyFromScreen');
+    expect(resolved?.args.join(' ')).toContain('/tmp/shot.png');
+  });
+
+  it('escapes single quotes in the windows temp path', () => {
+    const [resolved] = new WindowsScreenCapturer().wholeScreenCommands(
+      "C:\\Users\\o'brien\\shot.png"
+    );
+
+    expect(resolved?.args.join(' ')).toContain(
+      "'C:\\Users\\o''brien\\shot.png'"
+    );
   });
 
   it('builds the windows window-listing command', () => {
-    const resolved = windowsWindowListCommand();
+    const resolved = new WindowsScreenCapturer().windowListCommand();
 
     expect(resolved.command).toBe('powershell.exe');
     expect(resolved.args).toContain('-NoProfile');
@@ -197,18 +210,22 @@ describe('command builders', () => {
   });
 
   it('builds the windows region-capture command for window bounds', () => {
-    const resolved = windowsRegionCapture(
-      { x: 10, y: 20, width: 800, height: 600 },
-      '/tmp/shot.png'
+    const resolved = expectOk(
+      new WindowsScreenCapturer().windowRegionCommand(
+        windowAt({ x: 10, y: 20, width: 800, height: 600 }),
+        '/tmp/shot.png'
+      )
     );
 
-    expect(resolved.command).toBe('powershell.exe');
-    expect(resolved.args.join(' ')).toContain('CopyFromScreen');
-    expect(resolved.args.join(' ')).toContain('/tmp/shot.png');
+    expect(resolved.data.command).toBe('powershell.exe');
+    expect(resolved.data.args.join(' ')).toContain('CopyFromScreen');
+    expect(resolved.data.args.join(' ')).toContain('/tmp/shot.png');
   });
 
   it('builds linux whole-screen candidates in priority order', () => {
-    expect(linuxWholeScreenCandidates('/tmp/shot.png')).toEqual([
+    expect(
+      new LinuxScreenCapturer().wholeScreenCommands('/tmp/shot.png')
+    ).toEqual([
       { command: 'gnome-screenshot', args: ['-f', '/tmp/shot.png'] },
       { command: 'scrot', args: ['/tmp/shot.png'] },
       { command: 'import', args: ['-window', 'root', '/tmp/shot.png'] },
@@ -216,14 +233,38 @@ describe('command builders', () => {
   });
 
   it('builds the linux xdotool window-listing command and window capture', () => {
-    expect(linuxWindowListCommand()).toEqual({
+    const linux = new LinuxScreenCapturer();
+
+    expect(linux.windowListCommand()).toEqual({
       command: 'sh',
       args: ['-c', expect.stringContaining('xdotool')],
     });
-    expect(linuxWindowCapture('0x1a2b', '/tmp/shot.png')).toEqual({
+    expect(
+      expectOk(
+        linux.windowRegionCommand(
+          {
+            pid: 4242,
+            windowId: '0x1a2b',
+            bounds: { x: 0, y: 0, width: 1, height: 1 },
+          },
+          '/tmp/shot.png'
+        )
+      ).data
+    ).toEqual({
       command: 'import',
       args: ['-window', '0x1a2b', '/tmp/shot.png'],
     });
+  });
+
+  it('errors when a linux window has no X11 window id', () => {
+    const error = expectError(
+      new LinuxScreenCapturer().windowRegionCommand(
+        windowAt({ x: 0, y: 0, width: 1, height: 1 }),
+        '/tmp/shot.png'
+      )
+    );
+
+    expect(error).toContain('X11 window id');
   });
 
   it('builds the temp file path from tmpdir and a uuid', () => {
@@ -570,30 +611,18 @@ describe('screen_capture', () => {
       screenCapture.inputToString({ input: {}, channel, agent })
     ).toContain('screen');
 
-    expect(
-      screenCapture.outputToString({
-        output: {
-          mode: 'screen',
-          pid: 4242,
-          note: 'PID 4242 had no visible window.',
-        },
-        channel,
-        context: {},
-        agent,
-      })
-    ).toContain('entire screen');
-    expect(
-      screenCapture.outputToString({
-        output: {
-          mode: 'screen',
-          pid: 4242,
-          note: 'PID 4242 had no visible window.',
-        },
-        channel,
-        context: {},
-        agent,
-      })
-    ).toContain('PID 4242 had no visible window');
+    const fallbackOutput = screenCapture.outputToString({
+      output: {
+        mode: 'screen',
+        pid: 4242,
+        note: 'PID 4242 had no visible window.',
+      },
+      channel,
+      context: {},
+      agent,
+    });
+    expect(fallbackOutput).toContain('entire screen');
+    expect(fallbackOutput).toContain('PID 4242 had no visible window');
     expect(
       screenCapture.outputToString({
         output: { mode: 'window', pid: 4242 },
@@ -613,7 +642,7 @@ describe('screen_capture', () => {
   });
 });
 
-describe('Monitor', () => {
+describe('process targets', () => {
   it('parses the listing into windows and skips malformed lines', async () => {
     setPlatform('darwin');
     respondInOrder([
@@ -627,7 +656,7 @@ describe('Monitor', () => {
       },
     ]);
 
-    const windows = expectOk(await Monitor.fromPid(4242).getWindows());
+    const windows = expectOk(await new DarwinScreenCapturer().listWindows());
 
     expect(windows.data).toEqual([
       {
@@ -643,35 +672,15 @@ describe('Monitor', () => {
     ]);
   });
 
-  it('returns the dimensions of the window matching the pid', async () => {
-    setPlatform('darwin');
-    respondInOrder([
-      { command: 'osascript', stdout: '4242\tSafari\t\t0\t33\t1728\t1084' },
-    ]);
-
-    const dimensions = expectOk(await Monitor.fromPid(4242).getDimensions());
-
-    expect(dimensions.data).toEqual({ x: 0, y: 33, width: 1728, height: 1084 });
-  });
-
-  it('errors when the pid has no visible window in the listing', async () => {
-    setPlatform('darwin');
-    respondInOrder([
-      { command: 'osascript', stdout: '9999\tFinder\t\t0\t0\t100\t100' },
-    ]);
-
-    const error = expectError(await Monitor.fromPid(4242).getDimensions());
-
-    expect(error).toContain('no visible window');
-  });
-
   it('resolves a process name case-insensitively and captures its window', async () => {
     stageCapture('darwin', [
       { command: 'osascript', stdout: '4242\tChrome\t\t0\t0\t800\t600' },
       { command: 'screencapture', stdout: '' },
     ]);
 
-    const result = expectOk(await Monitor.fromName('chrome').captureWindow());
+    const result = expectOk(
+      await captureScreen({ kind: 'name', name: 'chrome' })
+    );
 
     const [, captureCommand] = calledCommands();
     expect(captureCommand).toEqual({
@@ -691,7 +700,9 @@ describe('Monitor', () => {
       { command: 'screencapture', stdout: '' },
     ]);
 
-    const result = expectOk(await Monitor.fromName('chrome').captureWindow());
+    const result = expectOk(
+      await captureScreen({ kind: 'name', name: 'chrome' })
+    );
 
     expect(calledCommands()).toHaveLength(2);
     expect(result.data.outcome).toEqual({
