@@ -8,7 +8,7 @@ import {
   SkillInclusion,
   type StatefulAgentSkill,
 } from '../../agent/skills/model';
-import { MODEL_CATALOG } from '../../agent/model-catalogue';
+import { getModelCatalog } from '../../agent/model-catalogue';
 import { requestAppView } from '../../events/events';
 import { emitMessage } from '../../events/emitters/messaging';
 import {
@@ -101,7 +101,7 @@ export function openModelMenu(agent: Agent) {
   void requestUserInput({
     title: 'Model',
     description: 'Select the model to use for subsequent requests.',
-    options: MODEL_CATALOG.map(model => ({
+    options: getModelCatalog().map(model => ({
       label:
         model.id === agent.model.id ? `${model.label} (current)` : model.label,
       value: model,

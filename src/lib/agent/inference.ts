@@ -11,7 +11,7 @@ import {
   type DecisionModel,
   type ModelDefinition,
   type SupportedModel,
-  MODEL_CATALOG,
+  getModelCatalog,
 } from './model-catalogue';
 
 export enum TaskComplexity {
@@ -89,7 +89,7 @@ export function getModelDefinition(
 }
 
 function modelInCatalog(id: string): ModelDefinition {
-  const definition = MODEL_CATALOG.find(model => model.id === id);
+  const definition = getModelCatalog().find(model => model.id === id);
   if (isNil(definition)) {
     throw new Error(`Model \`${id}\` is not in the catalog.`);
   }

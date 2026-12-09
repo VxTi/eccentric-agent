@@ -1,5 +1,8 @@
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { isNil } from '@vxti/typed';
 import { type NonEmptyArray } from '@vxti/typed';
 import type { LanguageModel } from 'ai';
+import { type Optional, wrapOptional } from '../optional';
 
 export const enum Modality {
   TEXT = 'text',
@@ -109,3 +112,37 @@ export const MODEL_CATALOG = [
 ] as const satisfies ModelDefinition[];
 
 export type SupportedModel = (typeof MODEL_CATALOG)[number]['id'];
+
+// Local servers expose wildly varying context windows; this is a safe
+// placeholder until a real value can be read from the server itself.
+const DEFAULT_LOCAL_LLM_CONTEXT_WINDOW = 131_072;
+
+export function getModelCatalog(): readonly ModelDefinition[] {
+  const localModel = getLocallyHostedModel();
+  if (!localModel.hasValue) return MODEL_CATALOG;
+
+  return [...MODEL_CATALOG, localModel.value()];
+}
+
+function getLocallyHostedModel(): Optional<ModelDefinition> {
+  return wrapOptional(() => {
+    const host = process.env.LOCAL_LLM_HOST;
+    if (isNil(host)) return undefined;
+    return {
+      id: createOpenAICompatible({
+        name: 'local-llm',
+        baseURL: toOpenAiCompatibleBaseUrl(host),
+      }).languageModel('default'),
+      label: 'Local LLM',
+      contextWindow: DEFAULT_LOCAL_LLM_CONTEXT_WINDOW,
+      modalities: [Modality.TEXT],
+    };
+  });
+}
+
+// OpenAI-compatible servers (llama.cpp, LM Studio, Ollama) serve their API
+// under `/v1`, so a bare host from LOCAL_LLM_HOST needs the path appended.
+function toOpenAiCompatibleBaseUrl(host: string): string {
+  const trimmed = host.replace(/\/+$/, '');
+  return trimmed.endsWith('/v1') ? trimmed : `${trimmed}/v1`;
+}

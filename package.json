@@ -37,11 +37,12 @@
     "vitest": "^5.1.0"
   },
   "dependencies": {
-    "@vxti/typed": "^1.1.0",
+    "@ai-sdk/openai-compatible": "^3.0.100",
     "@modelcontextprotocol/client": "^2.4.0",
     "@reduxjs/toolkit": "^2.13.0",
     "@tavily/core": "1.0.0",
     "@vitejs/plugin-react": "^6.0.2",
+    "@vxti/typed": "^1.1.0",
     "ai": "^7.1.1",
     "ansi-escapes": "^7.3.0",
     "ansi-regex": "^6.2.2",
