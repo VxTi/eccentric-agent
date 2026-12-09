@@ -186,8 +186,65 @@ function isExplicitlyDisabled(value: unknown): boolean {
   );
 }
 
+interface ErrorLike {
+  message: string;
+  cause?: unknown;
+}
+
+const FAILURE_HINTS: Array<{ pattern: RegExp; hint: string }> = [
+  {
+    pattern: /ECONNREFUSED/,
+    hint: 'the server may not be running or the port may be wrong',
+  },
+  {
+    pattern: /\b(?:ENOTFOUND|EAI_AGAIN)\b/,
+    hint: 'host not found — check the URL and DNS',
+  },
+  {
+    pattern: /certificate/i,
+    hint: 'TLS certificate could not be verified',
+  },
+  {
+    pattern: /\bENOENT\b/,
+    hint: 'command not found — check it is installed and on your PATH',
+  },
+  {
+    pattern: /\b401\b|unauthorized/i,
+    hint: 'authentication failed — check headers or OAuth configuration',
+  },
+];
+
 export function failureReason(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  const message = causeChainMessage(err);
+  const hint = FAILURE_HINTS.find(({ pattern }) => pattern.test(message))?.hint;
+
+  return isNil(hint) ? message : `${message} (${hint})`;
+}
+
+function causeChainMessage(err: unknown): string {
+  const messages: string[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+
+  while (isErrorLike(current) && !seen.has(current)) {
+    seen.add(current);
+    messages.push(current.message);
+    current = current.cause;
+  }
+
+  if (messages.length === 0) messages.push(String(err));
+
+  return messages
+    .filter((message, index) => messages.indexOf(message) === index)
+    .join(': ');
+}
+
+function isErrorLike(value: unknown): value is ErrorLike {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as ErrorLike).message === 'string'
+  );
 }
 
 export function emitFailedConfigs(failed: McpInitFailure[]): void {
