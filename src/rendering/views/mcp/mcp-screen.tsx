@@ -58,7 +58,7 @@ export function McpScreen(): ReactNode {
 
     if (view === McpView.TOOL_DETAILS) return;
 
-    if (event.isKeyCombinationPressed(...KeyCombination.PICK_SELECTION)) {
+    if (event.isKeyCombinationPressed(KeyCombination.PICK_SELECTION)) {
       event.stopPropagating();
       openSelectedTools();
     }

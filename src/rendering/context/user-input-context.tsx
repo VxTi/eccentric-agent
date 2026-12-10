@@ -314,7 +314,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     // used by the list for navigation, Left/Right still move the cursor.
     if (
       isNonEmptyArray(suggestions?.values) &&
-      event.isKeyCombinationPressed(...KeyCombination.PICK_SELECTION)
+      event.isKeyCombinationPressed(KeyCombination.PICK_SELECTION)
     ) {
       return;
     }

@@ -33,7 +33,7 @@ export interface KeyPressEvent extends IEvent<'keypress'> {
   char: string;
   key: Key;
   isKeyCombinationPressed: (
-    ...combination: NonEmptyArray<KeyCombination>
+    combinations: KeyCombination | NonEmptyArray<KeyCombination>
   ) => boolean;
 }
 

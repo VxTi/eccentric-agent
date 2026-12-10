@@ -55,10 +55,10 @@ const press = (
   return {
     ...event,
     stopPropagating: () => {},
-    isKeyCombinationPressed: (...combinations) =>
-      combinations.some(combination =>
-        isKeyCombinationPressed(combination, event)
-      ),
+    isKeyCombinationPressed: combinations =>
+      [combinations]
+        .flat()
+        .some(combination => isKeyCombinationPressed(combination, event)),
   };
 };
 

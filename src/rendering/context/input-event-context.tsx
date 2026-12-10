@@ -109,10 +109,12 @@ export function EventWrapperProvider({ children }: { children: ReactNode }) {
       type: 'keypress',
       char,
       key,
-      isKeyCombinationPressed: (...combinations) =>
-        combinations.some(combination =>
-          isKeyCombinationPressed(combination, { char, key })
-        ),
+      isKeyCombinationPressed: combinations =>
+        [combinations]
+          .flat()
+          .some(combination =>
+            isKeyCombinationPressed(combination, { char, key })
+          ),
     });
   });
 

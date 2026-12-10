@@ -3,7 +3,7 @@ import type { KeyCombination as KeyCombinationType } from '../events/key-combina
 
 export const KeyCombination = {
   EXIT: 'ctrl+c',
-  CLOSE_SCREEN: 'esc',
+  CLOSE_SCREEN: ['esc', 'q'],
 
   AUTO_MODE: 'ctrl+a',
   INTERRUPT_TURN: 'ctrl+c',

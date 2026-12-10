@@ -68,7 +68,7 @@ export function LspScreen(): ReactNode {
       return;
     }
 
-    if (event.isKeyCombinationPressed(...KeyCombination.PICK_SELECTION)) {
+    if (event.isKeyCombinationPressed(KeyCombination.PICK_SELECTION)) {
       event.stopPropagating();
       activateSelected();
     }
