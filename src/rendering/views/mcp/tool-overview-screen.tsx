@@ -5,9 +5,9 @@ import { Box, type DOMElement, Text } from 'ink';
 import { type ReactNode, memo, useMemo, useRef, useState } from 'react';
 import { Color } from '../../../lib/ui/colors';
 import { useKeyPress } from '../../hooks';
-import { ScrollList } from '../primitives/scroll-list';
-import { DotSeparator } from '../primitives/separator';
-import { TextButton } from '../primitives/text-button';
+import { ScrollList } from '../../components/primitives/scroll-list';
+import { DotSeparator } from '../../components/primitives/separator';
+import { TextButton } from '../../components/primitives/text-button';
 import {
   McpScreenWrapper,
   McpView,

@@ -4,9 +4,9 @@ import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, memo } from 'react';
 import { StatusFlag } from '../../../lib/agent/agent-base';
 import { Color } from '../../../lib/ui/colors';
-import { ellipsize, Position } from '../../../lib/utils/string-utils';
+import { ellipsize, Position } from '@/utils/string-utils';
 import { useAgentStatus, useKeyPress } from '../../hooks';
-import { Button, useButtonState } from '../primitives/button';
+import { Button, useButtonState } from '../../components/primitives/button';
 import { VIEW_CHROME_ROWS } from './mcp-screen-wrapper';
 
 const LEFT_PANE_PERCENT = 45;

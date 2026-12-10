@@ -2,7 +2,7 @@ import { Box, Text } from 'ink';
 import { isNotNil } from '@vxti/typed';
 import type { UserMessage } from '../../../lib/types/messages';
 import { Color } from '../../../lib/ui/colors';
-import { attachedFilesNote } from '../../../lib/utils/message-utils';
+import { attachedFilesNote } from '@/utils/message-utils';
 import { ChatMessageContent } from './chat-message-content';
 import { type BaseProps } from './common';
 

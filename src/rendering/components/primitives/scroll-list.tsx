@@ -7,12 +7,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ScrollAcceleration, usePointerFocus, useScroll } from '../../hooks';
+import { useWheelScroll } from '../../hooks';
 import { ScrollOffsetProvider } from '../../context/scroll-offset-context';
-import { createCoalescer } from '../../../lib/utils/frame-coalescer';
-
-// Wheel deltas are applied once per frame; matches the `maxFps: 60` Ink render cap in main.tsx.
-const WHEEL_FRAME_INTERVAL_MS = Math.ceil(1000 / 60);
 
 interface ScrollListProps {
   containerRef: RefObject<DOMElement | null>;
@@ -21,8 +17,6 @@ interface ScrollListProps {
   scrollTop?: number;
   onScrollTopChange?: (scrollTop: number) => void;
 }
-
-const sumDeltas = (total: number, delta: number): number => total + delta;
 
 export function ScrollList({
   containerRef,
@@ -71,25 +65,8 @@ export function ScrollList({
     scrollTargetRef.current = bounded;
   };
 
-  const [queueWheelDelta] = useState(() =>
-    createCoalescer({
-      intervalMs: WHEEL_FRAME_INTERVAL_MS,
-      empty: 0,
-      merge: sumDeltas,
-      flush: delta => scrollToRef.current(scrollTargetRef.current + delta),
-    })
-  );
-
-  // Wheel events are only meaningful while the pointer sits inside the scroll
-  // area; everywhere else they belong to other hit-tested views.
-  const isPointerInScrollArea = usePointerFocus(containerRef);
-
-  useScroll(
-    ({ scrollDy }) => {
-      if (!isPointerInScrollArea) return;
-      queueWheelDelta(scrollDy);
-    },
-    { scrollAccelerator: ScrollAcceleration.accelerated }
+  useWheelScroll(containerRef, delta =>
+    scrollToRef.current(scrollTargetRef.current + delta)
   );
 
   useEffect(() => {

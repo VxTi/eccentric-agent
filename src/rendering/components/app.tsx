@@ -6,10 +6,10 @@ import { useAppView } from '../context/app-view-context';
 import { UserInputProvider } from '../context/user-input-context';
 import { TopInfoBar } from './top-info-bar';
 import { BottomInfoBar } from './bottom-info-bar';
-import { DiffScreen } from './diff/diff-screen';
-import { McpScreen } from './mcp/mcp-screen';
-import { LspScreen } from './lsp/lsp-screen';
-import { ScrollableMessageList } from './messages/message-list';
+import { DiffScreen } from '../views/diff/diff-screen';
+import { McpScreen } from '../views/mcp/mcp-screen';
+import { LspScreen } from '../views/lsp/lsp-screen';
+import { ScrollableMessageList } from '../views/message-list/message-list';
 import { InputField } from './user-input/input-field';
 
 export function App(): ReactNode {

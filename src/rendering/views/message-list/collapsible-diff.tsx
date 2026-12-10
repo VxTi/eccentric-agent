@@ -3,7 +3,7 @@ import type { DiffMessagePart } from '../../../lib/types/messages';
 import { Box, Text } from 'ink';
 import { type Dispatch, type SetStateAction, useMemo, useState } from 'react';
 import { Color } from '../../../lib/ui/colors';
-import { Button } from '../primitives/button';
+import { Button } from '../../components/primitives/button';
 import { diffLines } from '../../terminal-markdown-renderer/markdown-renderer';
 
 /** Diff rows shown before the hidden tail is collapsed into a hint. */

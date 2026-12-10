@@ -8,8 +8,8 @@ import { Color } from '../../../lib/ui/colors';
 import { useAppView } from '../../context/app-view-context';
 import { useAgent, useKeyPress } from '../../hooks';
 import { McpScreenWrapper } from '../mcp/mcp-screen-wrapper';
-import { Button, useButtonState } from '../primitives/button';
-import { TextButton } from '../primitives/text-button';
+import { Button, useButtonState } from '../../components/primitives/button';
+import { TextButton } from '../../components/primitives/text-button';
 import {
   LSP_STATUS_COLORS,
   LSP_STATUS_MARKERS,

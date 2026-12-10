@@ -1,7 +1,7 @@
 import { Box, type DOMElement } from 'ink';
 import { type ReactNode, type RefObject } from 'react';
-import { ScrollList } from '../primitives/scroll-list';
-import { WelcomingText } from '../welcome-text';
+import { ScrollList } from '../../components/primitives/scroll-list';
+import { WelcomingText } from '../../components/welcome-text';
 import { useAgent } from '../../hooks/use-agent';
 import { MemoizedChatMessage } from './memoized-chat-message';
 

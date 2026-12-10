@@ -6,8 +6,8 @@ import {
   DeferredTaskStatus,
 } from '../../../lib/types/messages';
 import { Color } from '../../../lib/ui/colors';
-import { ShimmerText } from '../primitives/shimmer-text';
-import { Spinner } from '../primitives/spinner';
+import { ShimmerText } from '../../components/primitives/shimmer-text';
+import { Spinner } from '../../components/primitives/spinner';
 import { Box, Text } from 'ink';
 
 const ACTIVITY_SHIMMER_INTERVAL_MS = 180;

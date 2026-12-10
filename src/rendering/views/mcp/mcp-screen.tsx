@@ -6,7 +6,7 @@ import { exitApp } from '../../../lib/state';
 import { Color } from '../../../lib/ui/colors';
 import { useAppView } from '../../context/app-view-context';
 import { useKeyPress } from '../../hooks';
-import { TextButton } from '../primitives/text-button';
+import { TextButton } from '../../components/primitives/text-button';
 import { McpScreenWrapper, McpView } from './mcp-screen-wrapper';
 import {
   SCROLL_SIDEBAR_DOWN_CHAR,

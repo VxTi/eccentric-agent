@@ -3,9 +3,9 @@ import { isNonEmptyArray, isNonEmptyString } from '@vxti/typed';
 import { Box, type DOMElement, Text, useWindowSize } from 'ink';
 import { type ReactNode, type RefObject, useRef, useState } from 'react';
 import { Color } from '../../../lib/ui/colors';
-import { abbreviatePath, getProjectRoot } from '../../../lib/utils/fs';
+import { abbreviatePath, getProjectRoot } from '@/utils/fs';
 import { useKeyPress } from '../../hooks';
-import { ScrollList } from '../primitives/scroll-list';
+import { ScrollList } from '../../components/primitives/scroll-list';
 import { VIEW_CHROME_ROWS } from './mcp-screen-wrapper';
 
 const PANE_BORDER_ROWS = 2;
