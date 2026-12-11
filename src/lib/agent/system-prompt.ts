@@ -31,12 +31,15 @@ Spend a tool call only when it yields information you do not already have.
     • \`find_in_file\` — search within one file you have already identified.
     • \`read_file\` — read the full body of one file you already know you need.
   Never read a whole file just to locate one symbol; \`grep\` or \`find_in_file\` instead.
-- Editing workflow: \`read_file\` returns every line prefixed with its 1-based number — for
-  locating content, not for addressing edits. To change existing lines, pass the exact current
-  text as \`oldString\`, copied verbatim from \`read_file\` output without the \`<n>\t\` prefixes
-  and including its indentation; use \`create_file\` for new files. \`oldString\` must match the
-  file exactly once: if it matches more than once, widen it with surrounding lines; if it matches
-  nothing, the file may have changed — re-read it.
+- Editing workflow: to change existing lines, pass the exact current text as \`oldString\`,
+  copied verbatim from any file content already in context — \`read_file\` output or
+  attached excerpt blocks, which number lines identically as \`<n>\t\` — without the
+  prefixes and including its indentation; use \`create_file\` for new files.
+  \`replace_in_file\` re-reads the file itself, so when the excerpts already show the
+  lines you need, edit directly and only call \`read_file\` for content they do not
+  cover. \`oldString\` must match the file exactly once: if it matches more than once,
+  widen it with surrounding lines; if it matches nothing, the file may have changed —
+  re-read the affected region only.
 - Prefer dedicated tools over \`shell\`. \`shell\` is restricted to an allow-list and needs user
   approval; reach for it only when no dedicated tool fits.
 - Delegate only substantial, independent work to \`delegate_task\`: it runs independent tasks in
@@ -46,7 +49,7 @@ Spend a tool call only when it yields information you do not already have.
 
 const JETBRAINS_TOOL_PREFERENCE = `# Tool preference
 
-Running inside a JetBrains IDE. For refactoring and symbol search, prefer the JetBrains MCP tools over regular tools: use \`call_mcp_tool\` on the \`jetbrains\` server with \`rename_refactoring\` for renames, \`search_symbol\` for locating symbols, and \`apply_patch\` for applying patches (unified git diff format). If a tool's input schema is not yet known, use \`discover_mcp_tool\` for schema discovery first. Fall back to regular tools only when a JetBrains tool is unavailable or fails.`;
+Running inside a JetBrains IDE. For refactoring and symbol search, prefer the JetBrains MCP tools over regular tools: use \`call_mcp_tool\` on the \`jetbrains\` server with \`rename_refactoring\` for renames, \`search_symbol\` for locating symbols, and \`apply_patch\` for applying patches (unified git diff format). If a tool's input schema is not yet known, use \`discover_mcp_tool\` for schema discovery first — but only once per tool per session; for a tool whose schema this conversation already shows, call \`call_mcp_tool\` directly. Fall back to regular tools only when a JetBrains tool is unavailable or fails.`;
 
 const JETBRAINS_MCP_SERVER_NAME = 'jetbrains';
 
@@ -94,7 +97,7 @@ export async function constructSystemPrompt({
     constructSkillsSystemPromptFragment(skills),
     constructAlwaysIncludedSkillsFragment(skills),
     constructMemoriesFragment(memories ?? []),
-    `The following MCP servers are available:\n${mcpServerNames}\nUse 'list_mcp_tools' to discover tools (no 'toolName' → name+description list; with a specific 'toolName' → that tool's full input/output schema). Always fetch the schema for a specific tool before invoking it via 'call_mcp_tool'.`,
+    `The following MCP servers are available:\n${mcpServerNames}\nUse 'list_mcp_tools' to discover tools (no 'toolName' → name+description list; with a specific 'toolName' → that tool's full input/output schema). Fetch a tool's schema once per session; once it is in this conversation, invoke the tool directly via 'call_mcp_tool' — never re-discover a known tool.`,
   ]).join('\n\n');
 }
 

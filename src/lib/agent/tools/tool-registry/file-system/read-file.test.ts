@@ -50,16 +50,13 @@ describe('read_file', () => {
       signal,
       agent,
     });
-    // A trailing newline splits into a phantom empty final row — pre-existing
-    // behavior, consistent with replace_in_file's own splitting.
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
     const parsed = parseNumberedLines(result.data.data.content);
-    expect(parsed).toEqual([
-      ...FIXTURE_LINES.map((line, i) => [i + 1, line] as [number, string]),
-      [FIXTURE_LINES.length + 1, ''],
-    ]);
+    // A trailing newline terminates the last line; it opens no phantom row of
+    // its own, so the numbering matches the editor and the excerpt blocks.
+    expect(parsed).toEqual(FIXTURE_LINES.map((line, i) => [i + 1, line]));
   });
 
   it('labels a partial read (fromLineNumber + lineCount) with real line numbers', async () => {
@@ -95,11 +92,10 @@ describe('read_file', () => {
       [8, 'line 8'],
       [9, 'line 9'],
       [10, 'line 10'],
-      [11, ''],
     ]);
   });
 
-  it('rejects selections beyond the file length', async () => {
+  it('clamps a selection whose end runs past the last line to the end of the file', async () => {
     const result = await readFile.handle({
       input: { filePath, selection: { fromLineNumber: 9, lineCount: 5 } },
       channel,
@@ -107,7 +103,55 @@ describe('read_file', () => {
       agent,
     });
 
+    expect(result.ok).toBe(true);
+    const parsed = parseNumberedLines(result.data!.data.content);
+    expect(parsed).toEqual([
+      [9, 'line 9'],
+      [10, 'line 10'],
+    ]);
+  });
+
+  it('rejects a selection starting past the last line', async () => {
+    const result = await readFile.handle({
+      input: { filePath, selection: { fromLineNumber: 11, lineCount: 1 } },
+      channel,
+      signal,
+      agent,
+    });
+
     expect(result.ok).toBe(false);
+  });
+
+  it('rejects a selection with a non-positive line count', async () => {
+    const result = await readFile.handle({
+      input: { filePath, selection: { fromLineNumber: 1, lineCount: 0 } },
+      channel,
+      signal,
+      agent,
+    });
+
+    expect(result.ok).toBe(false);
+  });
+
+  it('reads an empty file as zero lines and rejects any selection on it', async () => {
+    fakeFs.files.set(filePath, '');
+
+    const empty = await readFile.handle({
+      input: { filePath },
+      channel,
+      signal,
+      agent,
+    });
+    expect(empty.ok).toBe(true);
+    expect(empty.data!.data.content).toBe('');
+
+    const selected = await readFile.handle({
+      input: { filePath, selection: { fromLineNumber: 1 } },
+      channel,
+      signal,
+      agent,
+    });
+    expect(selected.ok).toBe(false);
   });
 
   it('round-trips into replace_in_file without duplicating lines', async () => {

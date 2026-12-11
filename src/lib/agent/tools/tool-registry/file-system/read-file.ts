@@ -14,7 +14,9 @@ export const readFile = createTool({
   description:
     'Read one whole UTF-8 file off disk. One string back. Each line prefixed by its 1-based' +
     ' number and a tab: `<n>\\t<line>`. The numbers locate content; for edits, copy the exact' +
-    " text — without these prefixes — into `replace_in_file`'s `oldString`.\\n" +
+    " text — without these prefixes — into `replace_in_file`'s `oldString`. Attached excerpt" +
+    ' blocks number lines identically, so their lines are equally valid `oldString`' +
+    ' sources.\\n' +
     'If the path is a directory, the result is its listing instead of file content: one entry' +
     ' name per line, sorted, subdirectories marked with a trailing `/`. `selection` does not' +
     ' apply to directories — providing one fails.\\n' +
@@ -25,8 +27,8 @@ export const readFile = createTool({
     'Rule: invoke ONLY when the content is not in context. Already in context? Do not read it' +
     ' again.\n' +
     'Selection: omit to read the whole file. Otherwise `fromLineNumber` must be between 1 and the' +
-    " file's total line count, and `fromLineNumber + lineCount - 1` must not exceed that total." +
-    ' `lineCount` must be at least 1. Never guess the total: if unknown, read the whole file or' +
+    " file's total line count, and `lineCount` must be at least 1. A range ending past the last" +
+    ' line is clamped to the end of the file. Never guess the total: if unknown, read the whole file or' +
     " use a smaller range. An invalid selection fails and reports the file's total line count.",
 
   get inputSchema() {
@@ -63,7 +65,7 @@ export const readFile = createTool({
     const raw = await fs.readFile(absolutePath, 'utf8');
 
     const newline = detectLineEnding(raw);
-    const lines = raw.split(LINE_BREAK);
+    const lines = splitIntoLines(raw);
 
     if (!isValidSelection(selection, lines.length)) {
       return Result.Error(`Invalid selection, line count: ${lines.length}`);
@@ -142,8 +144,8 @@ function prefixWithLineNumbers(
 
 function isValidSelection(
   selection: z.infer<typeof inputSchema>['selection'],
-  lines: number
-): selection is z.infer<typeof inputSchema>['selection'] {
+  totalLines: number
+): boolean {
   if (isNil(selection)) return true;
 
   const { fromLineNumber, lineCount } = selection;
@@ -151,15 +153,13 @@ function isValidSelection(
   const isValidFromLineNumber = isWithinRange(
     fromLineNumber,
     MIN_LINE_NUMBER_OFFSET,
-    lines
+    totalLines
   );
 
-  if (isNil(lineCount)) {
-    return isValidFromLineNumber;
-  }
+  if (isNil(lineCount)) return isValidFromLineNumber;
 
-  const endLineNumber = fromLineNumber + lineCount - 1;
-  return isValidFromLineNumber && lineCount >= 1 && endLineNumber <= lines;
+  // A range ending past the last line is clamped by `getLines`' slice.
+  return isValidFromLineNumber && lineCount >= 1;
 }
 
 function isWithinRange(input: number, min: number, max: number): boolean {
@@ -171,6 +171,13 @@ function formatDirectoryEntries(entries: Dirent[]): string {
     .map(entry => (entry.isDirectory() ? `${entry.name}/` : entry.name))
     .join('\n');
 }
+function splitIntoLines(content: string): string[] {
+  const lines = content.split(LINE_BREAK);
+  // A trailing line terminator ends the last line; it opens no extra row,
+  // so editors and this tool agree on the total line count.
+  return lines[lines.length - 1] === '' ? lines.slice(0, -1) : lines;
+}
+
 function getLines(
   selection: z.infer<typeof inputSchema>['selection'],
   lines: string[]

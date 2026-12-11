@@ -49,8 +49,9 @@ export const replaceInFile = createTool({
   name: 'Replace in file',
   description:
     'Replaces an exact occurrence of `oldString` in `filePath` with `newString`. Copy' +
-    ' `oldString` verbatim from the file — from `read_file` output without the' +
-    ' `<n>\\t` line-number prefixes — including its indentation; it must match exactly' +
+    ' `oldString` verbatim from file content already in context — `read_file` output' +
+    ' or attached excerpt blocks, which number lines identically — without the' +
+    ' `<n>\\t` line-number prefixes and including its indentation; it must match exactly' +
     ' once unless `replaceAll` is set.\n\n' +
     'Rules:\n' +
     '  • Multiple matches are rejected with the matching line numbers; include more' +
@@ -160,8 +161,9 @@ const inputSchema = z.object({
     .string()
     .describe(
       'The exact text to replace. Must appear in the file exactly once, including' +
-        ' indentation, unless `replaceAll` is set. Copy it verbatim from the file' +
-        ' content — from `read_file` output without the `<n>\\t` line-number prefixes.'
+        ' indentation, unless `replaceAll` is set. Copy it verbatim from file content' +
+        ' already in context — `read_file` output or attached excerpts, both numbered' +
+        ' as `<n>\\t` — without the line-number prefixes.'
     ),
   newString: z
     .string()
