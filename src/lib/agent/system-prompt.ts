@@ -175,7 +175,12 @@ function constructAlwaysIncludedSkillsFragment(
   const alwaysIncludedSkills = skills.filter(isAlwaysIncluded);
   if (isEmptyArray(alwaysIncludedSkills)) return undefined;
 
-  return renderSkillBodies(alwaysIncludedSkills);
+  return [
+    'The following skills apply whenever the current work matches their description.' +
+      ' Invoke \\`use_skill\\` to load one proactively — before doing the work it covers —' +
+      ' without waiting for the user to ask for it:',
+    describeSkills(alwaysIncludedSkills),
+  ].join('\n\n');
 }
 
 function constructSkillsSystemPromptFragment(
@@ -187,14 +192,17 @@ function constructSkillsSystemPromptFragment(
   const onDemandSkills = skills.filter(skill => !isAlwaysIncluded(skill));
   if (isEmptyArray(onDemandSkills)) return undefined;
 
-  const skillsSummary = onDemandSkills
-    .map(skill => `- Name: ${skill.name}.\nDescription:\n${skill.description}`)
-    .join('\n---\n');
   return [
     'You have access to the following skills, which are described by `name` and `description`. Use the \\`use_skill\\`' +
       ' tool to invoke them if the current context relates to the description, or when the user asks to use it:',
-    skillsSummary,
+    describeSkills(onDemandSkills),
   ].join('\n\n');
+}
+
+function describeSkills(skills: StatefulAgentSkill[]): string {
+  return skills
+    .map(skill => `- Name: ${skill.name}.\nDescription:\n${skill.description}`)
+    .join('\n---\n');
 }
 
 function renderSkillBodies(skills: StatefulAgentSkill[]): string {

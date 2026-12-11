@@ -79,7 +79,7 @@ function prepareStepOfCall(
 
 type SkillDeliveryInternals = {
   appendResponseToContext: (messages: ModelMessage[]) => void;
-  deliverPendingSkillBodies: (messages: ModelMessage[]) => ModelMessage[];
+  appendPendingSkills: (messages: ModelMessage[]) => ModelMessage[];
 };
 
 function skillDeliveryOf(agent: AgentBase): SkillDeliveryInternals {
@@ -427,7 +427,7 @@ describe('Agent skill state in the conversation history', () => {
       { role: 'user', content: 'hello' },
       ...response,
     ];
-    expect(delivery.deliverPendingSkillBodies(messages)).toBe(messages);
+    expect(delivery.appendPendingSkills(messages)).toBe(messages);
   });
 
   it('delivers nothing for a use_skill result naming an unloaded skill', () => {
@@ -437,9 +437,7 @@ describe('Agent skill state in the conversation history', () => {
       ...useSkillResponse(makeSkill({ name: 'ghost' })),
     ];
 
-    expect(skillDeliveryOf(agent).deliverPendingSkillBodies(messages)).toBe(
-      messages
-    );
+    expect(skillDeliveryOf(agent).appendPendingSkills(messages)).toBe(messages);
   });
 
   it('records always-included skills nowhere but the system prompt', async () => {

@@ -219,8 +219,10 @@ Step-by-step instructions the agent should follow...
 - **Directory form:** `.agents/skills/release-notes/SKILL.md`, where the
   directory name must match the `name` field. Extra files in that directory are
   enumerated as bundled resources.
-- `inclusion: always` puts the skill's body in every prompt; `auto` (the default)
-  lists only its description and lets the model pull it in when relevant.
+- `inclusion: always` lists the skill in every prompt with a note telling the
+  agent to pull it in proactively; `auto` (the default) lists it and lets the
+  model pull it in when relevant. In both cases only the name and description
+  sit in the prompt — the body is loaded on demand via the `use_skill` tool.
 
 ---
 

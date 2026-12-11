@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 describe('constructSystemPrompt', () => {
-  it('embeds the full content of always-included skills', async () => {
+  it('lists always-included skills by name and description with a proactive-use nudge', async () => {
     const prompt = await constructSystemPrompt({
       mcpServers: [],
       cwd: fakeCwd,
@@ -51,7 +51,10 @@ describe('constructSystemPrompt', () => {
       skills: [alwaysSkill, autoSkill],
     });
 
-    expect(prompt).toContain('Content of always-skill');
+    expect(prompt).toContain('apply whenever the current work matches');
+    expect(prompt).toContain('always-skill');
+    expect(prompt).toContain('Description of always-skill');
+    expect(prompt).not.toContain('Content of always-skill');
   });
 
   it('lists on-demand skills by name and description without their content', async () => {
