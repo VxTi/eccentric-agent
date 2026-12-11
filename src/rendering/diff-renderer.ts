@@ -1,5 +1,6 @@
 'use strict';
 
+import type { DiffMessagePart } from '../lib/types/messages';
 import { isNonEmptyArray, isNonEmptyString, isNotNil } from '@vxti/typed';
 import chalk, { type ChalkInstance } from 'chalk';
 import {
@@ -7,9 +8,8 @@ import {
   highlight as highlightCli,
 } from 'cli-highlight';
 import ansiRegex from 'ansi-regex';
-import type { DiffLine } from '../lib/utils/diff-utils';
-import { Position } from '../lib/utils/string-utils';
-import type { DiffMessagePart } from '../lib/types/messages';
+import { type DiffLine, type SideBySideDiff, Position } from '@/utils';
+import { type Optional, wrapOptional } from '../lib/optional';
 import { githubDark } from './terminal-markdown-renderer/code-highlight-theme';
 
 const DEFAULT_LANG = 'plaintext';
@@ -27,6 +27,9 @@ const MAX_HIGHLIGHT_CACHE_ENTRIES = 16;
 /** Characters a two-sided row spends on everything that is not cell content. */
 const DIFF_COLUMN_OVERHEAD = 5; // '<num> <cell> | <num> <cell>'
 
+/** Characters a one-sided row spends on everything that is not cell content. */
+const DIFF_SINGLE_COLUMN_OVERHEAD = 1; // '<num> <cell>'
+
 /** Width budget shared by every row of one rendered diff. */
 interface DiffRowLayout {
   numberWidth: number;
@@ -40,6 +43,9 @@ interface SideBySideRowParams {
   oldText: string;
   newText: string;
 }
+
+/** The one half a single-column diff renders. */
+type DiffSide = 'previous' | 'current';
 
 const DIFF_REMOVED_MARKER = '- ';
 const DIFF_ADDED_MARKER = '+ ';
@@ -68,6 +74,25 @@ const diffAddedTint = (): DiffTint => ({
 });
 
 const DIFF_PROBE = '\u0001';
+
+/**
+ * The only side a diff's rows carry line numbers on, or undefined when both
+ * (or neither) do — the two-column layout's territory. A diff numbering only
+ * its current side is a created file; only its previous side, a deleted one.
+ */
+function pickSingleSide(rows: SideBySideDiff[]): Optional<DiffSide> {
+  return wrapOptional(() => {
+    const hasPrevious = rows.some(([left]) =>
+      isNotNil(left.lineNumberOriginal)
+    );
+    const hasCurrent = rows.some(([, right]) =>
+      isNotNil(right.lineNumberModified)
+    );
+
+    if (hasPrevious === hasCurrent) return;
+    return hasPrevious ? 'previous' : 'current';
+  });
+}
 
 const UNSTYLED = (text: string): string => text;
 
@@ -120,6 +145,19 @@ export class DiffRenderer {
     const numberWidth = String(
       Math.max(lineCounts.previous, lineCounts.current)
     ).length;
+
+    const side = pickSingleSide(rows);
+    if (side.hasValue) {
+      return this.renderSingleSideDiff(rows, side.value(), language, {
+        numberWidth,
+        // A side-only diff has one cell per row, so it takes the width the
+        // two-column layout would split in half.
+        colWidth: Math.max(
+          DIFF_MIN_COL_WIDTH,
+          availableWidth - numberWidth - DIFF_SINGLE_COLUMN_OVERHEAD
+        ),
+      });
+    }
 
     // Floor the cell width so a narrow terminal stays legible instead of
     // collapsing to nothing. The non-cell cost per row is numberWidth plus
@@ -176,6 +214,67 @@ export class DiffRenderer {
     });
 
     return lines.join('\n');
+  }
+
+  /**
+   * Renders a diff whose rows only ever carry one numbered side — a created
+   * file (additions only) or a deleted file (removals only) — as a single
+   * full-width column instead of a two-column grid with an empty half.
+   */
+  private renderSingleSideDiff(
+    rows: SideBySideDiff[],
+    side: DiffSide,
+    language: string,
+    layout: DiffRowLayout
+  ): string {
+    const isCurrent = side === 'current';
+    const sideLineOf = (row: SideBySideDiff): DiffLine =>
+      isCurrent ? row[1] : row[0];
+    const lineNumberOf = (line: DiffLine): number | undefined =>
+      isCurrent ? line.lineNumberModified : line.lineNumberOriginal;
+
+    // Same per-occurrence highlighting contract as the two-column path: one
+    // block over the numbered lines, indexed in row order.
+    const source = rows
+      .flatMap(row =>
+        isNotNil(lineNumberOf(sideLineOf(row))) ? [sideLineOf(row).value] : []
+      )
+      .join('\n');
+    const highlighted = this.highlightDiffSideCached(source, language);
+
+    let lineIndex = 0;
+    const lines = rows.map(row => {
+      const line = sideLineOf(row);
+
+      if (line.collapsed) return this.collapsedColumnRow(layout);
+
+      const text = isNotNil(lineNumberOf(line))
+        ? (highlighted[lineIndex++] ?? '')
+        : '';
+      const cell = this.diffCell(
+        text,
+        line,
+        layout.colWidth,
+        isCurrent ? Position.START : Position.END
+      );
+
+      return this.finishDiffRow(
+        [this.diffNumber(lineNumberOf(line), layout.numberWidth), cell].join(
+          ' '
+        )
+      );
+    });
+
+    return lines.join('\n');
+  }
+
+  /** Full-width counterpart of {@link collapsedRow} for one-sided diffs. */
+  private collapsedColumnRow(layout: DiffRowLayout): string {
+    const blank = ' '.repeat(layout.numberWidth);
+    const rule = chalk.gray.dim.strikethrough(
+      DIFF_ELLISION.repeat(layout.colWidth)
+    );
+    return `${blank} ${rule}`;
   }
 
   private textLength(input: string): number {

@@ -1,6 +1,6 @@
+import type { LspServerEntry } from '../../../lib/agent/lsp';
 import { useEffect, useState, useTransition } from 'react';
 import { AgentEvents } from '../../../lib/agent/agent-base';
-import type { LspServerEntry } from '../../../lib/agent/lsp';
 import { useAgent } from '../../hooks';
 
 export function useLspEntries(): {

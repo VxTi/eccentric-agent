@@ -1,7 +1,14 @@
+import { isObject } from 'lodash-es';
+
 export interface Optional<T> {
   hasValue: boolean;
   value(): T;
 }
+
+export type AsyncOptional<T> = Promise<Optional<T>>;
+
+type UnwrappedOptional<T> =
+  T extends Optional<infer U> ? UnwrappedOptional<U> : T;
 
 export function optional<T>(value?: T): Optional<T> {
   return {
@@ -15,4 +22,28 @@ export function optional<T>(value?: T): Optional<T> {
 
 export function wrapOptional<T>(fn: () => T | undefined): Optional<T> {
   return optional(fn());
+}
+
+// Does not reject ; merely returns `undefined` if promise rejects
+export async function wrapOptionalAsync<T>(
+  fn: () => Promise<T | undefined>
+): AsyncOptional<UnwrappedOptional<T>> {
+  try {
+    const result: T | undefined = await fn();
+    return optional(unwrapOptional(result));
+  } catch {
+    return optional();
+  }
+}
+
+function unwrapOptional<T>(input: T | Optional<T>): UnwrappedOptional<T> {
+  if (isOptional(input)) {
+    return unwrapOptional(input.value());
+  }
+
+  return input as never;
+}
+
+export function isOptional(input: unknown): input is Optional<any> {
+  return isObject(input) && 'hasValue' in input;
 }

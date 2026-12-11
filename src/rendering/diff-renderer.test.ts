@@ -86,6 +86,40 @@ describe('DiffRenderer', () => {
       });
     });
 
+    it('renders a created file as a single full-width column', async () => {
+      await withoutFormatting(() => {
+        const longLine = 'a'.repeat(60);
+        const rendered = renderer.renderDiff(
+          part('', `line 1\n${longLine}\nline 3`),
+          WIDTH
+        );
+
+        for (const row of rowsOf(rendered)) {
+          expect(row).not.toContain(DIFF_SEPARATOR);
+          expect(row).toContain('+');
+        }
+
+        expect(rendered).toContain(`+ ${longLine}`);
+      });
+    });
+
+    it('renders a deleted file as a single full-width column', async () => {
+      await withoutFormatting(() => {
+        const longLine = 'b'.repeat(60);
+        const rendered = renderer.renderDiff(
+          part(`line 1\n${longLine}\nline 3`, ''),
+          WIDTH
+        );
+
+        for (const row of rowsOf(rendered)) {
+          expect(row).not.toContain(DIFF_SEPARATOR);
+          expect(row).toContain('-');
+        }
+
+        expect(rendered).toContain(`- ${longLine}`);
+      });
+    });
+
     it('collapses the unchanged majority of a long file', async () => {
       await withoutFormatting(() => {
         const previous = Array.from({ length: 200 }, (_, i) => `line ${i + 1}`);

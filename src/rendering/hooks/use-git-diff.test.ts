@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+import { stripAnsi } from '@/utils';
 import {
   collectGitDiffEntries,
   diffSummary,
@@ -72,7 +73,7 @@ describe('collectGitDiffEntries', () => {
 
     expect(entries).toHaveLength(1);
     expect(entries[0]?.summary.hasValue).toBe(true);
-    expect(entries[0]?.summary.value()).toBe('+1 −1');
+    expect(stripAnsi(entries[0]?.summary.value() ?? '')).toBe('+ 1 − 1');
   });
 
   it('shows an untracked file exactly at the size limit', async () => {
@@ -158,7 +159,7 @@ describe('diffSummary', () => {
       [{ value: 'kept' }, { value: 'kept' }],
     ]);
 
-    expect(summary.value()).toBe('+1 −1');
+    expect(stripAnsi(summary.value())).toBe('+ 1 − 1');
   });
 
   it('has no value when no row changed', () => {

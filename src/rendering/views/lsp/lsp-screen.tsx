@@ -1,21 +1,21 @@
-import { isNonEmptyArray, isNil } from '@vxti/typed';
+import type { LspServerEntry } from '../../../lib/agent/lsp';
+import { isNil, isNonEmptyArray } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, useState } from 'react';
 import { KeyCombination } from '../../../lib/constants';
-import type { LspServerEntry } from '../../../lib/agent/lsp';
 import { exitApp } from '../../../lib/state';
 import { Color } from '../../../lib/ui/colors';
+import { Button, useButtonState } from '../../components/primitives/button';
+import { TextButton } from '../../components/primitives/text-button';
 import { useAppView } from '../../context/app-view-context';
 import { useAgent, useKeyPress } from '../../hooks';
 import { McpScreenWrapper } from '../mcp/mcp-screen-wrapper';
-import { Button, useButtonState } from '../../components/primitives/button';
-import { TextButton } from '../../components/primitives/text-button';
+import { useLspEntries } from './hooks';
 import {
+  canActivate,
   LSP_STATUS_COLORS,
   LSP_STATUS_MARKERS,
-  canActivate,
 } from './lsp-entry-status';
-import { useLspEntries } from './use-lsp-entries';
 
 export function LspScreen(): ReactNode {
   const { rows, columns } = useWindowSize();

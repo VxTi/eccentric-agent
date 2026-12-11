@@ -1,3 +1,5 @@
+import chalk from 'chalk';
+
 export type Color = string & { readonly __tag: unique symbol };
 
 function makeColor(input: string): Color {
@@ -16,3 +18,8 @@ export const Color = {
   PLACEHOLDER_FG: makeColor('gray'),
   BORDER_FG: makeColor('gray'),
 } as const satisfies Record<string, Color>;
+
+export const DiffSummaryColors = {
+  GIT_DIFF_ADDED: chalk.bgRgb(24, 50, 37).rgb(63, 185, 80),
+  GIT_DIFF_REMOVED: chalk.bgRgb(50, 24, 24).rgb(255, 0, 0),
+};

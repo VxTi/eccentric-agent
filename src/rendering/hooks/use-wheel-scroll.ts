@@ -1,7 +1,7 @@
 import type { Nullable } from '@vxti/typed';
 import type { DOMElement } from 'ink';
 import { type RefObject, useEffect, useRef, useState } from 'react';
-import { createCoalescer } from '../../lib/utils/frame-coalescer';
+import { createCoalescer } from '@/utils';
 import { ScrollAcceleration, useScroll } from './use-scroll';
 import { usePointerFocus } from './use-pointer-focus';
 
