@@ -106,6 +106,7 @@ export function openModelMenu(agent: Agent) {
         model.id === agent.model.id ? `${model.label} (current)` : model.label,
       value: model,
     })),
+    search: true,
     cancellable: true,
   }).then(([result]) => {
     if (isNil(result)) return;

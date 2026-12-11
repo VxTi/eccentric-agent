@@ -53,6 +53,8 @@ export interface UserInputRequest<T = string> {
   allowMultiple?: boolean;
   /** When true, the dialog offers a row to type a custom free-text answer. */
   allowTextInput?: boolean;
+  /** When true, the dialog shows a search field that filters the options as the user types. */
+  search?: boolean;
   channelId: string;
   options: InputOption<T>[];
   cancellable?: boolean;

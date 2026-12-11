@@ -4,6 +4,7 @@ import type { KeyCombination as KeyCombinationType } from '../events/key-combina
 export const KeyCombination = {
   EXIT: 'ctrl+c',
   CLOSE_SCREEN: ['esc', 'q'],
+  CLOSE_DIALOG: 'esc',
 
   AUTO_MODE: 'ctrl+a',
   INTERRUPT_TURN: 'ctrl+c',
