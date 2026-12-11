@@ -1,8 +1,16 @@
 import type { Fn } from '../../../lib/types/types';
-import { isNonEmptyString, type NonEmptyArray } from '@vxti/typed';
+import {
+  isEmptyArray,
+  isNonEmptyString,
+  type NonEmptyArray,
+} from '@vxti/typed';
 import { Box, type DOMElement, Text, useBoxMetrics, useWindowSize } from 'ink';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
-import { LIST_ITEM_SELECTED_SYMBOL } from '../../../lib/constants';
+import {
+  LIST_ITEM_CHECKED_SYMBOL,
+  LIST_ITEM_SELECTED_SYMBOL,
+  LIST_ITEM_UNCHECKED_SYMBOL,
+} from '../../../lib/constants';
 import {
   emitEvent,
   EventName,
@@ -60,8 +68,8 @@ export function InputRequestDialog(): ReactNode {
       search,
     },
     setTextInput,
+    setTextInputOffset,
     textInput,
-    hasTextAreaSelected,
     activeIndices,
     setActiveIndices,
   } = useInputRequest();
@@ -110,12 +118,6 @@ export function InputRequestDialog(): ReactNode {
   // navigated with the same highlight index.
   const textRowIndex = editableRows ? visibleOptions.length : -1;
 
-  const ensureTextAreaSelected = useCallback(() => {
-    setActiveIndices(prev =>
-      prev.get(textRowIndex) ? prev : new Map(prev).set(textRowIndex, true)
-    );
-  }, [setActiveIndices, textRowIndex]);
-
   const handleSearchChange = useCallback(
     (value: string, offset: number) => {
       setSearchQuery(value);
@@ -136,7 +138,8 @@ export function InputRequestDialog(): ReactNode {
     setHighlightedIndex(0);
     setActiveIndices(new Map<number, boolean>());
     setTextInput('');
-  }, [setActiveIndices, setInputRequest, setTextInput]);
+    setTextInputOffset(0);
+  }, [setActiveIndices, setInputRequest, setTextInput, setTextInputOffset]);
 
   const submit = useCallback(
     (response: NonEmptyArray<SelectedInputOptionResult>) => {
@@ -233,8 +236,6 @@ export function InputRequestDialog(): ReactNode {
       allowTextInput: editableRows,
       search,
       highlightedIndex,
-      textAreaSelected: hasTextAreaSelected,
-      textInput,
     });
     switch (action.type) {
       case 'exit':
@@ -251,13 +252,6 @@ export function InputRequestDialog(): ReactNode {
         return;
       case 'toggle-row':
         toggleRowSelection(action.index);
-        return;
-      case 'append-text':
-        ensureTextAreaSelected();
-        setTextInput(prev => prev + action.char);
-        return;
-      case 'delete-last-char':
-        setTextInput(prev => prev.slice(0, -1));
         return;
     }
   });
@@ -378,7 +372,7 @@ function OptionList({
         {getHintText(search, editableRows) +
           (cancellable ? ', esc to cancel' : '')}
       </Text>
-      {search && options.length === 0 && (
+      {search && isEmptyArray(options) && (
         <Text color={Color.DISABLED_FG}>No matches</Text>
       )}
       <SelectionWindowList
@@ -449,17 +443,51 @@ function TextInputRow({
   highlightedIndex: number;
   textRowIndex: number;
 }) {
-  const { textInput } = useInputRequest();
+  const {
+    request: { allowMultiple },
+    textInput,
+    setTextInput,
+    textInputOffset,
+    setTextInputOffset,
+    activeIndices,
+    setActiveIndices,
+  } = useInputRequest();
+  const focused = highlightedIndex === textRowIndex;
+  const selected = activeIndices.get(textRowIndex) ?? false;
+
+  // Typing keeps the text row marked as selected, so a multi-select submission
+  // pairs the typed text with the toggled option rows.
+  const handleChange = useCallback(
+    (value: string, offset: number) => {
+      setTextInput(value);
+      setTextInputOffset(offset);
+      setActiveIndices(prev =>
+        prev.get(textRowIndex) ? prev : new Map(prev).set(textRowIndex, true)
+      );
+    },
+    [setTextInput, setTextInputOffset, setActiveIndices, textRowIndex]
+  );
+
+  if (!focused) {
+    const label = isNonEmptyString(textInput)
+      ? `${LIST_ITEM_SELECTED_SYMBOL} ${textInput}`
+      : `${LIST_ITEM_SELECTED_SYMBOL} Type your own input…`;
+
+    return <OptionLine selected={selected} highlighted={false} label={label} />;
+  }
+
+  const prompt = allowMultiple
+    ? `${selected ? LIST_ITEM_CHECKED_SYMBOL : LIST_ITEM_UNCHECKED_SYMBOL} ${LIST_ITEM_SELECTED_SYMBOL} `
+    : `${LIST_ITEM_SELECTED_SYMBOL} `;
 
   return (
-    <OptionLine
-      selected={false}
-      highlighted={highlightedIndex === textRowIndex}
-      label={
-        isNonEmptyString(textInput)
-          ? `❯ ${textInput}`
-          : '❯ Type your own input…'
-      }
+    <TextInput
+      value={textInput}
+      offset={textInputOffset}
+      onChange={handleChange}
+      prompt={prompt}
+      placeholder="Type your own input…"
+      color={Color.PRIMARY_FG}
     />
   );
 }
@@ -549,8 +577,8 @@ function OptionLine({
 
   const prefixSymbol = allowMultiple
     ? selected
-      ? '◉'
-      : '◯'
+      ? LIST_ITEM_CHECKED_SYMBOL
+      : LIST_ITEM_UNCHECKED_SYMBOL
     : highlighted
       ? LIST_ITEM_SELECTED_SYMBOL
       : ' ';

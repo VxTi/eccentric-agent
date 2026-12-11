@@ -20,8 +20,6 @@ const baseState: DialogKeyState = {
   allowTextInput: true,
   search: false,
   highlightedIndex: 0,
-  textAreaSelected: false,
-  textInput: '',
 };
 
 const key = (overrides: Partial<Key> = {}): Key =>
@@ -141,43 +139,6 @@ describe('handleDialogKeyPress', () => {
     });
   });
 
-  describe('with the text area selected', () => {
-    const selected: DialogKeyState = {
-      ...baseState,
-      textAreaSelected: true,
-      highlightedIndex: TEXT_ROW,
-    };
-
-    it('appends printable characters', () => {
-      expect(handleDialogKeyPress(press('a'), selected)).toEqual({
-        type: 'append-text',
-        char: 'a',
-      });
-    });
-
-    it('appends spaces', () => {
-      expect(handleDialogKeyPress(press(' '), selected)).toEqual({
-        type: 'append-text',
-        char: ' ',
-      });
-    });
-
-    it('deletes on backspace and delete', () => {
-      expect(
-        handleDialogKeyPress(press('', { backspace: true }), selected)
-      ).toEqual({ type: 'delete-last-char' });
-      expect(
-        handleDialogKeyPress(press('', { delete: true }), selected)
-      ).toEqual({ type: 'delete-last-char' });
-    });
-
-    it('ignores modified characters', () => {
-      expect(
-        handleDialogKeyPress(press('a', { ctrl: true }), selected)
-      ).toEqual({ type: 'ignore' });
-    });
-  });
-
   describe('nextSelectableRowIndex', () => {
     const rowCount = 3;
     const allSelectable = () => true;
@@ -261,39 +222,51 @@ describe('handleDialogKeyPress', () => {
     });
   });
 
-  describe('with the text row merely highlighted', () => {
+  describe('with the text row highlighted', () => {
     const highlighted: DialogKeyState = {
       ...baseState,
       highlightedIndex: TEXT_ROW,
     };
 
-    it('starts text entry on a printable character', () => {
+    it('yields printable characters to the text input', () => {
       expect(handleDialogKeyPress(press('x'), highlighted)).toEqual({
-        type: 'append-text',
-        char: 'x',
+        type: 'ignore',
       });
     });
 
-    it('still toggles on space to keep the explicit activation', () => {
+    it('yields space so it types into the field instead of toggling', () => {
       expect(handleDialogKeyPress(press(' '), highlighted)).toEqual({
-        type: 'toggle-row',
-        index: TEXT_ROW,
+        type: 'ignore',
       });
     });
 
-    it('deletes on backspace when text was typed', () => {
-      expect(
-        handleDialogKeyPress(press('', { backspace: true }), {
-          ...highlighted,
-          textInput: 'hi',
-        })
-      ).toEqual({ type: 'delete-last-char' });
-    });
-
-    it('ignores backspace when no text was typed', () => {
+    it('yields backspace and delete to the text input', () => {
       expect(
         handleDialogKeyPress(press('', { backspace: true }), highlighted)
       ).toEqual({ type: 'ignore' });
+      expect(
+        handleDialogKeyPress(press('', { delete: true }), highlighted)
+      ).toEqual({ type: 'ignore' });
+    });
+
+    it('ignores modified characters', () => {
+      expect(
+        handleDialogKeyPress(press('a', { ctrl: true }), highlighted)
+      ).toEqual({ type: 'ignore' });
+    });
+
+    it('keeps navigation and submission', () => {
+      expect(
+        handleDialogKeyPress(press('', { upArrow: true }), highlighted)
+      ).toEqual({ type: 'move-highlight', to: 1 });
+      // ink delivers return and tab as single-character control chars, which
+      // must not count as printable input for the text row.
+      expect(
+        handleDialogKeyPress(press('\r', { return: true }), highlighted)
+      ).toEqual({ type: 'submit' });
+      expect(
+        handleDialogKeyPress(press('\t', { tab: true }), highlighted)
+      ).toEqual({ type: 'submit' });
     });
   });
 });

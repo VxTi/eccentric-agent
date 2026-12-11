@@ -129,3 +129,5 @@ acknowledge briefly — do not summarize what was or wasn't done.
 export const CURSOR_BLINK_INTERVAL_MS = 500;
 
 export const LIST_ITEM_SELECTED_SYMBOL = '❯';
+export const LIST_ITEM_CHECKED_SYMBOL = '◉';
+export const LIST_ITEM_UNCHECKED_SYMBOL = '◯';

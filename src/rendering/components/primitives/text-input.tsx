@@ -92,6 +92,7 @@ interface TextInputProps {
   onChange: (value: string, offset: number) => void;
   placeholder?: string;
   prompt?: string;
+  color?: string;
 }
 
 export function TextInput({
@@ -100,6 +101,7 @@ export function TextInput({
   onChange,
   placeholder,
   prompt = DEFAULT_PROMPT,
+  color,
 }: TextInputProps): ReactNode {
   const handleKeyPress = useCallback(
     (event: KeyPressEvent) => {
@@ -123,7 +125,7 @@ export function TextInput({
   if (isEmptyString(value)) {
     return (
       <Box>
-        <Text>{prompt}</Text>
+        <Text color={color}>{prompt}</Text>
         <Text inverse> </Text>
         {isNonEmptyString(placeholder) && (
           <Text color={Color.PLACEHOLDER_FG} italic>
@@ -136,10 +138,10 @@ export function TextInput({
 
   return (
     <Box>
-      <Text>{prompt}</Text>
+      <Text color={color}>{prompt}</Text>
       <Box flexWrap="wrap" flexShrink={1}>
         {value.split('').map((char, index) => (
-          <Text key={index} inverse={index === column}>
+          <Text key={index} color={color} inverse={index === column}>
             {char}
           </Text>
         ))}

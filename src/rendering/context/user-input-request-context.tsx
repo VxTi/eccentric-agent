@@ -13,9 +13,10 @@ export interface UserInputRequestContextInstance {
   requestId: string;
   textInput: string;
   setTextInput: Dispatch<SetStateAction<string>>;
+  textInputOffset: number;
+  setTextInputOffset: Dispatch<SetStateAction<number>>;
   activeIndices: Map<number, boolean>;
   setActiveIndices: Dispatch<SetStateAction<Map<number, boolean>>>;
-  hasTextAreaSelected: boolean;
 }
 
 export const UserInputRequestContext = createContext<
@@ -50,12 +51,10 @@ export function UserInputRequestProvider({
   requestId: string;
 }) {
   const [textInput, setTextInput] = useState<string>('');
+  const [textInputOffset, setTextInputOffset] = useState(0);
   const [activeIndices, setActiveIndices] = useState(
     new Map<number, boolean>()
   );
-
-  const hasTextAreaSelected =
-    !!request.allowTextInput && !!activeIndices.get(request.options.length);
 
   return (
     <UserInputRequestContext.Provider
@@ -64,9 +63,10 @@ export function UserInputRequestProvider({
         requestId,
         textInput,
         setTextInput,
+        textInputOffset,
+        setTextInputOffset,
         activeIndices,
         setActiveIndices,
-        hasTextAreaSelected,
       }}
     >
       {children}

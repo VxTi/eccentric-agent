@@ -1,4 +1,3 @@
-import { isNonEmptyString } from '@vxti/typed';
 import { KeyCombination } from '../../../lib/constants';
 import type { InputOption } from '../../../lib/events/events';
 import type { KeyPressEvent } from '../../../lib/events/types';
@@ -10,8 +9,6 @@ export interface DialogKeyState {
   allowTextInput: boolean | undefined;
   search?: boolean;
   highlightedIndex: number;
-  textAreaSelected: boolean;
-  textInput: string;
 }
 
 export type DialogKeyAction =
@@ -20,15 +17,14 @@ export type DialogKeyAction =
   | { type: 'submit' }
   | { type: 'move-highlight'; to: number }
   | { type: 'toggle-row'; index: number }
-  | { type: 'append-text'; char: string }
-  | { type: 'delete-last-char' }
   | { type: 'ignore' };
 
 /**
  * Turns a key press into the dialog state transition to perform. The free-text
- * row is entered implicitly: typing while it is merely highlighted starts text
- * entry — no explicit activation with space is needed. Space still toggles so
- * multi-select users can add the text row to their selection without typing.
+ * row is focused implicitly: highlighting it mounts its `TextInput`, which
+ * owns every editing key (characters, space, deletions, paste). The dialog
+ * yields those keys and keeps only navigation and submission — enter submits
+ * the typed text, so space never selects the text row.
  */
 export function handleDialogKeyPress(
   event: KeyPressEvent,
@@ -62,41 +58,21 @@ export function handleDialogKeyPress(
     return { type: 'ignore' };
   }
 
-  if (state.textAreaSelected) return handleTextAreaKeyPress(char, key, state);
-
   const isTextRowHighlighted =
     state.allowTextInput && state.highlightedIndex === state.options.length;
+
+  // While the text row is focused its `TextInput` claims the editing keys;
+  // yielding them here keeps the dialog from toggling or navigating on them.
+  if (isTextRowHighlighted && (isPrintable(char, key) || isDeletion(key))) {
+    return { type: 'ignore' };
+  }
 
   if (char === ' ') {
     return { type: 'toggle-row', index: state.highlightedIndex };
   }
-  if (
-    isTextRowHighlighted &&
-    isDeletion(key) &&
-    isNonEmptyString(state.textInput)
-  ) {
-    return { type: 'delete-last-char' };
-  }
-  if (isTextRowHighlighted && isPrintable(char, key)) {
-    return { type: 'append-text', char };
-  }
-
   if (key.upArrow) return moveHighlight(state, -1);
   if (key.downArrow) return moveHighlight(state, 1);
   if (key.return || key.tab) return { type: 'submit' };
-  return { type: 'ignore' };
-}
-
-function handleTextAreaKeyPress(
-  char: string,
-  key: KeyPressEvent['key'],
-  state: DialogKeyState
-): DialogKeyAction {
-  if (key.upArrow) return moveHighlight(state, -1);
-  if (key.downArrow) return moveHighlight(state, 1);
-  if (key.return || key.tab) return { type: 'submit' };
-  if (isDeletion(key)) return { type: 'delete-last-char' };
-  if (isPrintable(char, key)) return { type: 'append-text', char };
   return { type: 'ignore' };
 }
 
@@ -146,6 +122,15 @@ function isDeletion(key: KeyPressEvent['key']): boolean {
   return key.backspace || key.delete;
 }
 
+// Return and tab arrive as single-character control chars but stay
+// host-owned: they submit, they never type into the text row.
 function isPrintable(char: string, key: KeyPressEvent['key']): boolean {
-  return !key.ctrl && !key.meta && !key.escape && char.length === 1;
+  return (
+    !key.ctrl &&
+    !key.meta &&
+    !key.escape &&
+    !key.return &&
+    !key.tab &&
+    char.length === 1
+  );
 }
