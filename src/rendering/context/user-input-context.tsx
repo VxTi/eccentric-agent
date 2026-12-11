@@ -345,7 +345,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
 
     const change = handleInput(inputChar, value, offset, key);
 
-    if (change.hasValue) {
+    if (change.hasValue()) {
       const { offset, value } = change.value();
 
       // Editing the text abandons history recall; a pure cursor move (no

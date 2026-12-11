@@ -132,7 +132,7 @@ function getRowLayout(entry: GitDiffEntry, width: number): RowLayout {
   const { filePath, linesChanged } = entry;
   const contentWidth = Math.max(0, width - CHROME_WIDTH);
 
-  if (!linesChanged.hasValue) {
+  if (!linesChanged.hasValue()) {
     return {
       path: ellipsize(filePath, contentWidth, Position.START),
       linesChanged: optional(),

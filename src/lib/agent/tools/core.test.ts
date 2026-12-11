@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentBase } from '../agent-base';
 import type { ToolExecutionResult } from './common';
+import { Modality } from '../models/types';
 import { mockModelDefinition, testAgent } from '@__testutils__/agent-fixtures';
 import {
   executeTool,
@@ -11,7 +12,6 @@ import {
 import { type ToolSet } from 'ai';
 import { Result } from '@/utils';
 import { type EmittableMessage, MessageType } from '../../types/messages';
-import { Modality } from '../model-catalogue';
 import { makeToolSet, supportsRequiredModalities } from './core';
 import { type SomeTool, ToolSelectionOption } from './tool-definition';
 

@@ -7,12 +7,8 @@ import {
 } from 'ai';
 import { isNil } from '@vxti/typed';
 import type * as z from 'zod';
-import {
-  type DecisionModel,
-  type ModelDefinition,
-  type SupportedModel,
-  getModelCatalog,
-} from './model-catalogue';
+import { type SupportedModel, getModelCatalog } from './models/model-catalogue';
+import { type DecisionModel, type ModelDefinition } from './models/types';
 
 export enum TaskComplexity {
   SIMPLE = 'simple',

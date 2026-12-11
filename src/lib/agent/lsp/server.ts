@@ -271,7 +271,7 @@ export class LanguageServer {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const cached = this.getDiagnostics(uri);
-      if (cached.hasValue) return cached.value();
+      if (cached.hasValue()) return cached.value();
       if (Date.now() >= deadline) return [];
       await new Promise(resolve => {
         setTimeout(resolve, DIAGNOSTICS_POLL_INTERVAL_MS);

@@ -1,4 +1,4 @@
-import type { ModelDefinition } from './model-catalogue';
+import { type ModelDefinition } from './models/types';
 import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
 import type { NotifierChannel } from '../events/notifier';
 import type { StepUsage } from '../events/emitters/token-usage';

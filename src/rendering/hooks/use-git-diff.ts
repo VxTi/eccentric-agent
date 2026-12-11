@@ -56,8 +56,8 @@ export function useGitDiff(): {
 
       if (controller.signal.aborted) return;
 
-      setFailed(!result.hasValue);
-      setFiles(result.hasValue ? result.value() : []);
+      setFailed(!result.hasValue());
+      setFiles(result.hasValue() ? result.value() : []);
     });
 
     return () => controller.abort();
@@ -121,7 +121,7 @@ async function buildDiffEntry(
   return await wrapOptionalAsync(async () => {
     const part = await buildDiffPart(source);
 
-    if (!part.hasValue) return;
+    if (!part.hasValue()) return;
     const { rows } = part.value();
 
     if (isEmptyArray(rows)) return;

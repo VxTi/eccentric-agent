@@ -4,7 +4,8 @@ import * as z from 'zod';
 import { Result } from '@/utils';
 import { captureScreen } from '../../../ui/screen-capture/capture-screen';
 import type { CaptureTarget } from '../../../ui/screen-capture/screen-capturer';
-import { Modality } from '../../model-catalogue';
+
+import { Modality } from '../../models/types';
 import { createTool, ToolSelectionOption } from '../tool-definition';
 
 const PNG_MIME_TYPE = 'image/png';

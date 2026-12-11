@@ -1,4 +1,5 @@
 import type { Notifier } from '../../events/notifier';
+import { type Modality } from '../models/types';
 import type {
   ApproveToolUseProps,
   FileContentPart,
@@ -21,7 +22,6 @@ import { requestUserInput } from '../../events/emitters/user-input';
 import { Result } from '@/utils';
 import { MessageType } from '../../types/messages';
 import type { AgentBase } from '../agent-base';
-import type { Modality } from '../model-catalogue';
 import {
   type SomeTool,
   type ToolArtifact,

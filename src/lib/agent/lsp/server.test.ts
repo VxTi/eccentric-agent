@@ -311,7 +311,7 @@ describe('LanguageServer', () => {
 
   it('caches publishDiagnostics notifications per uri', () => {
     const { child, server } = createServer();
-    expect(server.getDiagnostics('file:///a.ts').hasValue).toBe(false);
+    expect(server.getDiagnostics('file:///a.ts').hasValue()).toBe(false);
 
     const diagnostics = [
       {
@@ -331,9 +331,9 @@ describe('LanguageServer', () => {
     });
 
     const cached = server.getDiagnostics('file:///a.ts');
-    expect(cached.hasValue).toBe(true);
+    expect(cached.hasValue()).toBe(true);
     expect(cached.value()).toEqual(diagnostics);
-    expect(server.getDiagnostics('file:///b.ts').hasValue).toBe(false);
+    expect(server.getDiagnostics('file:///b.ts').hasValue()).toBe(false);
   });
 
   it('drops malformed diagnostics instead of caching them', () => {
@@ -356,7 +356,7 @@ describe('LanguageServer', () => {
     });
 
     const cached = server.getDiagnostics('file:///a.ts');
-    expect(cached.hasValue).toBe(true);
+    expect(cached.hasValue()).toBe(true);
     expect(cached.value()).toEqual([valid]);
   });
 
@@ -370,7 +370,7 @@ describe('LanguageServer', () => {
     });
 
     const cached = server.getDiagnostics('file:///a.ts');
-    expect(cached.hasValue).toBe(true);
+    expect(cached.hasValue()).toBe(true);
     expect(cached.value()).toEqual([]);
   });
 

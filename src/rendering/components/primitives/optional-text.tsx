@@ -9,7 +9,7 @@ export interface OptionalTextProps extends BaseTextProps {
 }
 
 export function OptionalText({ children, ...props }: OptionalTextProps) {
-  if (!children.hasValue || !isNonEmptyString(children.value())) return;
+  if (!children.hasValue() || !isNonEmptyString(children.value())) return;
 
   return <Text {...props}>{children.value()}</Text>;
 }

@@ -33,19 +33,19 @@ describe('resolveDialogSelection', () => {
   it('returns the highlighted option when nothing is toggled', () => {
     const result = selection({ highlighted: 1 });
 
-    expect(result.hasValue).toBe(true);
+    expect(result.hasValue()).toBe(true);
     expect(result.value()).toEqual([{ value: 'b', label: 'Option B' }]);
   });
 
   it('prefers toggled entries over the highlighted row', () => {
     const result = selection({ highlighted: 0, active: new Map([[1, true]]) });
 
-    expect(result.hasValue).toBe(true);
+    expect(result.hasValue()).toBe(true);
     expect(result.value()).toEqual([{ value: 'b', label: 'Option B' }]);
   });
 
   it('ignores disabled options', () => {
-    expect(selection({ highlighted: 2 }).hasValue).toBe(false);
+    expect(selection({ highlighted: 2 }).hasValue()).toBe(false);
   });
 
   it('keeps toggled disabled options out of the selection', () => {
@@ -56,7 +56,7 @@ describe('resolveDialogSelection', () => {
       ]),
     });
 
-    expect(result.hasValue).toBe(true);
+    expect(result.hasValue()).toBe(true);
     expect(result.value()).toEqual([{ value: 'a', label: 'Option A' }]);
   });
 
@@ -66,7 +66,7 @@ describe('resolveDialogSelection', () => {
       textInput: 'go left',
     });
 
-    expect(result.hasValue).toBe(true);
+    expect(result.hasValue()).toBe(true);
     expect(result.value()).toEqual([
       { value: FREE_TEXT_INPUT_ID, label: 'go left' },
     ]);
@@ -78,16 +78,16 @@ describe('resolveDialogSelection', () => {
       textInput: 'go left',
     });
 
-    expect(result.hasValue).toBe(true);
+    expect(result.hasValue()).toBe(true);
     expect(result.value()).toEqual([
       { value: FREE_TEXT_INPUT_ID, label: 'go left' },
     ]);
   });
 
   it('never submits the free-text row without text', () => {
-    expect(selection({ highlighted: OPTIONS.length }).hasValue).toBe(false);
+    expect(selection({ highlighted: OPTIONS.length }).hasValue()).toBe(false);
     expect(
-      selection({ active: new Map([[OPTIONS.length, true]]) }).hasValue
+      selection({ active: new Map([[OPTIONS.length, true]]) }).hasValue()
     ).toBe(false);
   });
 
@@ -100,7 +100,7 @@ describe('resolveDialogSelection', () => {
       textInput: 'go left',
     });
 
-    expect(result.hasValue).toBe(true);
+    expect(result.hasValue()).toBe(true);
     expect(result.value()).toEqual([{ value: 'a', label: 'Option A' }]);
   });
 });

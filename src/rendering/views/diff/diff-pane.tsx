@@ -64,7 +64,7 @@ export const DiffPane = memo(function DiffPane({
         <>
           <Text bold color={Color.FG}>
             {entry.filePath}
-            {entry.linesChanged.hasValue && (
+            {entry.linesChanged.hasValue() && (
               <Text color={Color.DISABLED_FG}>
                 {`  ${linesChangedToString(entry.linesChanged.value())}`}
               </Text>

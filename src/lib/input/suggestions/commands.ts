@@ -8,7 +8,7 @@ import {
   SkillInclusion,
   type StatefulAgentSkill,
 } from '../../agent/skills/model';
-import { getModelCatalog } from '../../agent/model-catalogue';
+import { getModelCatalog } from '../../agent/models/model-catalogue';
 import { requestAppView } from '../../events/events';
 import { emitMessage } from '../../events/emitters/messaging';
 import {

@@ -70,7 +70,7 @@ export const lsp = createTool({
       : join(agent.cwd, filePath);
 
     let server = agent.lspRegistry.activeServer(TYPESCRIPT_SERVER_NAME);
-    if (!server.hasValue) {
+    if (!server.hasValue()) {
       try {
         await agent.activateLspServer(TYPESCRIPT_SERVER_NAME);
         server = agent.lspRegistry.activeServer(TYPESCRIPT_SERVER_NAME);
@@ -78,7 +78,7 @@ export const lsp = createTool({
         return Result.Error(failureReason(err));
       }
     }
-    if (!server.hasValue) {
+    if (!server.hasValue()) {
       return Result.Error(
         'Language server "typescript" could not be activated'
       );

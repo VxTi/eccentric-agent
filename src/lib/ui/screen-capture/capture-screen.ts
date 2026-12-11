@@ -13,7 +13,7 @@ export async function captureScreen(
   target: CaptureTarget
 ): Promise<Result<CaptureResult, string>> {
   const capturer = createScreenCapturer(process.platform);
-  if (!capturer.hasValue) {
+  if (!capturer.hasValue()) {
     return Result.Error(unsupportedPlatformMessage(process.platform));
   }
 

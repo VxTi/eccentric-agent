@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Modality, getModelCatalog } from './model-catalogue';
+import { getModelCatalog } from './model-catalogue';
+import { Modality } from './types';
 
 describe('getModelCatalog', () => {
   afterEach(() => {

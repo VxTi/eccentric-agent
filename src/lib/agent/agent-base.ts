@@ -1,6 +1,7 @@
 import type { ModelMessage, ToolSet } from 'ai';
 import type { EventCleanupFn } from '../events/events';
 import type { Message } from '../types/messages';
+import type { ModelDefinition } from './models/types';
 import { type MaybePromise, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { Notifier } from '../events/notifier';
 import { TaskList } from './tasks';
@@ -9,7 +10,7 @@ import { BitSet } from '@/utils';
 import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
 import { AgentMemory } from './agent-memory';
-import { DEFAULT_MODEL, type ModelDefinition } from './model-catalogue';
+import { DEFAULT_MODEL } from './models/model-catalogue';
 import { McpRegistry } from './mcp/registry';
 import { LspRegistry } from './lsp';
 import { constructSkillStateReminder } from './system-prompt';

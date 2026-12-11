@@ -108,7 +108,7 @@ export abstract class ScreenCapturer {
     }
 
     const targetWindow = findTargetWindow(target, listing.data);
-    if (!targetWindow.hasValue) {
+    if (!targetWindow.hasValue()) {
       return this.captureWholeScreenWithFallback(
         tempFilePath,
         target,

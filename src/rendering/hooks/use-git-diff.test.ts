@@ -47,7 +47,7 @@ function mockGit(overrides: {
 
 async function collect(cwd: string): Promise<GitDiffEntry[]> {
   const result = await buildDiffEntries(cwd, SIGNAL);
-  if (!result.hasValue) throw new Error('expected git diff success');
+  if (!result.hasValue()) throw new Error('expected git diff success');
   return result.value();
 }
 
@@ -71,7 +71,7 @@ describe('buildDiffEntries', () => {
     const entries = await collect('/repo');
 
     expect(entries).toHaveLength(1);
-    expect(entries[0]?.linesChanged.hasValue).toBe(true);
+    expect(entries[0]?.linesChanged.hasValue()).toBe(true);
     expect(entries[0]?.linesChanged.value()).toMatchObject({
       added: 1,
       removed: 1,
@@ -119,7 +119,7 @@ describe('buildDiffEntries', () => {
     }
 
     const result = await pending;
-    expect(result.hasValue).toBe(true);
+    expect(result.hasValue()).toBe(true);
     expect(result.value()).toHaveLength(1);
   });
 
@@ -143,7 +143,7 @@ describe('buildDiffEntries', () => {
     }
 
     const result = await pending;
-    if (!result.hasValue) throw new Error('expected git diff success');
+    if (!result.hasValue()) throw new Error('expected git diff success');
     expect(result.value().map(entry => entry.filePath)).toEqual([
       'one.txt',
       'two.txt',
@@ -161,7 +161,7 @@ describe('diffSummary', () => {
       [{ value: 'kept' }, { value: 'kept' }],
     ]);
 
-    expect(summary.hasValue).toBeTruthy();
+    expect(summary.hasValue()).toBeTruthy();
     expect(summary.value()).toMatchObject({
       added: 1,
       removed: 1,
@@ -171,6 +171,6 @@ describe('diffSummary', () => {
   it('has no value when no row changed', () => {
     const summary = getLinesChanged([[{ value: 'same' }, { value: 'same' }]]);
 
-    expect(summary.hasValue).toBe(false);
+    expect(summary.hasValue()).toBe(false);
   });
 });

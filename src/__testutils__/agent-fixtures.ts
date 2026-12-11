@@ -1,7 +1,7 @@
 import type { LanguageModelResponseMetadata, ModelMessage } from 'ai';
 import { Agent } from '../lib/agent/agent';
 import { AgentBase } from '../lib/agent/agent-base';
-import { Modality, type ModelDefinition } from '../lib/agent/model-catalogue';
+import { Modality, type ModelDefinition } from '../lib/agent/models/types';
 import { type AgentSkill, SkillInclusion } from '../lib/agent/skills/model';
 
 /** A streamText result whose promises resolve immediately and carry nothing. */

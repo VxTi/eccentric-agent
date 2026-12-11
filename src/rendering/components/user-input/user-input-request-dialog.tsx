@@ -121,7 +121,7 @@ export function UserInputRequestDialog(): ReactNode {
       highlightedIndex: userSelectedInputIndex,
       textInput,
     });
-    if (!response.hasValue) return;
+    if (!response.hasValue()) return;
     submit(response.value());
   }, [
     activeIndices,

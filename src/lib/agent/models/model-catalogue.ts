@@ -1,42 +1,20 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { isNil } from '@vxti/typed';
-import { type NonEmptyArray } from '@vxti/typed';
-import type { LanguageModel } from 'ai';
-import { type Optional, wrapOptional } from '../optional';
-
-export const enum Modality {
-  TEXT = 'text',
-  IMAGE = 'image',
-}
+import { compact, isNil, type NonEmptyArray } from '@vxti/typed';
+import { type Optional, wrapOptional } from '../../optional';
+import { getTensorXModels } from './providers/tensorx';
+import { Modality, type ModelDefinition } from './types';
 
 const TEXT_AND_IMAGE: NonEmptyArray<Modality> = [Modality.TEXT, Modality.IMAGE];
 
-export interface ModelDefinition {
-  id: LanguageModel;
-  label: string;
-  /** Maximum tokens the model's primary context window holds. */
-  contextWindow: number;
-  /** Input modalities the model accepts. */
-  modalities: NonEmptyArray<Modality>;
-}
-
-export type DecisionModel =
-  | 'typesafe-ai/jev-1.14.0'
-  | 'google/gemini-decision-1';
-
 const ONE_MILLION = 1_048_576;
 
-// Placeholder context-window sizes — correct against provider documentation
-// before relying on the reported occupancy percentage.
-export const DEFAULT_MODEL = {
-  id: 'zai/glm-5.3-flash',
-  label: 'GLM 5.3 Flash',
-  contextWindow: ONE_MILLION,
-  modalities: TEXT_AND_IMAGE,
-} as const satisfies ModelDefinition;
-
 export const MODEL_CATALOG = [
-  DEFAULT_MODEL,
+  {
+    id: 'zai/glm-5.3-flash',
+    label: 'GLM 5.3 Flash',
+    contextWindow: ONE_MILLION,
+    modalities: TEXT_AND_IMAGE,
+  },
   {
     id: 'deepseek/deepseek-v4.1-flash-1017',
     label: 'DeepSeek v4.1 Flash',
@@ -111,6 +89,10 @@ export const MODEL_CATALOG = [
   },
 ] as const satisfies ModelDefinition[];
 
+// Placeholder context-window sizes — correct against provider documentation
+// before relying on the reported occupancy percentage.
+export const DEFAULT_MODEL = MODEL_CATALOG[0];
+
 export type SupportedModel = (typeof MODEL_CATALOG)[number]['id'];
 
 // Local servers expose wildly varying context windows; this is a safe
@@ -118,10 +100,17 @@ export type SupportedModel = (typeof MODEL_CATALOG)[number]['id'];
 const DEFAULT_LOCAL_LLM_CONTEXT_WINDOW = 131_072;
 
 export function getModelCatalog(): readonly ModelDefinition[] {
-  const localModel = getLocallyHostedModel();
-  if (!localModel.hasValue) return MODEL_CATALOG;
+  const localModelOpt = getLocallyHostedModel();
+  const tensorxModelsOpt = getTensorXModels();
 
-  return [...MODEL_CATALOG, localModel.value()];
+  const localModel = localModelOpt.hasValue()
+    ? localModelOpt.value()
+    : undefined;
+  const tensorxModels = tensorxModelsOpt.hasValue()
+    ? tensorxModelsOpt.value()
+    : [];
+
+  return compact([...MODEL_CATALOG, ...tensorxModels, localModel]);
 }
 
 function getLocallyHostedModel(): Optional<ModelDefinition> {

@@ -1,7 +1,7 @@
 import { isObject } from 'lodash-es';
 
 export interface Optional<T> {
-  hasValue: boolean;
+  hasValue(): boolean;
   value(): T;
 }
 
@@ -12,7 +12,7 @@ type UnwrappedOptional<T> =
 
 export function optional<T>(value?: T): Optional<T> {
   return {
-    hasValue: value !== undefined,
+    hasValue: () => value !== undefined,
     value: () => {
       if (value === undefined) throw new Error('Optional value is undefined');
       return value;
@@ -39,7 +39,7 @@ export async function wrapOptionalAsync<T>(
 export function filterOptionalValues<T>(
   input: Optional<T>[]
 ): UnwrappedOptional<T>[] {
-  return input.filter(opt => opt.hasValue).map(opt => opt.value()) as never;
+  return input.filter(opt => opt.hasValue()).map(opt => opt.value()) as never;
 }
 
 export function unwrapOptional<T>(

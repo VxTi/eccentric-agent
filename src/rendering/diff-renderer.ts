@@ -147,7 +147,7 @@ export class DiffRenderer {
     ).length;
 
     const side = pickSingleSide(rows);
-    if (side.hasValue) {
+    if (side.hasValue()) {
       return this.renderSingleSideDiff(rows, side.value(), language, {
         numberWidth,
         // A side-only diff has one cell per row, so it takes the width the

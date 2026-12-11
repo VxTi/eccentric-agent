@@ -137,7 +137,7 @@ describe('LspRegistry', () => {
 
     expect(registry.isActive('typescript')).toBe(false);
     expect(registry.isRunning('typescript')).toBe(false);
-    expect(registry.activeServer('typescript').hasValue).toBe(false);
+    expect(registry.activeServer('typescript').hasValue()).toBe(false);
     expect(await registry.entries(testCwd)).toEqual([
       {
         name: 'typescript',
@@ -355,14 +355,14 @@ describe('LspRegistry', () => {
       await registry.activate('typescript', testCwd, signal);
 
       const server = registry.activeServer('typescript');
-      expect(server.hasValue).toBe(true);
+      expect(server.hasValue()).toBe(true);
       expect(server.value().name).toBe('typescript');
     });
 
     it('returns empty when no live server is registered', () => {
       const registry = new LspRegistry();
 
-      expect(registry.activeServer('typescript').hasValue).toBe(false);
+      expect(registry.activeServer('typescript').hasValue()).toBe(false);
     });
 
     it('returns empty when the live server is not active', async () => {
@@ -379,7 +379,7 @@ describe('LspRegistry', () => {
       const registry = new LspRegistry();
       await registry.activate('typescript', testCwd, signal);
 
-      expect(registry.activeServer('typescript').hasValue).toBe(false);
+      expect(registry.activeServer('typescript').hasValue()).toBe(false);
     });
   });
 });
