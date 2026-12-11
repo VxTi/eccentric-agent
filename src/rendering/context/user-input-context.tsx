@@ -1,5 +1,11 @@
 import { KeyCombination } from '../../lib/constants';
 import {
+  insertAtCursor,
+  applyChunk,
+  handleInput,
+  isChunkEvent,
+} from '../../lib/input/handle-input';
+import {
   type Suggestions,
   getInputSuggestions,
   hasSuggestionQuery,
@@ -37,14 +43,9 @@ import {
   type CursorPosition,
   getCursorPosition,
 } from '../../lib/cursor-position';
-import {
-  applyChunk,
-  handleInput,
-  isChunkEvent,
-} from '../../lib/input/handle-input';
 import { useAppSelector } from '../../lib/state';
 import { AppView } from '../../lib/types/ui';
-import { formatReferencedFiles } from '../../lib/utils/message-utils';
+import { formatReferencedFiles } from '@/utils';
 import { useAgent, useKeyPress } from '../hooks';
 import { useAppView } from './app-view-context';
 
@@ -274,11 +275,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
   );
 
   usePaste(text => {
-    setInput(prev => ({
-      value:
-        prev.value.slice(0, prev.offset) + text + prev.value.slice(prev.offset),
-      offset: prev.offset + text.length,
-    }));
+    setInput(prev => insertAtCursor(prev.value, prev.offset, text));
   });
 
   useKeyPress(event => {

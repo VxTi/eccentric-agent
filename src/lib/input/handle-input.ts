@@ -21,6 +21,20 @@ export function isChunkEvent(char: string, key: Key): boolean {
   return char.length > 1 || /[\r\n]/.test(char);
 }
 
+// Ink coalesces keystrokes that arrive in one stdin chunk into a single event
+// carrying the whole text, so `text` may be longer than one character; the
+// cursor must move past all of it.
+export function insertAtCursor(
+  value: string,
+  offset: number,
+  text: string
+): { value: string; offset: number } {
+  return {
+    value: value.slice(0, offset) + text + value.slice(offset),
+    offset: offset + text.length,
+  };
+}
+
 /**
  * Folds a coalesced keystroke chunk into ordered actions. Ink delivers a burst
  * of keystrokes that arrived in one stdin chunk as a single event carrying the
@@ -39,8 +53,7 @@ export function applyChunk(
   let offset = cursorOffset;
 
   const insert = (text: string): void => {
-    value = value.slice(0, offset) + text + value.slice(offset);
-    offset += text.length;
+    ({ value, offset } = insertAtCursor(value, offset, text));
     const last = actions[actions.length - 1];
     if (last?.type === 'insert') {
       last.value = value;
@@ -80,11 +93,24 @@ export function handleInput(
   return wrapOptional(() => {
     const skipWord = key.ctrl || key.meta || key.super;
 
+    // Only word-wise motions are editing keys under a modifier; every other
+    // ctrl/meta/super combo is a shortcut (copy, search, ...) and must not
+    // insert its raw character into the input.
+    const isWordOperation =
+      key.leftArrow ||
+      key.rightArrow ||
+      key.backspace ||
+      key.delete ||
+      inputChar === 'b' ||
+      inputChar === 'f';
+    if (skipWord && !isWordOperation) return undefined;
+
     // macOS terminals with "Option as Meta" send Option+Left/Right as
     // Meta+b / Meta+f (ESC b / ESC f) rather than as arrow escape sequences,
-    // so the arrow flags are not set. Treat those as word-wise movement too.
-    const metaWord =
-      key.meta && !key.leftArrow && !key.rightArrow
+    // so the arrow flags are not set. Treat those as word-wise movement too,
+    // alongside the conventional ctrl+b / ctrl+f word motions.
+    const wordMotion =
+      (key.meta || key.ctrl || key.super) && !key.leftArrow && !key.rightArrow
         ? inputChar === 'b'
           ? -1
           : inputChar === 'f'
@@ -109,8 +135,8 @@ export function handleInput(
       ? -1
       : key.rightArrow
         ? 1
-        : metaWord !== 0
-          ? metaWord
+        : wordMotion !== 0
+          ? wordMotion
           : deleteWord;
 
     if (direction !== 0 && !skipWord) {
@@ -124,8 +150,8 @@ export function handleInput(
     if (direction === -1 && cursorOffset === 0) return undefined;
 
     if (skipWord && direction !== 0) {
-      const nextIndex = findWordBoundary(input, cursorOffset, direction);
       const isDelete = key.backspace || key.delete;
+      const nextIndex = findWordBoundary(input, cursorOffset, direction);
 
       if (direction === -1) {
         return {
@@ -157,15 +183,7 @@ export function handleInput(
     const insert = key.return && key.shift ? '\n' : inputChar;
 
     // Handle regular input
-    const newValue =
-      input.slice(0, cursorOffset) + insert + input.slice(cursorOffset);
-    return {
-      value: newValue,
-      // Ink coalesces keystrokes that arrive in one stdin chunk into a single
-      // event carrying the whole text, so the insert can be longer than one
-      // character; the cursor must move past all of it.
-      offset: cursorOffset + insert.length,
-    };
+    return insertAtCursor(input, cursorOffset, insert);
   });
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FREE_TEXT_INPUT_ID } from '../../../lib/events/events';
-import { resolveDialogSelection } from './resolve-dialog-selection';
+import { resolveDialogSelection } from './common';
 
 const OPTIONS = [
   { value: 'a', label: 'Option A' },

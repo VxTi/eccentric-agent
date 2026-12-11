@@ -1,4 +1,5 @@
 import type { McpEntryStatus, McpServerEntry } from './use-mcp-entries';
+import { LIST_ITEM_SELECTED_SYMBOL } from '../../../lib/constants';
 import { isNonEmptyArray } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, memo } from 'react';
@@ -6,7 +7,7 @@ import { StatusFlag } from '../../../lib/agent/agent-base';
 import { Color } from '../../../lib/ui/colors';
 import { ellipsize, Position } from '@/utils/string-utils';
 import { useAgentStatus, useKeyPress } from '../../hooks';
-import { Button, useButtonState } from '../../components/primitives/button';
+import { Button, useButtonState } from '../../components/primitives';
 import { VIEW_CHROME_ROWS } from './mcp-screen-wrapper';
 
 const LEFT_PANE_PERCENT = 45;
@@ -135,7 +136,7 @@ const McpServerRow = memo(function McpServerRow({
       flexShrink={0}
     >
       <Text color={emphasized ? Color.PRIMARY_FG : Color.DISABLED_FG}>
-        {emphasized ? '❯' : ' '}
+        {emphasized ? LIST_ITEM_SELECTED_SYMBOL : ' '}
       </Text>
       <Text color={STATUS_COLORS[entry.status]}>
         {STATUS_MARKERS[entry.status]}

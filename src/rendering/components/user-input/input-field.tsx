@@ -1,12 +1,15 @@
 import { isEmptyString, isNonEmptyArray, isNotNil } from '@vxti/typed';
 import { type JSX, type ReactNode, memo, useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
-import { CURSOR_BLINK_INTERVAL_MS } from '../../../lib/constants';
+import {
+  CURSOR_BLINK_INTERVAL_MS,
+  LIST_ITEM_SELECTED_SYMBOL,
+} from '../../../lib/constants';
 import { Color } from '../../../lib/ui/colors';
 import { useInputArea } from '../../context/user-input-context';
 import { UserInputRequestProvider } from '../../context/user-input-request-context';
+import { InputRequestDialog } from '../../views/option-dialog/option-dialog';
 import { InputSuggestions } from './input-suggestions';
-import { UserInputRequestDialog } from './user-input-request-dialog';
 
 const INPUT_PLACEHOLDER = 'Reference files with @, and type commands using / ↵';
 
@@ -19,7 +22,7 @@ export function InputField(): JSX.Element {
         request={inputRequest.request}
         requestId={inputRequest.id}
       >
-        <UserInputRequestDialog key={inputRequest.id} />
+        <InputRequestDialog key={inputRequest.id} />
       </UserInputRequestProvider>
     );
   }
@@ -120,5 +123,5 @@ const InputLine = memo(function InputLine({
 });
 
 function CursorPrefix() {
-  return <Text>❯ </Text>;
+  return <Text>{LIST_ITEM_SELECTED_SYMBOL} </Text>;
 }

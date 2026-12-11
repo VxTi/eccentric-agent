@@ -2,7 +2,10 @@ import type { LspServerEntry } from '../../../lib/agent/lsp';
 import { isNil, isNonEmptyArray } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, useState } from 'react';
-import { KeyCombination } from '../../../lib/constants';
+import {
+  KeyCombination,
+  LIST_ITEM_SELECTED_SYMBOL,
+} from '../../../lib/constants';
 import { exitApp } from '../../../lib/state';
 import { Color } from '../../../lib/ui/colors';
 import { Button, useButtonState } from '../../components/primitives/button';
@@ -142,7 +145,7 @@ function LspServerRow({
       flexShrink={0}
     >
       <Text color={highlighted ? Color.PRIMARY_FG : Color.DISABLED_FG}>
-        {highlighted ? '❯' : ' '}
+        {highlighted ? LIST_ITEM_SELECTED_SYMBOL : ' '}
       </Text>
       <Text color={LSP_STATUS_COLORS[entry.status]}>
         {LSP_STATUS_MARKERS[entry.status]}

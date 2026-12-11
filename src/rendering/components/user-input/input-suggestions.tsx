@@ -27,10 +27,12 @@ import { Color } from '../../../lib/ui/colors';
 import { ellipsize, Position } from '@/utils';
 import { useInputArea } from '../../context/user-input-context';
 import { useAgent, useKeyPress } from '../../hooks';
-import { SelectionWindowList } from '../primitives/selection-window-list';
-import { PrefixSymbol } from '../primitives/prefix-symbol';
-import { Spinner } from '../primitives/spinner';
-import { TextButton } from '../primitives/text-button';
+import {
+  SelectionWindowList,
+  PrefixSymbol,
+  Spinner,
+  TextButton,
+} from '../primitives';
 
 const MAX_SUGGESTION_COUNT = 10;
 // Breathing room between the suggestion list and the right edge of the

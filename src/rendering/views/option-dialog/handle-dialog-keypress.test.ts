@@ -18,6 +18,7 @@ const baseState: DialogKeyState = {
   options,
   cancellable: true,
   allowTextInput: true,
+  search: false,
   highlightedIndex: 0,
   textAreaSelected: false,
   textInput: '',
@@ -195,6 +196,68 @@ describe('handleDialogKeyPress', () => {
 
     it('keeps the highlighted row when nothing else is selectable', () => {
       expect(nextSelectableRowIndex(1, 1, rowCount, () => false)).toBe(1);
+    });
+
+    it('keeps the highlighted row when the list is empty', () => {
+      expect(nextSelectableRowIndex(0, 1, 0, () => true)).toBe(0);
+    });
+  });
+
+  describe('in search mode', () => {
+    const searchState: DialogKeyState = { ...baseState, search: true };
+
+    it('cancels on escape even though q is typable', () => {
+      expect(
+        handleDialogKeyPress(press('', { escape: true }), searchState)
+      ).toEqual({ type: 'cancel' });
+    });
+
+    it('ignores plain q so it can be typed into the search field', () => {
+      expect(handleDialogKeyPress(press('q'), searchState)).toEqual({
+        type: 'ignore',
+      });
+    });
+
+    it('ignores space so it does not toggle the highlighted row', () => {
+      expect(handleDialogKeyPress(press(' '), searchState)).toEqual({
+        type: 'ignore',
+      });
+    });
+
+    it('ignores printable characters', () => {
+      expect(handleDialogKeyPress(press('x'), searchState)).toEqual({
+        type: 'ignore',
+      });
+    });
+
+    it('ignores modified characters', () => {
+      expect(
+        handleDialogKeyPress(press('a', { ctrl: true }), searchState)
+      ).toEqual({ type: 'ignore' });
+    });
+
+    it('moves the highlight with the arrow keys', () => {
+      expect(
+        handleDialogKeyPress(press('', { downArrow: true }), searchState)
+      ).toEqual({ type: 'move-highlight', to: 1 });
+      expect(
+        handleDialogKeyPress(press('', { upArrow: true }), searchState)
+      ).toEqual({ type: 'move-highlight', to: 2 });
+    });
+
+    it('submits on return and tab', () => {
+      expect(
+        handleDialogKeyPress(press('', { return: true }), searchState)
+      ).toEqual({ type: 'submit' });
+      expect(
+        handleDialogKeyPress(press('', { tab: true }), searchState)
+      ).toEqual({ type: 'submit' });
+    });
+
+    it('still exits on ctrl+c', () => {
+      expect(
+        handleDialogKeyPress(press('c', { ctrl: true }), searchState)
+      ).toEqual({ type: 'exit' });
     });
   });
 

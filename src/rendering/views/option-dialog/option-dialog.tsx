@@ -11,22 +11,30 @@ import {
 } from '../../../lib/events/events';
 import { exitApp } from '../../../lib/state';
 import { Color } from '../../../lib/ui/colors';
+import {
+  Button,
+  useButtonState,
+  SelectionWindowList,
+  DotSeparator,
+  TextButton,
+  TextInput,
+} from '../../components/primitives';
 import { useInputArea } from '../../context/user-input-context';
 import { useInputRequest } from '../../context/user-input-request-context';
 import { useKeyPress } from '../../hooks';
 import { parseMarkdown } from '../../terminal-markdown-renderer/markdown-renderer';
+import { filterByLabelMatch } from '@/utils';
+import {
+  getDialogRowCount,
+  getFirstSelectableIndex,
+  getVisibleOptionRowCount,
+  isDisabledRow,
+  resolveDialogSelection,
+} from './common';
 import {
   handleDialogKeyPress,
   nextSelectableRowIndex,
 } from './handle-dialog-keypress';
-import {
-  isDisabledRow,
-  resolveDialogSelection,
-} from './resolve-dialog-selection';
-import { Button, useButtonState } from '../primitives/button';
-import { SelectionWindowList } from '../primitives/selection-window-list';
-import { DotSeparator } from '../primitives/separator';
-import { TextButton } from '../primitives/text-button';
 
 /**
  * Columns the parsed description may not use: the dialog renders it inside a
@@ -37,52 +45,70 @@ import { TextButton } from '../primitives/text-button';
  * a description produces fit inside the box instead of overflowing it.
  */
 const PARSE_WIDTH_BORDER_RESERVE = 2;
-const MIN_OPTION_ROWS = 6;
-const MAX_OPTION_ROWS = 14;
-const FIXED_DIALOG_ROWS = 12;
+const MAX_DESCRIPTION_LINES = 5;
+const SEARCH_RESERVED_ROWS = 2; // The search input row costs one marginTop plus one row of terminal lines.
 
-export function UserInputRequestDialog(): ReactNode {
+export function InputRequestDialog(): ReactNode {
   const { setInputRequest } = useInputArea();
   const {
-    request: { allowMultiple, allowTextInput, cancellable, options, channelId },
+    request: {
+      allowMultiple,
+      allowTextInput,
+      cancellable,
+      options,
+      channelId,
+      search,
+    },
     setTextInput,
     textInput,
     hasTextAreaSelected,
     activeIndices,
     setActiveIndices,
   } = useInputRequest();
-  const [userSelectedInputIndex, setUserSelectedInputIndex] = useState<number>(
-    () =>
-      Math.max(
-        0,
-        options.findIndex(option => option.disabled !== true)
-      )
+  const [highlightedIndex, setHighlightedIndex] = useState<number>(() =>
+    getFirstSelectableIndex(options)
   );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOffset, setSearchOffset] = useState(0);
   const headingRef = useRef<DOMElement>(null);
   const headingMetrics = useBoxMetrics(headingRef);
   const { rows } = useWindowSize();
-  const visibleRows = optionRowsForViewport(rows, headingMetrics.height);
+  const visibleOptions = useMemo(
+    () =>
+      search
+        ? filterByLabelMatch(options, option => option.label, searchQuery)
+        : options,
+    [options, search, searchQuery]
+  );
+  // In search mode the free-text row is hidden and unreachable — typing goes
+  // to the search field.
+  const editableRows = allowTextInput === true && !search;
+  const visibleRows = getVisibleOptionRowCount(
+    rows,
+    headingMetrics.height,
+    search ? SEARCH_RESERVED_ROWS : 0
+  );
 
   // Wheel scrolling steps the highlighted row like the arrow keys do,
   // including the wrap-around and the skip over disabled rows.
   const stepHighlight = useCallback(
     (step: 1 | -1) => {
-      const rowCount = options.length + (allowTextInput ? 1 : 0);
-      setUserSelectedInputIndex(prev =>
+      const rowCount = getDialogRowCount(visibleOptions.length, editableRows);
+      setHighlightedIndex(prev =>
         nextSelectableRowIndex(
           prev,
           step,
           rowCount,
-          index => !isDisabledRow(index, options)
+          index => !isDisabledRow(index, visibleOptions)
         )
       );
     },
-    [allowTextInput, options]
+    [editableRows, visibleOptions]
   );
 
   // The optional free-text row lives right after the predefined options and is
   // navigated with the same highlight index.
-  const textRowIndex = allowTextInput ? options.length : -1;
+  const textRowIndex = editableRows ? visibleOptions.length : -1;
 
   const ensureTextAreaSelected = useCallback(() => {
     setActiveIndices(prev =>
@@ -90,9 +116,24 @@ export function UserInputRequestDialog(): ReactNode {
     );
   }, [setActiveIndices, textRowIndex]);
 
+  const handleSearchChange = useCallback(
+    (value: string, offset: number) => {
+      setSearchQuery(value);
+      setSearchOffset(offset);
+      // Filtering shifts visible row indices, so row toggles cannot survive it.
+      setActiveIndices(new Map<number, boolean>());
+      setHighlightedIndex(
+        getFirstSelectableIndex(
+          filterByLabelMatch(options, option => option.label, value)
+        )
+      );
+    },
+    [options, setActiveIndices]
+  );
+
   const resetInputRequestState = useCallback(() => {
     setInputRequest(undefined);
-    setUserSelectedInputIndex(0);
+    setHighlightedIndex(0);
     setActiveIndices(new Map<number, boolean>());
     setTextInput('');
   }, [setActiveIndices, setInputRequest, setTextInput]);
@@ -115,21 +156,21 @@ export function UserInputRequestDialog(): ReactNode {
 
   const handleSubmit = useCallback(() => {
     const response = resolveDialogSelection({
-      options,
-      allowTextInput,
+      options: visibleOptions,
+      allowTextInput: editableRows,
       activeIndices,
-      highlightedIndex: userSelectedInputIndex,
+      highlightedIndex,
       textInput,
     });
     if (!response.hasValue()) return;
     submit(response.value());
   }, [
     activeIndices,
-    allowTextInput,
-    options,
+    editableRows,
     submit,
     textInput,
-    userSelectedInputIndex,
+    highlightedIndex,
+    visibleOptions,
   ]);
 
   // Toggles the selection of one row; shared by the space key (which targets
@@ -141,10 +182,10 @@ export function UserInputRequestDialog(): ReactNode {
   // map: that entry is what flips the dialog into text-input mode.
   const toggleRowSelection = useCallback(
     (index: number) => {
-      if (isDisabledRow(index, options)) return;
+      if (isDisabledRow(index, visibleOptions)) return;
 
-      if (!allowMultiple && index < options.length) {
-        setUserSelectedInputIndex(index);
+      if (!allowMultiple && index < visibleOptions.length) {
+        setHighlightedIndex(index);
         setActiveIndices(prev => (prev.size === 0 ? prev : new Map()));
         return;
       }
@@ -158,18 +199,18 @@ export function UserInputRequestDialog(): ReactNode {
         return new Map(prev).set(index, true);
       });
     },
-    [allowMultiple, options, setActiveIndices, setUserSelectedInputIndex]
+    [allowMultiple, setActiveIndices, setHighlightedIndex, visibleOptions]
   );
 
   // Mouse idiom for single-select: clicking the already-selected row confirms
   // it, radio-button style. Clicking any other row just selects it.
   const handleRowClick = useCallback(
     (index: number) => {
-      if (isDisabledRow(index, options)) return;
+      if (isDisabledRow(index, visibleOptions)) return;
       if (
         !allowMultiple &&
-        index < options.length &&
-        index === userSelectedInputIndex
+        index < visibleOptions.length &&
+        index === highlightedIndex
       ) {
         handleSubmit();
         return;
@@ -179,18 +220,19 @@ export function UserInputRequestDialog(): ReactNode {
     [
       allowMultiple,
       handleSubmit,
-      options,
       toggleRowSelection,
-      userSelectedInputIndex,
+      highlightedIndex,
+      visibleOptions,
     ]
   );
 
   useKeyPress(event => {
     const action = handleDialogKeyPress(event, {
-      options,
+      options: visibleOptions,
       cancellable,
-      allowTextInput,
-      highlightedIndex: userSelectedInputIndex,
+      allowTextInput: editableRows,
+      search,
+      highlightedIndex,
       textAreaSelected: hasTextAreaSelected,
       textInput,
     });
@@ -205,7 +247,7 @@ export function UserInputRequestDialog(): ReactNode {
         handleSubmit();
         return;
       case 'move-highlight':
-        setUserSelectedInputIndex(action.to);
+        setHighlightedIndex(action.to);
         return;
       case 'toggle-row':
         toggleRowSelection(action.index);
@@ -238,35 +280,32 @@ export function UserInputRequestDialog(): ReactNode {
       <Box flexDirection="column" ref={headingRef}>
         <Heading />
       </Box>
+      {search && (
+        <Box marginTop={1} marginLeft={1}>
+          <TextInput
+            value={searchQuery}
+            offset={searchOffset}
+            onChange={handleSearchChange}
+            placeholder="Type to filter…"
+          />
+        </Box>
+      )}
       <OptionList
-        highlightingIndex={userSelectedInputIndex}
+        options={visibleOptions}
+        highlightedIndex={highlightedIndex}
+        editableRows={editableRows}
+        textRowIndex={textRowIndex}
         onToggleRow={handleRowClick}
         onWheelStep={stepHighlight}
         windowSize={visibleRows}
       />
       <ActionBar
-        cancelInputRequest={cancelInputRequest}
-        handleSelectCurrentRow={() =>
-          toggleRowSelection(userSelectedInputIndex)
-        }
-        handleSubmit={handleSubmit}
+        onCancel={cancelInputRequest}
+        onSelectRow={() => toggleRowSelection(highlightedIndex)}
+        onSubmit={handleSubmit}
       />
     </Box>
   );
-}
-
-/**
- * Visible option rows for a given viewport: whatever the terminal has left
- * after the dialog's fixed chrome and its heading, clamped between the minimum
- * (always shown, even on cramped terminals) and the maximum.
- */
-export function optionRowsForViewport(
-  viewportRows: number,
-  headingRows: number
-): number {
-  const availableRows = viewportRows - FIXED_DIALOG_ROWS - headingRows;
-
-  return Math.min(MAX_OPTION_ROWS, Math.max(MIN_OPTION_ROWS, availableRows));
 }
 
 function Heading() {
@@ -280,7 +319,7 @@ function Heading() {
 
     const md = parseMarkdown(description, columns - PARSE_WIDTH_BORDER_RESERVE);
 
-    return md.split('\n').slice(0, 5).join('\n');
+    return md.split('\n').slice(0, MAX_DESCRIPTION_LINES).join('\n');
   }, [description, columns]);
 
   return (
@@ -302,22 +341,28 @@ type DialogRow =
   | { kind: 'text-input' };
 
 function OptionList({
-  highlightingIndex,
+  options,
+  highlightedIndex,
+  editableRows,
+  textRowIndex,
   onToggleRow,
   onWheelStep,
   windowSize,
 }: {
-  highlightingIndex: number;
+  options: InputOption[];
+  highlightedIndex: number;
+  editableRows: boolean;
+  textRowIndex: number;
   onToggleRow: (index: number) => void;
   onWheelStep: (step: 1 | -1) => void;
   windowSize: number;
 }) {
   const {
-    request: { allowTextInput, options, cancellable },
+    request: { cancellable, search },
   } = useInputRequest();
 
   const rows: readonly DialogRow[] = useMemo(() => {
-    if (allowTextInput) {
+    if (editableRows) {
       return [
         ...options.map((option): DialogRow => ({ kind: 'option', option })),
         { kind: 'text-input' },
@@ -325,27 +370,29 @@ function OptionList({
     }
 
     return options.map((option): DialogRow => ({ kind: 'option', option }));
-  }, [allowTextInput, options]);
+  }, [options, editableRows]);
 
   return (
     <Box marginTop={1} marginLeft={1} flexDirection="column" flexShrink={0}>
       <Text italic color={Color.DISABLED_FG}>
-        {(allowTextInput
-          ? 'Press space to select one, enter to submit, or highlight the input row to type your own'
-          : 'Press space to select one and enter to submit') +
+        {getHintText(search, editableRows) +
           (cancellable ? ', esc to cancel' : '')}
       </Text>
+      {search && options.length === 0 && (
+        <Text color={Color.DISABLED_FG}>No matches</Text>
+      )}
       <SelectionWindowList
         items={rows}
-        selectedIndex={highlightingIndex}
+        selectedIndex={highlightedIndex}
         windowSize={windowSize}
         onWheelStep={onWheelStep}
       >
         {(row, index) => (
           <SelectionRow
             row={row}
-            highlightingIndex={highlightingIndex}
+            highlightedIndex={highlightedIndex}
             index={index}
+            textRowIndex={textRowIndex}
             onToggleRow={onToggleRow}
           />
         )}
@@ -354,41 +401,60 @@ function OptionList({
   );
 }
 
+function getHintText(
+  search: boolean | undefined,
+  editableRows: boolean | undefined
+): string {
+  if (search) return 'Type to filter, arrow keys to navigate, enter to submit';
+  return editableRows
+    ? 'Press space to select one, enter to submit, or highlight the input row to type your own'
+    : 'Press space to select one and enter to submit';
+}
+
 function SelectionRow({
   row,
-  highlightingIndex,
+  highlightedIndex,
   index,
+  textRowIndex,
   onToggleRow,
 }: {
   row: DialogRow;
-  highlightingIndex: number;
+  highlightedIndex: number;
   index: number;
+  textRowIndex: number;
   onToggleRow: Fn<[number]>;
 }) {
   if (row.kind === 'text-input') {
-    return <TextInputRow highlightingIndex={highlightingIndex} />;
+    return (
+      <TextInputRow
+        highlightedIndex={highlightedIndex}
+        textRowIndex={textRowIndex}
+      />
+    );
   }
   return (
     <InputOptionRow
-      idx={index}
+      index={index}
       option={row.option}
-      highlightingIndex={highlightingIndex}
+      highlightedIndex={highlightedIndex}
       onToggleRow={onToggleRow}
     />
   );
 }
 
-function TextInputRow({ highlightingIndex }: { highlightingIndex: number }) {
-  const {
-    request: { allowTextInput, options },
-    textInput,
-  } = useInputRequest();
-  if (!allowTextInput) return;
+function TextInputRow({
+  highlightedIndex,
+  textRowIndex,
+}: {
+  highlightedIndex: number;
+  textRowIndex: number;
+}) {
+  const { textInput } = useInputRequest();
 
   return (
-    <InputOption
+    <OptionLine
       selected={false}
-      highlighted={highlightingIndex === options.length}
+      highlighted={highlightedIndex === textRowIndex}
       label={
         isNonEmptyString(textInput)
           ? `❯ ${textInput}`
@@ -400,28 +466,28 @@ function TextInputRow({ highlightingIndex }: { highlightingIndex: number }) {
 
 function InputOptionRow({
   option,
-  highlightingIndex,
-  idx,
+  highlightedIndex,
+  index,
   onToggleRow,
 }: {
   option: InputOption;
-  highlightingIndex: number;
-  idx: number;
+  highlightedIndex: number;
+  index: number;
   onToggleRow: (index: number) => void;
 }) {
   const { activeIndices } = useInputRequest();
   const { ref, hovering } = useButtonState();
-  const selected = activeIndices.get(idx) ?? false;
+  const selected = activeIndices.get(index) ?? false;
 
   return (
     <Button
       ref={ref}
       backgroundColor={hovering ? Color.HOVER_BG : Color.BG}
-      onMousePress={() => onToggleRow(idx)}
+      onMousePress={() => onToggleRow(index)}
     >
-      <InputOption
+      <OptionLine
         selected={selected}
-        highlighted={highlightingIndex === idx}
+        highlighted={highlightedIndex === index}
         label={option.label}
         disabledReason={option.disabledReason}
       />
@@ -430,13 +496,13 @@ function InputOptionRow({
 }
 
 function ActionBar({
-  cancelInputRequest,
-  handleSelectCurrentRow,
-  handleSubmit,
+  onCancel,
+  onSelectRow,
+  onSubmit,
 }: {
-  cancelInputRequest: Fn;
-  handleSelectCurrentRow: Fn;
-  handleSubmit: Fn;
+  onCancel: Fn;
+  onSelectRow: Fn;
+  onSubmit: Fn;
 }) {
   const {
     request: { allowMultiple, cancellable },
@@ -445,37 +511,37 @@ function ActionBar({
     <Box gap={1} paddingTop={1} paddingX={1}>
       {cancellable && (
         <>
-          <TextButton label="Cancel" onPress={cancelInputRequest} />
+          <TextButton label="Cancel" onPress={onCancel} />
           <DotSeparator />
         </>
       )}
       {allowMultiple && (
         <>
-          <TextButton label="Select" onPress={handleSelectCurrentRow} />
+          <TextButton label="Select" onPress={onSelectRow} />
           <DotSeparator />
         </>
       )}
       <TextButton
         label={`${allowMultiple ? 'Submit selection' : 'Select'} ↵`}
-        onPress={handleSubmit}
+        onPress={onSubmit}
       />
     </Box>
   );
 }
 
-interface InputOptionProps {
+interface OptionLineProps {
   highlighted: boolean;
   selected: boolean;
   label: string;
   disabledReason?: string;
 }
 
-function InputOption({
+function OptionLine({
   highlighted,
   selected,
   label,
   disabledReason,
-}: InputOptionProps) {
+}: OptionLineProps) {
   const {
     request: { allowMultiple },
   } = useInputRequest();

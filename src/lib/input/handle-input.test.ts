@@ -18,6 +18,7 @@ const key = (overrides: Partial<Key> = {}): Key =>
     backspace: false,
     delete: false,
     meta: false,
+    super: false,
     ...overrides,
   }) as Key;
 
@@ -57,6 +58,32 @@ describe('handleInput', () => {
       value: 'ab\n',
       offset: 3,
     });
+  });
+
+  it('does not edit for an unhandled ctrl combo', () => {
+    expect(handleInput('c', 'ab', 1, key({ ctrl: true })).hasValue()).toBe(
+      false
+    );
+  });
+
+  it('does not edit for an unhandled meta combo', () => {
+    expect(handleInput('x', 'ab', 1, key({ meta: true })).hasValue()).toBe(
+      false
+    );
+  });
+
+  it('does not edit for an unhandled super combo', () => {
+    expect(handleInput('w', 'ab', 1, key({ super: true })).hasValue()).toBe(
+      false
+    );
+  });
+
+  it('moves to the word start for ctrl+b', () => {
+    expect(type('b', 'foo bar', 7, { ctrl: true })).toEqual({ offset: 4 });
+  });
+
+  it('moves to the word end for ctrl+f', () => {
+    expect(type('f', 'foo bar', 0, { ctrl: true })).toEqual({ offset: 3 });
   });
 });
 

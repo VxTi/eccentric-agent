@@ -1,3 +1,5 @@
+import { isNonEmptyString } from '@vxti/typed';
+
 export const enum Position {
   START = 'start',
   MIDDLE = 'middle',
@@ -87,4 +89,49 @@ export function formatPercentageSymbol(percentage: number): string {
   if (percentage < 99) return '◕';
 
   return '●';
+}
+
+export function filterByLabelMatch<T>(
+  items: T[],
+  getLabel: (item: T) => string,
+  query: string
+): T[] {
+  if (!isNonEmptyString(query)) return items;
+  return items.filter(item => matchesQuery(getLabel(item), query));
+}
+
+// Every whitespace-separated query token must match: as a substring of the
+// whole label, as an in-order subsequence of it (initials, dropped letters),
+// or fuzzily as a near word of it — Levenshtein distance within a tolerance
+// proportional to the token's length.
+function matchesQuery(label: string, query: string): boolean {
+  const normalizedLabel = label.toLowerCase();
+  const labelWords = normalizedLabel.split(/\s+/);
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .every(token => matchesToken(token, normalizedLabel, labelWords));
+}
+
+function matchesToken(
+  token: string,
+  label: string,
+  labelWords: string[]
+): boolean {
+  if (label.includes(token)) return true;
+  if (isSubsequence(token, label)) return true;
+  const maxDistance = Math.max(1, Math.floor(token.length / 4));
+  return labelWords.some(
+    word => levenshteinDistance(token, word) <= maxDistance
+  );
+}
+
+function isSubsequence(token: string, label: string): boolean {
+  let cursor = 0;
+  for (const char of token) {
+    cursor = label.indexOf(char, cursor);
+    if (cursor === -1) return false;
+    cursor++;
+  }
+  return true;
 }

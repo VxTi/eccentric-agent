@@ -11,6 +11,45 @@ import {
 } from '../../../lib/events/events';
 import { type Optional, wrapOptional } from '../../../lib/optional';
 
+const MIN_OPTION_ROWS = 6;
+const MAX_OPTION_ROWS = 14;
+const FIXED_DIALOG_ROWS = 12;
+
+/**
+ * Visible option rows for a given viewport: whatever the terminal has left
+ * after the dialog's fixed chrome and its heading, clamped between the minimum
+ * (always shown, even on cramped terminals) and the maximum.
+ */
+export function getVisibleOptionRowCount(
+  viewportRows: number,
+  headingRows: number,
+  reservedRows = 0
+): number {
+  const availableRows =
+    viewportRows - FIXED_DIALOG_ROWS - headingRows - reservedRows;
+
+  // Reserved rows shrink the window itself, so the search row never pushes the
+  // dialog past its normal maximum height.
+  return Math.min(
+    MAX_OPTION_ROWS - reservedRows,
+    Math.max(MIN_OPTION_ROWS, availableRows)
+  );
+}
+
+export function getFirstSelectableIndex(options: InputOption[]): number {
+  return Math.max(
+    0,
+    options.findIndex(option => option.disabled !== true)
+  );
+}
+
+export function getDialogRowCount(
+  optionCount: number,
+  withTextInputRow: boolean
+): number {
+  return optionCount + (withTextInputRow ? 1 : 0);
+}
+
 interface ResolveDialogSelectionProps {
   options: InputOption[];
   allowTextInput: boolean | undefined;
