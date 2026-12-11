@@ -26,7 +26,7 @@ const type = (
   input: string,
   offset: number,
   keyOverrides: Partial<Key> = {}
-) => handleInput(char, input, offset, key(keyOverrides)).value();
+) => handleInput(char, input, offset, key(keyOverrides)).value?.();
 
 describe('handleInput', () => {
   it('inserts a single character after the cursor', () => {

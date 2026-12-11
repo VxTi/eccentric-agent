@@ -355,7 +355,7 @@ describe('LspRegistry', () => {
       await registry.activate('typescript', testCwd, signal);
 
       const server = registry.activeServer('typescript');
-      expect(server.hasValue()).toBe(true);
+      expect.assert(server.hasValue());
       expect(server.value().name).toBe('typescript');
     });
 

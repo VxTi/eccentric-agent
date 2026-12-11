@@ -71,7 +71,7 @@ describe('buildDiffEntries', () => {
     const entries = await collect('/repo');
 
     expect(entries).toHaveLength(1);
-    expect(entries[0]?.linesChanged.hasValue()).toBe(true);
+    expect.assert(entries[0]?.linesChanged.hasValue());
     expect(entries[0]?.linesChanged.value()).toMatchObject({
       added: 1,
       removed: 1,
@@ -119,7 +119,7 @@ describe('buildDiffEntries', () => {
     }
 
     const result = await pending;
-    expect(result.hasValue()).toBe(true);
+    expect.assert(result.hasValue());
     expect(result.value()).toHaveLength(1);
   });
 
@@ -161,7 +161,7 @@ describe('diffSummary', () => {
       [{ value: 'kept' }, { value: 'kept' }],
     ]);
 
-    expect(summary.hasValue()).toBeTruthy();
+    expect.assert(summary.hasValue());
     expect(summary.value()).toMatchObject({
       added: 1,
       removed: 1,

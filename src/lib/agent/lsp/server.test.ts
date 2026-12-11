@@ -331,7 +331,7 @@ describe('LanguageServer', () => {
     });
 
     const cached = server.getDiagnostics('file:///a.ts');
-    expect(cached.hasValue()).toBe(true);
+    expect.assert(cached.hasValue());
     expect(cached.value()).toEqual(diagnostics);
     expect(server.getDiagnostics('file:///b.ts').hasValue()).toBe(false);
   });
@@ -356,7 +356,7 @@ describe('LanguageServer', () => {
     });
 
     const cached = server.getDiagnostics('file:///a.ts');
-    expect(cached.hasValue()).toBe(true);
+    expect.assert(cached.hasValue());
     expect(cached.value()).toEqual([valid]);
   });
 
@@ -370,7 +370,7 @@ describe('LanguageServer', () => {
     });
 
     const cached = server.getDiagnostics('file:///a.ts');
-    expect(cached.hasValue()).toBe(true);
+    expect.assert(cached.hasValue());
     expect(cached.value()).toEqual([]);
   });
 

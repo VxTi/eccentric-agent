@@ -33,14 +33,14 @@ describe('resolveDialogSelection', () => {
   it('returns the highlighted option when nothing is toggled', () => {
     const result = selection({ highlighted: 1 });
 
-    expect(result.hasValue()).toBe(true);
+    expect.assert(result.hasValue());
     expect(result.value()).toEqual([{ value: 'b', label: 'Option B' }]);
   });
 
   it('prefers toggled entries over the highlighted row', () => {
     const result = selection({ highlighted: 0, active: new Map([[1, true]]) });
 
-    expect(result.hasValue()).toBe(true);
+    expect.assert(result.hasValue());
     expect(result.value()).toEqual([{ value: 'b', label: 'Option B' }]);
   });
 
@@ -56,7 +56,7 @@ describe('resolveDialogSelection', () => {
       ]),
     });
 
-    expect(result.hasValue()).toBe(true);
+    expect.assert(result.hasValue());
     expect(result.value()).toEqual([{ value: 'a', label: 'Option A' }]);
   });
 
@@ -66,7 +66,7 @@ describe('resolveDialogSelection', () => {
       textInput: 'go left',
     });
 
-    expect(result.hasValue()).toBe(true);
+    expect.assert(result.hasValue());
     expect(result.value()).toEqual([
       { value: FREE_TEXT_INPUT_ID, label: 'go left' },
     ]);
@@ -78,7 +78,7 @@ describe('resolveDialogSelection', () => {
       textInput: 'go left',
     });
 
-    expect(result.hasValue()).toBe(true);
+    expect.assert(result.hasValue());
     expect(result.value()).toEqual([
       { value: FREE_TEXT_INPUT_ID, label: 'go left' },
     ]);
@@ -100,7 +100,7 @@ describe('resolveDialogSelection', () => {
       textInput: 'go left',
     });
 
-    expect(result.hasValue()).toBe(true);
+    expect.assert(result.hasValue());
     expect(result.value()).toEqual([{ value: 'a', label: 'Option A' }]);
   });
 });
