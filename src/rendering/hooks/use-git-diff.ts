@@ -16,7 +16,7 @@ import {
 } from '@/utils';
 import {
   type AsyncOptional,
-  optional,
+  filterOptionalValues,
   type Optional,
   wrapOptional,
   wrapOptionalAsync,
@@ -26,10 +26,15 @@ import { useAgent } from './use-agent';
 
 const MAX_UNTRACKED_FILE_BYTES = 128 * 1024;
 
+export interface DiffLinesChanged {
+  added: number;
+  removed: number;
+}
+
 export interface GitDiffEntry {
   filePath: FilePath;
   parts: DiffMessagePart[];
-  summary: Optional<string>;
+  linesChanged: Optional<DiffLinesChanged>;
 }
 
 export function useGitDiff(): {
@@ -47,7 +52,7 @@ export function useGitDiff(): {
     const controller = new AbortController();
 
     startTransition(async () => {
-      const result = await collectGitDiffEntries(agent.cwd, controller.signal);
+      const result = await buildDiffEntries(agent.cwd, controller.signal);
 
       if (controller.signal.aborted) return;
 
@@ -61,53 +66,45 @@ export function useGitDiff(): {
   return { loading, failed, files };
 }
 
-export async function collectGitDiffEntries(
+export async function buildDiffEntries(
   cwd: string,
   signal: AbortSignal
-): Promise<Optional<GitDiffEntry[]>> {
-  try {
-    const entries = await buildDiffEntries(cwd, signal);
-    return optional(entries);
-  } catch {
-    // Outside a git worktree (or when git fails) there is no source left.
-    return optional<GitDiffEntry[]>();
-  }
-}
+): AsyncOptional<GitDiffEntry[]> {
+  return await wrapOptionalAsync(async () => {
+    const filePaths = await getChangedFiles(cwd, signal);
+    // Nothing changed in the repo means there is no diff to show.
+    if (isEmptyArray(filePaths)) return [];
 
-async function buildDiffEntries(
-  cwd: string,
-  signal: AbortSignal
-): Promise<GitDiffEntry[]> {
-  const filePaths = await getChangedFiles(cwd, signal);
-  // Nothing changed in the repo means there is no diff to show.
-  if (isEmptyArray(filePaths)) return [];
+    const [trackedFiles, diffText] = await Promise.all([
+      getTrackedFiles(cwd, filePaths, signal),
+      getWorkingTreeDiff(cwd, signal),
+    ]);
 
-  const [trackedFiles, diffText] = await Promise.all([
-    getTrackedFiles(cwd, filePaths, signal),
-    getWorkingTreeDiff(cwd, signal),
-  ]);
-  const rowsByPath = indexParsedFiles(diffText, trackedFiles);
+    const rowsByPath = indexParsedFiles(diffText, trackedFiles);
+    const entries = await Promise.all(
+      filePaths.map(filePath =>
+        buildDiffEntry({
+          cwd,
+          filePath,
+          trackedFilePaths: trackedFiles,
+          rowsByPath,
+        })
+      )
+    );
 
-  const entries = await Promise.all(
-    filePaths.map(filePath =>
-      buildDiffEntry({
-        cwd,
-        filePath,
-        trackedFilePaths: trackedFiles,
-        rowsByPath,
-      })
-    )
-  );
-
-  return entries.filter(entry => entry.hasValue).map(opt => opt.value());
+    return filterOptionalValues(entries);
+  });
 }
 
 function indexParsedFiles(
   diffText: string,
-  tracked: ReadonlySet<string>
-): Map<string, UnifiedDiffRows> {
+  trackedFilePaths: ReadonlySet<FilePath>
+): Map<FilePath, UnifiedDiffRows> {
   return new Map(
-    parseUnifiedDiffRows(diffText, tracked).map(file => [file.filePath, file])
+    parseUnifiedDiffRows(diffText, trackedFilePaths).map(file => [
+      file.filePath,
+      file,
+    ])
   );
 }
 
@@ -132,7 +129,7 @@ async function buildDiffEntry(
     return {
       filePath: source.filePath,
       parts: [part.value()],
-      summary: diffSummary(rows),
+      linesChanged: getLinesChanged(rows),
     };
   });
 }
@@ -176,7 +173,9 @@ async function readUntrackedPart(
   // Yields empty optional if file was deleted after being touched, so there is nothing to show.
 }
 
-export function diffSummary(rows: SideBySideDiff[]): Optional<string> {
+export function getLinesChanged(
+  rows: SideBySideDiff[]
+): Optional<DiffLinesChanged> {
   return wrapOptional(() => {
     let added = 0;
     let removed = 0;
@@ -186,13 +185,17 @@ export function diffSummary(rows: SideBySideDiff[]): Optional<string> {
       if (before.removed || after.removed) removed++;
     }
 
-    const parts = compact([
-      added !== 0 && DiffSummaryColors.GIT_DIFF_ADDED(`+ ${added}`),
-      removed !== 0 && DiffSummaryColors.GIT_DIFF_REMOVED(`− ${removed}`),
-    ]);
+    if (added === 0 && removed === 0) return;
 
-    if (isEmptyArray(parts)) return;
-
-    return parts.join(' ');
+    return { added, removed };
   });
+}
+
+export function linesChangedToString(linesChanged: DiffLinesChanged): string {
+  const { added, removed } = linesChanged;
+
+  return compact([
+    added !== 0 && DiffSummaryColors.GIT_DIFF_ADDED(`+ ${added}`),
+    removed !== 0 && DiffSummaryColors.GIT_DIFF_REMOVED(`− ${removed}`),
+  ]).join(' ');
 }

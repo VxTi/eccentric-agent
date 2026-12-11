@@ -1,5 +1,5 @@
 import type { Optional } from '../../../lib/optional';
-import type { GitDiffEntry } from '../../hooks';
+import { type GitDiffEntry, linesChangedToString } from '../../hooks';
 import { ellipsize, Position, stripAnsi } from '@/utils';
 import { isNonEmptyArray } from '@vxti/typed';
 import { Box, type DOMElement, Text, useBoxMetrics } from 'ink';
@@ -24,7 +24,7 @@ export interface FileSidebarProps {
   onSelect: (index: number) => void;
 }
 
-export function FileSidebar({
+export function DiffFileSidebar({
   files,
   loading,
   failed,
@@ -103,7 +103,7 @@ function ChangedFileListItem({
   width,
   onPress,
 }: FileRowProps): ReactNode {
-  const { path, summary } = getRowLayout(file, width);
+  const { path, linesChanged } = getRowLayout(file, width);
   const { ref, hovering } = useButtonState();
 
   const color = highlighted ? Color.PRIMARY_FG : Color.FG;
@@ -118,36 +118,41 @@ function ChangedFileListItem({
     >
       <Text color={color}>{highlighted ? LIST_ITEM_SELECTED_SYMBOL : ' '}</Text>
       <Text color={color}>{path}</Text>
-      <OptionalText color={Color.DISABLED_FG}>{summary}</OptionalText>
+      <OptionalText color={Color.DISABLED_FG}>{linesChanged}</OptionalText>
     </Button>
   );
 }
 
 interface RowLayout {
   path: string;
-  summary: Optional<string>;
+  linesChanged: Optional<string>;
 }
 
 function getRowLayout(entry: GitDiffEntry, width: number): RowLayout {
-  const { filePath, summary } = entry;
+  const { filePath, linesChanged } = entry;
   const contentWidth = Math.max(0, width - CHROME_WIDTH);
 
-  if (!summary.hasValue) {
+  if (!linesChanged.hasValue) {
     return {
       path: ellipsize(filePath, contentWidth, Position.START),
-      summary: optional(),
+      linesChanged: optional(),
     };
   }
 
-  const summaryWidth = stripAnsi(summary.value()).length;
+  const linesChangedText = linesChangedToString(linesChanged.value());
+
+  const summaryWidth = stripAnsi(linesChangedText).length;
   const pathBudget = contentWidth - summaryWidth - PATH_SUMMARY_GAP;
 
   if (pathBudget < MIN_SUMMARY_WIDTH) {
     return {
       path: ellipsize(filePath, contentWidth, Position.START),
-      summary: optional(),
+      linesChanged: optional(),
     };
   }
 
-  return { path: ellipsize(filePath, pathBudget, Position.START), summary };
+  return {
+    path: ellipsize(filePath, pathBudget, Position.START),
+    linesChanged: optional(linesChangedText),
+  };
 }

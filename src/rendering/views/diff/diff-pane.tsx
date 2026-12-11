@@ -1,9 +1,12 @@
 import type { DiffMessagePart } from '../../../lib/types/messages';
-import type { GitDiffEntry } from '../../hooks';
+import { Color } from '../../../lib/ui/colors';
+import {
+  type GitDiffEntry,
+  linesChangedToString,
+  useWheelScroll,
+} from '../../hooks';
 import { Box, type DOMElement, Text } from 'ink';
 import { type RefObject, type ReactNode, memo } from 'react';
-import { Color } from '../../../lib/ui/colors';
-import { useWheelScroll } from '../../hooks';
 import { diffLines } from '../../terminal-markdown-renderer/markdown-renderer';
 
 const diffLinesCache = new WeakMap<DiffMessagePart, Map<number, string[]>>();
@@ -61,9 +64,9 @@ export const DiffPane = memo(function DiffPane({
         <>
           <Text bold color={Color.FG}>
             {entry.filePath}
-            {entry.summary.hasValue && (
+            {entry.linesChanged.hasValue && (
               <Text color={Color.DISABLED_FG}>
-                {`  ${entry.summary.value()}`}
+                {`  ${linesChangedToString(entry.linesChanged.value())}`}
               </Text>
             )}
           </Text>

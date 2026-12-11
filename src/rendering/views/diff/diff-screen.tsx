@@ -8,7 +8,7 @@ import { Color } from '../../../lib/ui/colors';
 import { useAppView } from '../../context/app-view-context';
 import { useGitDiff, useKeyPress } from '../../hooks';
 import { DiffPane, entryLines } from './diff-pane';
-import { FileSidebar } from './file-sidebar';
+import { DiffFileSidebar } from './diff-file-sidebar';
 import { TextButton } from '../../components/primitives/text-button';
 
 const MIN_SIDEBAR_WIDTH = 20;
@@ -105,7 +105,7 @@ export function DiffScreen(): ReactNode {
     >
       <Header />
       <Box flexDirection="row" flexGrow={1} minHeight={0} overflow="hidden">
-        <FileSidebar
+        <DiffFileSidebar
           files={files}
           loading={loading}
           failed={failed}

@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
-import { stripAnsi } from '@/utils';
 import {
-  collectGitDiffEntries,
-  diffSummary,
+  buildDiffEntries,
+  getLinesChanged,
   type GitDiffEntry,
 } from './use-git-diff';
 
@@ -47,7 +46,7 @@ function mockGit(overrides: {
 }
 
 async function collect(cwd: string): Promise<GitDiffEntry[]> {
-  const result = await collectGitDiffEntries(cwd, SIGNAL);
+  const result = await buildDiffEntries(cwd, SIGNAL);
   if (!result.hasValue) throw new Error('expected git diff success');
   return result.value();
 }
@@ -61,7 +60,7 @@ beforeEach(() => {
   vi.resetAllMocks();
 });
 
-describe('collectGitDiffEntries', () => {
+describe('buildDiffEntries', () => {
   it('attaches an added/removed summary to each entry', async () => {
     mockGit({
       changed: ['sample.ts'],
@@ -72,8 +71,11 @@ describe('collectGitDiffEntries', () => {
     const entries = await collect('/repo');
 
     expect(entries).toHaveLength(1);
-    expect(entries[0]?.summary.hasValue).toBe(true);
-    expect(stripAnsi(entries[0]?.summary.value() ?? '')).toBe('+ 1 − 1');
+    expect(entries[0]?.linesChanged.hasValue).toBe(true);
+    expect(entries[0]?.linesChanged.value()).toMatchObject({
+      added: 1,
+      removed: 1,
+    });
   });
 
   it('shows an untracked file exactly at the size limit', async () => {
@@ -106,7 +108,7 @@ describe('collectGitDiffEntries', () => {
     );
     gitMocks.getWorkingTreeDiff.mockResolvedValue(MODIFIED_FILE_DIFF);
 
-    const pending = collectGitDiffEntries('/repo', SIGNAL);
+    const pending = buildDiffEntries('/repo', SIGNAL);
 
     try {
       await flushTasks();
@@ -131,7 +133,7 @@ describe('collectGitDiffEntries', () => {
     });
     fakeFs.readFile.mockImplementationOnce(() => firstRead);
 
-    const pending = collectGitDiffEntries('/repo', SIGNAL);
+    const pending = buildDiffEntries('/repo', SIGNAL);
 
     try {
       await flushTasks();
@@ -151,7 +153,7 @@ describe('collectGitDiffEntries', () => {
 
 describe('diffSummary', () => {
   it('counts added and removed rows', () => {
-    const summary = diffSummary([
+    const summary = getLinesChanged([
       [
         { value: 'gone', removed: true },
         { value: 'here', added: true },
@@ -159,11 +161,15 @@ describe('diffSummary', () => {
       [{ value: 'kept' }, { value: 'kept' }],
     ]);
 
-    expect(stripAnsi(summary.value())).toBe('+ 1 − 1');
+    expect(summary.hasValue).toBeTruthy();
+    expect(summary.value()).toMatchObject({
+      added: 1,
+      removed: 1,
+    });
   });
 
   it('has no value when no row changed', () => {
-    const summary = diffSummary([[{ value: 'same' }, { value: 'same' }]]);
+    const summary = getLinesChanged([[{ value: 'same' }, { value: 'same' }]]);
 
     expect(summary.hasValue).toBe(false);
   });

@@ -36,7 +36,15 @@ export async function wrapOptionalAsync<T>(
   }
 }
 
-function unwrapOptional<T>(input: T | Optional<T>): UnwrappedOptional<T> {
+export function filterOptionalValues<T>(
+  input: Optional<T>[]
+): UnwrappedOptional<T>[] {
+  return input.filter(opt => opt.hasValue).map(opt => opt.value()) as never;
+}
+
+export function unwrapOptional<T>(
+  input: T | Optional<T>
+): UnwrappedOptional<T> {
   if (isOptional(input)) {
     return unwrapOptional(input.value());
   }
