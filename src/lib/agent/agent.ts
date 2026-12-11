@@ -139,6 +139,7 @@ export class Agent extends AgentBase {
       id: messageId,
       content: message,
     });
+
     this.updateSkillsInContext();
     this._context.appendUserMessage(message);
     store.dispatch(pushMessageHistoryItem(message));
@@ -220,7 +221,9 @@ export class Agent extends AgentBase {
             : attachExcerpts(this._context.messages, attachments)),
         ],
         prepareStep: ({ messages }) => ({
-          messages: this._context.materialize(messages),
+          messages: this.appendPendingSkills(
+            this._context.materialize(messages)
+          ),
         }),
         reasoning: this.reasoningEffort,
         tools: this._toolset,

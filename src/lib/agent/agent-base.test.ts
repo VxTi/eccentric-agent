@@ -10,10 +10,11 @@ import {
   mockSuccessfulStream,
   createAgent,
   makeSkill,
+  testAgent,
   useSkillResponse,
 } from '@__testutils__/agent-fixtures';
 import { type Agent } from './agent';
-import { AgentEvents, StatusFlag } from './agent-base';
+import { type AgentBase, AgentEvents, StatusFlag } from './agent-base';
 import type { ContextStore } from './context-store';
 import { SkillInclusion } from './skills/model';
 
@@ -58,6 +59,31 @@ function userTextsOfCall(callIndex: number): string[] {
 function countUserTextsContaining(callIndex: number, text: string): number {
   return userTextsOfCall(callIndex).filter(content => content.includes(text))
     .length;
+}
+
+interface PrepareStepConfig {
+  prepareStep?: (props: { messages: ModelMessage[] }) => {
+    messages: ModelMessage[];
+  };
+}
+
+function prepareStepOfCall(
+  callIndex: number
+): NonNullable<PrepareStepConfig['prepareStep']> {
+  const [config] = streamTextMock.mock.calls[callIndex] as [PrepareStepConfig];
+  if (!config.prepareStep) {
+    throw new Error(`streamText call #${callIndex} has no prepareStep`);
+  }
+  return config.prepareStep;
+}
+
+type SkillDeliveryInternals = {
+  appendResponseToContext: (messages: ModelMessage[]) => void;
+  deliverPendingSkillBodies: (messages: ModelMessage[]) => ModelMessage[];
+};
+
+function skillDeliveryOf(agent: AgentBase): SkillDeliveryInternals {
+  return agent as unknown as SkillDeliveryInternals;
 }
 
 function contextOf(agent: Agent): ContextStore {
@@ -328,7 +354,7 @@ describe('Agent skill state in the conversation history', () => {
     expect(countUserTextsContaining(2, '`tdd` has been deactivated')).toBe(1);
   });
 
-  it('does not re-record a skill whose body a use_skill result delivered', async () => {
+  it('delivers a use_skill skill body once, as a hidden user message', async () => {
     const skill = makeSkill({ name: 'tdd', inclusion: SkillInclusion.AUTO });
     const agent = createAgent();
     agent.loadSkill(skill);
@@ -341,7 +367,79 @@ describe('Agent skill state in the conversation history', () => {
     await agent.submitMessage('first turn');
     await agent.submitMessage('second turn');
 
-    expect(countUserTextsContaining(1, 'Content of tdd')).toBe(0);
+    expect(countUserTextsContaining(1, 'Content of tdd')).toBe(1);
+    expect(userTextsOfCall(1).at(-1)).toBe('second turn');
+  });
+
+  it('appends the hidden skill body after the tool result in the stored history', async () => {
+    const skill = makeSkill({ name: 'tdd', inclusion: SkillInclusion.AUTO });
+    const agent = createAgent();
+    agent.loadSkill(skill);
+    streamTextMock.mockImplementationOnce(() => {
+      agent.activateSkill('tdd');
+      return mockSuccessfulStream(useSkillResponse(skill));
+    });
+
+    await agent.submitMessage('first turn');
+
+    const messages = contextOf(agent).messages;
+    expect(messages).toHaveLength(4);
+    const [, toolMessage, hiddenMessage] = messages.slice(1);
+    expect(toolMessage?.role).toBe('tool');
+    expect(hiddenMessage?.role).toBe('user');
+    expect(hiddenMessage?.content).toContain('Content of tdd');
+    expect(hiddenMessage?.content).toContain('<system-reminder>');
+  });
+
+  it('appends the pending skill body to the mid-turn model payload', async () => {
+    const skill = makeSkill({ name: 'tdd', inclusion: SkillInclusion.AUTO });
+    const agent = createAgent();
+    agent.loadSkill(skill);
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
+
+    await agent.submitMessage('first turn');
+
+    const prepareStep = prepareStepOfCall(0);
+    agent.activateSkill('tdd');
+    const midTurnMessages: ModelMessage[] = [
+      { role: 'user', content: 'first turn' },
+      ...useSkillResponse(skill),
+    ];
+    const payload = prepareStep({ messages: midTurnMessages }).messages;
+    const payloadUserTexts = payload
+      .filter(message => message.role === 'user')
+      .map(message => message.content)
+      .filter((content): content is string => typeof content === 'string');
+
+    expect(payloadUserTexts.at(-1)).toContain('Content of tdd');
+    expect(midTurnMessages).toHaveLength(3);
+  });
+
+  it('delivers nothing once the skill body is recorded in the history', () => {
+    const agent = testAgent();
+    const skill = makeSkill({ name: 'tdd' });
+    agent.loadSkill(skill);
+    const response = useSkillResponse(skill);
+    const delivery = skillDeliveryOf(agent);
+    delivery.appendResponseToContext(response);
+
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'hello' },
+      ...response,
+    ];
+    expect(delivery.deliverPendingSkillBodies(messages)).toBe(messages);
+  });
+
+  it('delivers nothing for a use_skill result naming an unloaded skill', () => {
+    const agent = testAgent();
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'hello' },
+      ...useSkillResponse(makeSkill({ name: 'ghost' })),
+    ];
+
+    expect(skillDeliveryOf(agent).deliverPendingSkillBodies(messages)).toBe(
+      messages
+    );
   });
 
   it('records always-included skills nowhere but the system prompt', async () => {

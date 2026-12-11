@@ -1,5 +1,6 @@
 import {
   isAlwaysIncluded,
+  type AgentSkill,
   type SkillName,
   type StatefulAgentSkill,
 } from './skills/model';
@@ -117,6 +118,18 @@ export function constructSkillStateReminder({
 
   if (!isNonEmptyString(body)) return null;
   return ['<system-reminder>', body, '</system-reminder>'].join('\n');
+}
+
+/** Hidden user message delivering the body of a skill the model just
+ *  activated via `use_skill`: a tool result alone is too weak a channel for
+ *  the instructions to be reliably applied. */
+export function constructSkillActivationMessage(skill: AgentSkill): string {
+  return [
+    '<system-reminder>',
+    `The skill \`${skill.name}\` was activated via the use_skill tool. Its instructions follow and apply from now on:`,
+    renderSkillBodies([skill]),
+    '</system-reminder>',
+  ].join('\n');
 }
 
 function constructToolPreferenceFragment(mcpServers: MCP[]): string {

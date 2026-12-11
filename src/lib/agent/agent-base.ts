@@ -2,7 +2,13 @@ import type { ModelMessage, ToolSet } from 'ai';
 import type { EventCleanupFn } from '../events/events';
 import type { Message } from '../types/messages';
 import type { ModelDefinition } from './models/types';
-import { type MaybePromise, isNil, isNotNil, type Nullable } from '@vxti/typed';
+import {
+  type MaybePromise,
+  isNil,
+  isNotNil,
+  type Nullable,
+  isEmptyArray,
+} from '@vxti/typed';
 import { Notifier } from '../events/notifier';
 import { TaskList } from './tasks';
 import { EventEmitter } from 'node:events';
@@ -13,7 +19,10 @@ import { AgentMemory } from './agent-memory';
 import { DEFAULT_MODEL } from './models/model-catalogue';
 import { McpRegistry } from './mcp/registry';
 import { LspRegistry } from './lsp';
-import { constructSkillStateReminder } from './system-prompt';
+import {
+  constructSkillActivationMessage,
+  constructSkillStateReminder,
+} from './system-prompt';
 import { discoverSkillFiles } from './skills/discovery';
 import {
   SkillInclusion,
@@ -421,12 +430,42 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     deactivated.forEach(name => this._skillsInContext.delete(name));
   }
 
-  /** Commits a turn's responses, noting skill bodies its `use_skill` calls delivered. */
+  /** Delivers the bodies of skills activated by `use_skill` in `messages` as
+   *  trailing hidden user messages for the upcoming step; returns `messages`
+   *  untouched when nothing is pending. */
+  protected appendPendingSkills(messages: ModelMessage[]): ModelMessage[] {
+    const skills = this.pendingSkills(messages);
+    if (isEmptyArray(skills)) return messages;
+
+    return [...messages, ...this.constructSkillMessages(skills)];
+  }
+
+  /** Commits a turn's responses, appending the bodies of skills its `use_skill`
+   *  calls activated as trailing hidden user messages. */
   protected appendResponseToContext(messages: ModelMessage[]): void {
-    this._context.appendResponseMessage(messages);
-    getActivatedSkillsFromMessages(messages).forEach(name =>
-      this._skillsInContext.add(name)
-    );
+    const skills = this.pendingSkills(messages);
+    this._context.appendResponseMessage([
+      ...messages,
+      ...this.constructSkillMessages(skills),
+    ]);
+    skills.forEach(skill => this._skillsInContext.add(skill.name));
+  }
+
+  /** Skills activated in `messages` whose body is not yet in the conversation
+   *  history. Not marked as in-context here: mid-turn deliveries must survive
+   *  an aborted turn, whose responses are never committed. */
+  private pendingSkills(messages: ModelMessage[]): StatefulAgentSkill[] {
+    return [...new Set(getActivatedSkillsFromMessages(messages))]
+      .filter(name => !this._skillsInContext.has(name))
+      .map(name => this.findSkill(name))
+      .filter((skill): skill is StatefulAgentSkill => isNotNil(skill));
+  }
+
+  private constructSkillMessages(skills: AgentSkill[]): ModelMessage[] {
+    return skills.map(skill => ({
+      role: 'user',
+      content: constructSkillActivationMessage(skill),
+    }));
   }
 
   private isSkillActive(name: SkillName): boolean {

@@ -9,12 +9,13 @@ export const useSkill = createTool({
   name: 'Use a skill',
   description: `
     Use a skill to perform a task. Accepts a single argument of which tool to invoke.
-    Returns the skill's instructions, which apply from then on.
+    Returns an acknowledgement; the skill's instructions are delivered as a
+    follow-up user message and apply from then on.
   `,
   inputSchema: z.object({
     skill: z.string(),
   }),
-  outputSchema: z.object({ skill: z.string(), content: z.string() }),
+  outputSchema: z.object({ skill: z.string() }),
 
   handle({ input: { skill }, agent }) {
     const skillItem = agent.findSkill(skill);
@@ -25,7 +26,7 @@ export const useSkill = createTool({
     agent.activateSkill(skillItem.name);
 
     return Result.Ok({
-      data: { skill: skillItem.name, content: skillItem.content },
+      data: { skill: skillItem.name },
       context: { skill },
     });
   },

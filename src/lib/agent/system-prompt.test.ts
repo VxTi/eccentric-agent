@@ -3,6 +3,7 @@ import { makeSkill } from '@__testutils__/agent-fixtures';
 import { SkillInclusion } from './skills/model';
 import type { MCP } from './mcp/mcp';
 import {
+  constructSkillActivationMessage,
   constructSkillStateReminder,
   constructSystemPrompt,
 } from './system-prompt';
@@ -261,5 +262,18 @@ describe('constructSkillStateReminder', () => {
     expect(
       constructSkillStateReminder({ activated: [], deactivated: [] })
     ).toBeNull();
+  });
+});
+
+describe('constructSkillActivationMessage', () => {
+  it('delivers the skill body as a hidden reminder with activation instructions', () => {
+    const message = constructSkillActivationMessage(
+      makeSkill({ name: 'caveman', content: 'Terse caveman voice.' })
+    );
+
+    expect(message).toContain('<system-reminder>');
+    expect(message).toContain('`caveman`');
+    expect(message).toContain('Terse caveman voice.');
+    expect(message).toContain('</system-reminder>');
   });
 });

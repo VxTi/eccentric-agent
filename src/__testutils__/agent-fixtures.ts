@@ -68,7 +68,7 @@ export function useSkillResponse(skill: AgentSkill): ResponseModelMessage[] {
             type: 'json',
             value: {
               ok: true,
-              data: { skill: skill.name, content: skill.content },
+              data: { skill: skill.name },
             },
           },
         },
