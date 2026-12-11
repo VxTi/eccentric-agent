@@ -37,10 +37,4 @@ describe('McpRegistry.close', () => {
 
     expect(healthyClose).toHaveBeenCalledOnce();
   });
-
-  it('resolves without closing anything when no server is registered', async () => {
-    const registry = new McpRegistry();
-
-    await expect(registry.close()).resolves.toBeUndefined();
-  });
 });

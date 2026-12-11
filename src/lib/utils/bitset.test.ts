@@ -37,12 +37,9 @@ describe('BitSet', () => {
 
       expect(bitset.has(flag)).toBe(true);
       for (const other of allFlags) {
-        if (other !== flag) {
-          expect(
-            bitset.has(other),
-            `flag ${flag} must not match ${other}`
-          ).toBe(false);
-        }
+        expect(bitset.has(other), `flag ${flag} must only match itself`).toBe(
+          other === flag
+        );
       }
     }
   });

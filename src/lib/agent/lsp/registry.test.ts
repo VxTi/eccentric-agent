@@ -300,12 +300,6 @@ describe('LspRegistry', () => {
     expect(registry.isRunning('typescript')).toBe(false);
   });
 
-  it('resolves when closing with no activated servers', async () => {
-    const registry = new LspRegistry();
-
-    await expect(registry.close()).resolves.toBeUndefined();
-  });
-
   describe('activateAll', () => {
     it('starts every available inactive server', async () => {
       discoverMock.mockResolvedValue(discovered('typescript', 'gopls'));

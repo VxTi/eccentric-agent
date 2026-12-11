@@ -1059,10 +1059,11 @@ describe('replace_in_file', () => {
       // Lock order is not fixed. Whichever edit lands second either applies its
       // fuzzy fallback or finds its intent already in place and is rejected as a
       // no-op; both orders converge on the same file.
-      for (const outcome of [edit1, edit2]) {
-        if (!outcome.ok) {
-          expect(outcome.error).toContain('leaves the file unchanged');
-        }
+      const rejectedErrors = [edit1, edit2].flatMap(outcome =>
+        outcome.ok ? [] : [outcome.error]
+      );
+      for (const error of rejectedErrors) {
+        expect(error).toContain('leaves the file unchanged');
       }
       expect(await fakeFs.readFile(filePath)).toBe(
         'export function processOrder(order: Order) {\n' +

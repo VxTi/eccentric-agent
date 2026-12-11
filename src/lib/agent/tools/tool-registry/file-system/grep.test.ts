@@ -1,39 +1,119 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
-import * as path from 'node:path';
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import '../../../../state';
 import { NotifierChannel } from '../../../../events/notifier';
 import { type ToolChannelParams } from '../../tool-definition';
 import { grep } from './grep';
+import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeFs, fakeNodeFsModule, fakeNodeFsPromisesModule } =
+    await import('@__testutils__/fake-fs');
+  // `grep.ts` imports the namespace (`import * as fs from 'node:fs'`), so its
+  // `fs.promises.*` calls resolve through the named `promises` export — which
+  // `fakeNodeFsModule` leaves real (it only fakes `default.promises.glob`).
+  // Fake the promise surface on both paths: `glob` for the file walk, `stat`
+  // and `readFile` for the per-file scan.
+  const promises = {
+    ...fakeNodeFsPromisesModule(actual.promises),
+    glob: fakeFs.glob,
+  };
+  const fake = fakeNodeFsModule(actual) as Record<string, unknown> & {
+    default: Record<string, unknown>;
+  };
+  return {
+    ...fake,
+    promises,
+    default: { ...fake.default, promises },
+  };
+});
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
+
+vi.mock('fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
 
 const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
 const signal = new AbortController().signal;
 
-let tmpDir: string;
+const fixtureDir = '/grep-test';
 
-beforeAll(async () => {
-  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'grep-test-'));
-  await fs.mkdir(path.join(tmpDir, 'src/nested'), { recursive: true });
-  await fs.mkdir(path.join(tmpDir, 'node_modules/dep'), { recursive: true });
-  await fs.writeFile(
-    path.join(tmpDir, 'src/nested/a.ts'),
+interface GlobOptions {
+  cwd?: string;
+  exclude?: (entryPath: string) => boolean;
+}
+
+/**
+ * Minimal stand-in for `fs.promises.glob`: walks the fake tree under `cwd`,
+ * yields paths relative to `cwd` matching the pattern, and honours `exclude`
+ * on every ancestor directory first (like the real walker pruning a directory)
+ * and then on the entry itself.
+ */
+function globFixture(pattern: string, options?: GlobOptions): Iterable<string> {
+  const cwd = options?.cwd ?? process.cwd();
+  const prefix = cwd.endsWith('/') ? cwd : `${cwd}/`;
+  return [...fakeFs.files.keys()]
+    .filter(filePath => filePath.startsWith(prefix))
+    .map(filePath => filePath.slice(prefix.length))
+    .filter(relativePath => !isExcluded(relativePath, options?.exclude))
+    .sort()
+    .filter(relativePath => globToRegExp(pattern).test(relativePath));
+}
+
+function isExcluded(
+  relativePath: string,
+  exclude?: (entryPath: string) => boolean
+): boolean {
+  if (!exclude) return false;
+  const segments = relativePath.split('/');
+  for (let i = 1; i < segments.length; i++) {
+    if (exclude(segments.slice(0, i).join('/'))) return true;
+  }
+  return exclude(relativePath);
+}
+
+/**
+ * Converts the glob shapes the tests exercise — a recursive `**` glob with no
+ * extension, a recursive glob with an extension, a path-anchored pattern, and
+ * a slash-free file name — into a regular expression.
+ */
+function globToRegExp(glob: string): RegExp {
+  const source = glob.replace(/[.+^${}()|[\]\\]|\*\*\/|\*/g, match =>
+    match === '**/' ? '(?:.*/)?' : match === '*' ? '[^/]*' : `\\${match}`
+  );
+  return new RegExp(`^${source}$`);
+}
+
+const globMock = fakeFs.glob as unknown as Mock<
+  (pattern: string, options?: GlobOptions) => Iterable<string>
+>;
+
+beforeEach(() => {
+  resetFakeFs();
+  fakeFs.directories.add(`${fixtureDir}/src/nested`);
+  fakeFs.directories.add(`${fixtureDir}/node_modules/dep`);
+  fakeFs.files.set(
+    `${fixtureDir}/src/nested/a.ts`,
     'export function alpha() {}\nconst beta = alpha(1);\n'
   );
-  await fs.writeFile(path.join(tmpDir, 'src/b.md'), 'alpha in docs\n');
-  await fs.writeFile(path.join(tmpDir, 'src/dup.txt'), 'alpha alpha alpha\n');
-  await fs.writeFile(
-    path.join(tmpDir, 'src/many.txt'),
+  fakeFs.files.set(`${fixtureDir}/src/b.md`, 'alpha in docs\n');
+  fakeFs.files.set(`${fixtureDir}/src/dup.txt`, 'alpha alpha alpha\n');
+  fakeFs.files.set(
+    `${fixtureDir}/src/many.txt`,
     `${Array.from({ length: 25 }, (_, i) => `alpha ${i}`).join('\n')}\n`
   );
-  await fs.writeFile(
-    path.join(tmpDir, 'node_modules/dep/index.ts'),
+  fakeFs.files.set(
+    `${fixtureDir}/node_modules/dep/index.ts`,
     'export function alpha() {}\n'
   );
-});
-
-afterAll(async () => {
-  await fs.rm(tmpDir, { recursive: true, force: true });
+  globMock.mockImplementation(globFixture);
 });
 
 type GrepInput = Parameters<typeof grep.handle>[0]['input'];
@@ -49,26 +129,26 @@ async function matchLocations(
   });
   if (!result.ok) throw new Error(result.error);
   return result.data.data.matches
-    .map(m => `${path.relative(directoryPath, m.filePath)}:${m.line}`)
+    .map(m => `${m.filePath.slice(directoryPath.length + 1)}:${m.line}`)
     .sort();
 }
 
 describe('grep', () => {
   it('treats the pattern as a regular expression by default', async () => {
     expect(
-      await matchLocations(tmpDir, { pattern: 'function alpha|beta =' })
+      await matchLocations(fixtureDir, { pattern: 'function alpha|beta =' })
     ).toEqual(['src/nested/a.ts:1', 'src/nested/a.ts:2']);
   });
 
   it('matches regex metacharacters literally when isRegex is false', async () => {
     expect(
-      await matchLocations(tmpDir, { pattern: 'alpha(1)', isRegex: false })
+      await matchLocations(fixtureDir, { pattern: 'alpha(1)', isRegex: false })
     ).toEqual(['src/nested/a.ts:2']);
   });
 
   it('returns an actionable error for an invalid regex', async () => {
     const result = await grep.handle({
-      input: { directoryPath: tmpDir, pattern: 'alpha(' },
+      input: { directoryPath: fixtureDir, pattern: 'alpha(' },
       channel,
       signal,
       agent: 0 as never,
@@ -80,13 +160,16 @@ describe('grep', () => {
 
   it('matches a slash-free filePattern at any depth', async () => {
     expect(
-      await matchLocations(tmpDir, { pattern: 'alpha', filePattern: '*.ts' })
+      await matchLocations(fixtureDir, {
+        pattern: 'alpha',
+        filePattern: '*.ts',
+      })
     ).toEqual(['src/nested/a.ts:1', 'src/nested/a.ts:2']);
   });
 
   it('keeps path-anchored filePatterns relative to the search root', async () => {
     expect(
-      await matchLocations(tmpDir, {
+      await matchLocations(fixtureDir, {
         pattern: 'alpha',
         filePattern: 'src/*.md',
       })
@@ -95,7 +178,7 @@ describe('grep', () => {
 
   it('returns at most one match per line', async () => {
     expect(
-      await matchLocations(tmpDir, {
+      await matchLocations(fixtureDir, {
         pattern: 'alpha',
         filePattern: 'dup.txt',
       })
@@ -105,7 +188,7 @@ describe('grep', () => {
   it('caps matches per file and reports truncation', async () => {
     const result = await grep.handle({
       input: {
-        directoryPath: tmpDir,
+        directoryPath: fixtureDir,
         pattern: 'alpha',
         filePattern: 'many.txt',
       },
@@ -120,7 +203,7 @@ describe('grep', () => {
 
   it('flags truncation when maxResults is hit', async () => {
     const result = await grep.handle({
-      input: { directoryPath: tmpDir, pattern: 'alpha', maxResults: 2 },
+      input: { directoryPath: fixtureDir, pattern: 'alpha', maxResults: 2 },
       channel,
       signal,
       agent: 0 as never,
@@ -133,7 +216,7 @@ describe('grep', () => {
   it('lists matching files with outputMode files_with_matches', async () => {
     const result = await grep.handle({
       input: {
-        directoryPath: tmpDir,
+        directoryPath: fixtureDir,
         pattern: 'alpha',
         outputMode: 'files_with_matches',
       },
@@ -143,12 +226,9 @@ describe('grep', () => {
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toEqual([]);
-    expect(result.data.data.files.map(f => path.relative(tmpDir, f))).toEqual([
-      'src/b.md',
-      'src/dup.txt',
-      'src/many.txt',
-      'src/nested/a.ts',
-    ]);
+    expect(
+      result.data.data.files.map(f => f.slice(fixtureDir.length + 1))
+    ).toEqual(['src/b.md', 'src/dup.txt', 'src/many.txt', 'src/nested/a.ts']);
     expect(result.data.context?.truncated).toBe(false);
   });
 });
