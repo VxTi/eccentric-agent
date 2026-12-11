@@ -12,7 +12,7 @@ export const findFile = createTool({
   name: 'Find file',
   description:
     'Find files on disk by matching their path against a glob: `src/**/*.ts`, `**/package.json`,' +
-    ' `lib/utils/*.{js,ts}`. Paths back, relative to working dir.\n' +
+    ' `lib/utils/*.{js,ts}`. Returns matching paths relative to the working dir.\n' +
     'What is it for? *Where* a file lives. By name. By extension. By layout. Typical jobs: every' +
     ' test file, one config file by name, every source file of one extension, proof a path exists.' +
     ' What is it NOT for? Text *inside* files. That is `find_in_file`.\n' +
@@ -31,7 +31,8 @@ export const findFile = createTool({
     ' `**/foo.*`. Do not put the dir inside the pattern.\n' +
     '  • Extension only — "all yaml files". Use `**/*.{yml,yaml}`.\n' +
     'Never pass a bare basename — `foo.ts`, `foo` — unless the user said the file sits at the root' +
-    ' of `directoryPath`. Unsure? Go broader. `**/`. Braces. Extra matches beat no matches.',
+    ' of `directoryPath`. Unsure? Go broader. `**/`. Braces. Extra matches beat no matches.' +
+    ' Independent searches run in parallel — batch them.',
 
   get inputSchema() {
     return inputSchema;

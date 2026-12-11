@@ -41,8 +41,16 @@ export const saveMemory = createTool({
 });
 
 const inputSchema = z.object({
-  title: z.string().min(1),
-  summary: z.string().min(1),
+  title: z
+    .string()
+    .min(1)
+    .describe('A short, stable name for the memory, used to update it later.'),
+  summary: z
+    .string()
+    .min(1)
+    .describe(
+      'One sentence carrying the fact, instruction, or preference to remember.'
+    ),
   scope: z
     .enum(ConfigScope)
     .optional()

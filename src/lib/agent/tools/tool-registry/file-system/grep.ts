@@ -26,7 +26,8 @@ export const grep = createTool({
     ' `outputMode: files_with_matches` — unrestricted searches on common terms produce very large result' +
     ' sets. Restrict the search with `filePattern` (a glob) when only certain files are relevant. ONLY use' +
     ' this tool when the current context does not already contain the information being searched for.' +
-    ' `node_modules` and `.git` directories are skipped automatically.',
+    ' Independent searches run in parallel — batch them. `node_modules` and `.git` directories' +
+    ' are skipped automatically.',
 
   get inputSchema() {
     return inputSchema;

@@ -11,8 +11,13 @@ export const shell = createTool({
   internalName: 'shell',
   name: 'Shell',
   description:
-    'Executes a command and returns its stdout, stderr, and exit code. ' +
-    'Use this tool if no other tools are available, or when the user makes the request to do so.',
+    'Executes a command and returns its stdout, stderr, and exit code. For' +
+    ' terminal operations like git, npm, builds, and tests — NOT for file work:' +
+    ' read files with `read_file` (not cat/head/tail), search with `grep` (not' +
+    ' grep/rg), locate files with `find_file` (not find/ls), edit with' +
+    ' `replace_in_file` (not sed/awk), create with `create_file` (not echo' +
+    ' redirection). Use this tool if no other tools are available, or when the user' +
+    ' makes the request to do so.',
 
   get inputSchema() {
     return inputSchema;
@@ -146,7 +151,7 @@ const inputSchema = z.object({
   description: z
     .string()
     .describe(
-      'An user-facing message describing the intent of the command. Useful for overly' +
+      'A user-facing message describing the intent of the command. Useful for overly' +
         " complicated commands that aren't self-explanatory, e.g., 'Reading some files', 'Testing some hypothesis'" +
         ' etc. Must be in as few words as possible. Be clear and concise, and no more than one sentence.'
     ),

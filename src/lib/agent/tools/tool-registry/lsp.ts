@@ -53,8 +53,10 @@ export const lsp = createTool({
     " server's formatting edits and writes the file. Prefer this over reading an" +
     ' entire file whenever you need to know what a symbol is, where it is defined' +
     ' or used, or whether the file compiles — one targeted query answers that' +
-    ' without scanning the whole file. Auto-activates the TypeScript language' +
-    ' server on first use; line and character positions are 1-based.',
+    ' without scanning the whole file. TypeScript/JavaScript only — it' +
+    ' auto-activates the TypeScript language server on first use; other languages' +
+    ' have no language server here and return no code intelligence. Line and' +
+    ' character positions are 1-based.',
 
   get inputSchema() {
     return inputSchema;

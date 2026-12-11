@@ -13,7 +13,11 @@ export const useSkill = createTool({
     follow-up user message and apply from then on.
   `,
   inputSchema: z.object({
-    skill: z.string(),
+    skill: z
+      .string()
+      .describe(
+        'Name of the skill to activate, exactly as it appears in your skill catalog.'
+      ),
   }),
   outputSchema: z.object({ skill: z.string() }),
 

@@ -25,7 +25,7 @@ export const readFile = createTool({
     ' *which* files exist beyond a single directory listing — that is `find_file`. Hunting' +
     ' text across many files — that is `find_in_file`.\\n' +
     'Rule: invoke ONLY when the content is not in context. Already in context? Do not read it' +
-    ' again.\n' +
+    ' again. Several files to read? Issue the reads in parallel in one step.\n' +
     'Selection: omit to read the whole file. Otherwise `fromLineNumber` must be between 1 and the' +
     " file's total line count, and `lineCount` must be at least 1. A range ending past the last" +
     ' line is clamped to the end of the file. Never guess the total: if unknown, read the whole file or' +
