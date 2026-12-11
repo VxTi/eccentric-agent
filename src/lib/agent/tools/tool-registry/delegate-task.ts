@@ -91,7 +91,7 @@ export const delegateTask = createTool({
     // Same-named tasks must not share a deferred-task row (their status
     // updates would overwrite each other), so key every row by the unique
     // keys computed once up front. Results keep the original task names.
-    const taskKeys = uniqueTaskKeys(tasks);
+    const taskKeys = makeUniqueTaskKeys(tasks);
     const deferredTasks: Record<string, DeferredTask> = Object.fromEntries(
       tasks.map((task, index) => [
         taskKeys[index]!,
@@ -401,7 +401,7 @@ function resolveDependencies(tasks: TaskSpec[]): number[][] {
  * `<name> #2`, `<name> #3`, …, skipping any suffix an earlier task (possibly
  * one literally named like that) has already claimed.
  */
-function uniqueTaskKeys(tasks: TaskSpec[]): string[] {
+function makeUniqueTaskKeys(tasks: TaskSpec[]): string[] {
   const used = new Set<string>();
   const nextSuffix = new Map<string, number>();
   return tasks.map(task => {

@@ -11,6 +11,7 @@ import {
   tool as aiSdk_createTool,
   type JSONValue,
   type Tool,
+  type ToolExecutionOptions,
   type ToolSet,
 } from 'ai';
 import { isNil, isNonEmptyArray } from '@vxti/typed';
@@ -120,7 +121,7 @@ export function makeToolSet(
 function makeTool(
   tool: SomeTool,
   notifier: Notifier,
-  signal: AbortSignal,
+  fallbackSignal: AbortSignal,
   agent: AgentBase
 ): Tool {
   const { description, inputSchema, name } = tool;
@@ -132,7 +133,15 @@ function makeTool(
     description,
     inputSchema,
     toModelOutput: ({ output }) => toModelToolOutput({ output }),
-    execute: async (input: unknown) => {
+    execute: async (
+      input: unknown,
+      { abortSignal }: ToolExecutionOptions<Record<string, never>>
+    ) => {
+      // The SDK forwards the call's abort signal (the per-turn controller for
+      // the primary agent), so interrupting a turn also cancels in-flight
+      // tools and their sub-agents. The toolset-level signal only covers
+      // executions outside a stream.
+      const signal = abortSignal ?? fallbackSignal;
       const toolCallId = uuid();
 
       const channel = notifier.subscribe(

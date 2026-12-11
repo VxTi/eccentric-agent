@@ -28,12 +28,13 @@ export class RecordingNotifier extends Notifier {
 /** Executes a tool from a built tool set with canned AI SDK call context. */
 export async function executeTool(
   toolSet: ToolSet,
-  internalName: string
+  internalName: string,
+  options: { abortSignal?: AbortSignal } = {}
 ): Promise<ToolExecutionResult> {
   const { execute } = toolSet[internalName]!;
   return (await execute!(
     {},
-    { toolCallId: 'test-call', messages: [], context: {} }
+    { toolCallId: 'test-call', messages: [], context: {}, ...options }
   )) as ToolExecutionResult;
 }
 

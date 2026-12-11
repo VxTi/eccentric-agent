@@ -103,9 +103,10 @@ const artifactTool = makeTestTool({
 function buildToolSet(
   tools: SomeTool[],
   agent: AgentBase,
-  notifier: RecordingNotifier = new RecordingNotifier()
+  notifier: RecordingNotifier = new RecordingNotifier(),
+  signal: AbortSignal = new AbortController().signal
 ): ToolSet {
-  return makeToolSet(tools, notifier, new AbortController().signal, agent);
+  return makeToolSet(tools, notifier, signal, agent);
 }
 
 describe('makeToolSet quiet flag', () => {
@@ -215,6 +216,80 @@ describe('makeToolSet approval denial', () => {
       loading: false,
       content: expect.stringContaining('cancelled'),
     });
+  });
+});
+
+describe('makeToolSet abort propagation', () => {
+  it('aborts tool.handle with the per-call signal the AI SDK forwards', async () => {
+    const controller = new AbortController();
+    const handle = vi.fn((_props: { signal: AbortSignal }) =>
+      Result.Ok({ data: { ok: true } })
+    );
+    const signalTool = makeTestTool({
+      internalName: 'signal_tool',
+      name: 'Signal Tool',
+      handle,
+    });
+    const toolSet = buildToolSet([signalTool], agent);
+
+    const pending = executeTool(toolSet, 'signal_tool', {
+      abortSignal: controller.signal,
+    });
+    controller.abort();
+    await pending;
+
+    expect(handle.mock.calls[0]![0].signal.aborted).toBe(true);
+  });
+
+  it('cancels a pending approval prompt with the per-call signal', async () => {
+    requestUserInputMock.mockReset();
+    requestUserInputMock.mockImplementation(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('Aborted')), {
+            once: true,
+          });
+        })
+    );
+    const controller = new AbortController();
+    const toolSet = buildToolSet([approvalTool], agent);
+
+    const pending = executeTool(toolSet, 'approval_tool', {
+      abortSignal: controller.signal,
+    });
+    await vi.waitFor(() =>
+      expect(requestUserInputMock).toHaveBeenCalledTimes(1)
+    );
+    controller.abort();
+
+    const result = await pending;
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe(
+      'Approval request was cancelled because the agent stream was aborted.'
+    );
+  });
+
+  it('falls back to the toolset signal when the call carries none', async () => {
+    const handle = vi.fn((_props: { signal: AbortSignal }) =>
+      Result.Ok({ data: { ok: true } })
+    );
+    const signalTool = makeTestTool({
+      internalName: 'signal_tool',
+      name: 'Signal Tool',
+      handle,
+    });
+    const fallbackController = new AbortController();
+    const toolSet = buildToolSet(
+      [signalTool],
+      agent,
+      undefined,
+      fallbackController.signal
+    );
+
+    await executeTool(toolSet, 'signal_tool');
+
+    expect(handle.mock.calls[0]![0].signal).toBe(fallbackController.signal);
   });
 });
 

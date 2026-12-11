@@ -36,6 +36,7 @@ interface SubAgentCall {
   complexity: TaskComplexity | undefined;
   cwd: string;
   skills: string[] | undefined;
+  signal: AbortSignal;
 }
 
 /** The subset of the real options the mock records and schedules against. */
@@ -44,6 +45,7 @@ interface MockSubAgentOptions {
   complexity: TaskComplexity | undefined;
   cwd: string;
   skills: string[] | undefined;
+  signal: AbortSignal;
   callback: (result: unknown) => void;
   // The real option name; the real class re-exposes it as `onStatusReport`.
   onStatusChange: ((report: string) => void) | undefined;
@@ -81,6 +83,7 @@ vi.mock('../../sub-agent', () => ({
         complexity: options.complexity,
         cwd: options.cwd,
         skills: options.skills,
+        signal: options.signal,
       });
       subAgentMock.options.set(options.goal, options);
     }
@@ -122,13 +125,14 @@ function tick(): Promise<void> {
 function run(
   agent: AgentBase,
   tasks: Task[],
-  runChannel: NotifierChannel<ToolChannelParams> = channel
+  runChannel: NotifierChannel<ToolChannelParams> = channel,
+  signal: AbortSignal = new AbortController().signal
 ): Promise<HandleResult> {
   return Promise.resolve(
     delegateTask.handle({
       input: { tasks },
       channel: runChannel,
-      signal: new AbortController().signal,
+      signal,
       agent,
     })
   );
@@ -144,12 +148,12 @@ function complete(name: string, ok = true): void {
 }
 
 /** Names of the agents constructed so far, in arrival order. */
-function started(): string[] {
+function getStartedGoals(): string[] {
   return subAgentMock.calls.map(call => call.goal);
 }
 
 /** The per-task results of a successful handle result. */
-function resultsOf(result: HandleResult): {
+function unwrapResults(result: HandleResult): {
   taskName: string;
   taskResult: string;
   success: boolean;
@@ -186,13 +190,13 @@ describe('delegate_task scheduler', () => {
     await tick();
 
     // Both agents are constructed before either has completed.
-    expect(new Set(started())).toEqual(new Set(['ga', 'gb']));
+    expect(new Set(getStartedGoals())).toEqual(new Set(['ga', 'gb']));
 
     complete('ga');
     complete('gb');
     const result = await pending;
 
-    expect(resultsOf(result).map(r => r.success)).toEqual([true, true]);
+    expect(unwrapResults(result).map(r => r.success)).toEqual([true, true]);
   });
 
   it('starts a dependent task only after its dependency succeeds', async () => {
@@ -203,15 +207,15 @@ describe('delegate_task scheduler', () => {
     await tick();
 
     // Wave 1 is just 'a'; 'b' is held back by its dependency.
-    expect(started()).toEqual(['ga']);
+    expect(getStartedGoals()).toEqual(['ga']);
 
     complete('ga');
     await tick();
-    expect(started()).toEqual(['ga', 'gb']);
+    expect(getStartedGoals()).toEqual(['ga', 'gb']);
 
     complete('gb');
     const result = await pending;
-    expect(resultsOf(result)).toEqual([
+    expect(unwrapResults(result)).toEqual([
       { taskName: 'a', success: true, taskResult: 'done:ga' },
       { taskName: 'b', success: true, taskResult: 'done:gb' },
     ]);
@@ -228,8 +232,8 @@ describe('delegate_task scheduler', () => {
     const result = await pending;
 
     // 'b' was never constructed, and is reported as a skip.
-    expect(started()).toEqual(['ga']);
-    const b = resultsOf(result).find(r => r.taskName === 'b');
+    expect(getStartedGoals()).toEqual(['ga']);
+    const b = unwrapResults(result).find(r => r.taskName === 'b');
     expect(b?.success).toBe(false);
     expect(b?.taskResult).toMatch(/depend/i);
   });
@@ -245,8 +249,8 @@ describe('delegate_task scheduler', () => {
     complete('ga', false);
     const result = await pending;
 
-    expect(started()).toEqual(['ga']);
-    expect(resultsOf(result).map(r => r.success)).toEqual([
+    expect(getStartedGoals()).toEqual(['ga']);
+    expect(unwrapResults(result).map(r => r.success)).toEqual([
       false,
       false,
       false,
@@ -261,7 +265,7 @@ describe('delegate_task scheduler', () => {
 
     // Nothing runs; both are failed with a cycle message.
     expect(subAgentMock.calls).toHaveLength(0);
-    const results = resultsOf(result);
+    const results = unwrapResults(result);
     expect(results.map(r => r.success)).toEqual([false, false]);
     expect(results.every(r => /cyclic|unresolved/i.test(r.taskResult))).toBe(
       true
@@ -274,10 +278,10 @@ describe('delegate_task scheduler', () => {
     ]);
     await tick();
 
-    expect(started()).toEqual(['ga']);
+    expect(getStartedGoals()).toEqual(['ga']);
     complete('ga');
     const result = await pending;
-    expect(resultsOf(result)[0]?.success).toBe(true);
+    expect(unwrapResults(result)[0]?.success).toBe(true);
   });
 
   it('returns results in input order regardless of completion order', async () => {
@@ -293,7 +297,7 @@ describe('delegate_task scheduler', () => {
     complete('gb');
     const result = await pending;
 
-    expect(resultsOf(result).map(r => r.taskName)).toEqual(['a', 'b', 'c']);
+    expect(unwrapResults(result).map(r => r.taskName)).toEqual(['a', 'b', 'c']);
   });
 
   it("passes each task's complexity through to its agent", async () => {
@@ -326,6 +330,35 @@ describe('delegate_task scheduler', () => {
 
     expect(parsed.tasks[0]?.skills).toEqual(['tdd']);
   });
+
+  it('relays a turn abort to every running sub-agent', async () => {
+    const turnSignal = new AbortController();
+    const pending = run(
+      agent,
+      [
+        { name: 'a', goal: 'ga' },
+        { name: 'b', goal: 'gb' },
+      ],
+      channel,
+      turnSignal.signal
+    );
+    await tick();
+    expect(new Set(getStartedGoals())).toEqual(new Set(['ga', 'gb']));
+
+    // Ctrl+C while the wave is streaming: the sub-agents must see the abort
+    // so they stop instead of streaming to completion.
+    turnSignal.abort();
+
+    expect(subAgentMock.calls.map(call => call.signal.aborted)).toEqual([
+      true,
+      true,
+    ]);
+
+    complete('ga');
+    complete('gb');
+    const result = await pending;
+    expect(unwrapResults(result).map(r => r.success)).toEqual([true, true]);
+  });
 });
 
 describe('delegate_task deferred-task reporting', () => {
@@ -336,7 +369,7 @@ describe('delegate_task deferred-task reporting', () => {
     ]);
     await tick();
 
-    expect(new Set(started())).toEqual(new Set(['ga', 'gb']));
+    expect(new Set(getStartedGoals())).toEqual(new Set(['ga', 'gb']));
 
     // Mid-run: the first task agent reports its current activity.
     subAgentMock.options.get('ga')!.onStatusChange?.('reading files');
@@ -392,7 +425,7 @@ describe('delegate_task duplicate task names', () => {
     ]);
     await tick();
 
-    expect(new Set(started())).toEqual(new Set(['gx1', 'gx2']));
+    expect(new Set(getStartedGoals())).toEqual(new Set(['gx1', 'gx2']));
 
     // Mid-run: only the first agent reports its activity.
     subAgentMock.options.get('gx1')!.onStatusChange?.('reading files');
@@ -436,7 +469,7 @@ describe('delegate_task duplicate task names', () => {
     });
 
     // The returned results keep the original (identical) task names.
-    expect(resultsOf(result)).toEqual([
+    expect(unwrapResults(result)).toEqual([
       { taskName: 'x', success: true, taskResult: 'done:gx1' },
       { taskName: 'x', success: false, taskResult: 'fail:gx2' },
     ]);

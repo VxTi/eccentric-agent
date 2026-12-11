@@ -2,9 +2,17 @@ import type { AgentBase } from './agent-base';
 import type { NotifierChannel } from '../events/notifier';
 import type { ToolChannelParams } from './tools/tool-definition';
 import { createAgent, makeSkill } from '@__testutils__/agent-fixtures';
-import { describe, expect, it } from 'vitest';
+import { type Result } from '@/utils';
+import { describe, expect, it, vi } from 'vitest';
 import { SkillInclusion } from './skills/model';
 import { SubAgent } from './sub-agent';
+
+const { streamTextMock } = vi.hoisted(() => ({ streamTextMock: vi.fn() }));
+
+vi.mock('ai', async importOriginal => {
+  const actual = await importOriginal<typeof import('ai')>();
+  return { ...actual, streamText: streamTextMock };
+});
 
 const channel = {
   notify: () => {},
@@ -12,11 +20,16 @@ const channel = {
   channelId: 'test-channel',
 } as unknown as NotifierChannel<ToolChannelParams>;
 
-function buildSubAgent(primary: AgentBase, skills?: string[]): SubAgent {
+function buildSubAgent(
+  primary: AgentBase,
+  skills?: string[],
+  signal: AbortSignal = new AbortController().signal,
+  callback: (data: Result<string, Error>) => void = () => {}
+): SubAgent {
   return new SubAgent({
     goal: 'do the thing',
-    callback: () => {},
-    signal: new AbortController().signal,
+    callback,
+    signal,
     channel,
     primaryAgent: primary,
     cwd: '/virtual/cwd',
@@ -66,5 +79,66 @@ describe('SubAgent system prompt', () => {
     ]).getSystemPrompt();
 
     expect(prompt).toMatch(/does-not-exist/);
+  });
+});
+
+function expectAbortedError(result: Result<string, Error>): Error {
+  expect(result.ok).toBe(false);
+  if (result.ok) throw new Error('Expected the sub-agent to abort.');
+  return result.error;
+}
+
+describe('SubAgent abort', () => {
+  it('rejects with the abort error before any model step when the signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const results: Result<string, Error>[] = [];
+    const primary = createAgent('/virtual/cwd');
+    buildSubAgent(primary, undefined, controller.signal, r =>
+      results.push(r)
+    ).start();
+
+    await vi.waitFor(() => expect(results).toHaveLength(1));
+
+    expect(expectAbortedError(results[0]!).message).toBe(
+      'Sub-agent aborted before accomplishing its goal.'
+    );
+    expect(streamTextMock).not.toHaveBeenCalled();
+  });
+
+  it('passes the turn signal to streamText and settles as aborted when it fires mid-step', async () => {
+    const controller = new AbortController();
+    streamTextMock.mockImplementation(
+      ({ abortSignal }: { abortSignal: AbortSignal }) => ({
+        consumeStream: () =>
+          new Promise<void>(resolve => {
+            if (abortSignal.aborted) resolve();
+            else
+              abortSignal.addEventListener('abort', () => resolve(), {
+                once: true,
+              });
+          }),
+      })
+    );
+
+    const results: Result<string, Error>[] = [];
+    const primary = createAgent('/virtual/cwd');
+    buildSubAgent(primary, undefined, controller.signal, r =>
+      results.push(r)
+    ).start();
+
+    await vi.waitFor(() => expect(streamTextMock).toHaveBeenCalledTimes(1));
+    const call = streamTextMock.mock.calls[0] as unknown as [
+      { abortSignal: AbortSignal },
+    ];
+    expect(call[0].abortSignal).toBe(controller.signal);
+
+    controller.abort();
+
+    await vi.waitFor(() => expect(results).toHaveLength(1));
+    expect(expectAbortedError(results[0]!).message).toBe(
+      'Sub-agent aborted before accomplishing its goal.'
+    );
   });
 });
