@@ -11,8 +11,8 @@ export const findFile = createTool({
   internalName: 'find_file',
   name: 'Find file',
   description:
-    'Find files on disk by matching their path against a glob: `src/**/*.ts`, `**/package.json`,' +
-    ' `lib/utils/*.{js,ts}`. Returns matching paths relative to the working dir.\n' +
+    'Find files on disk by matching their path against a glob: `**/*.ts`, `**/package.json`,' +
+    ' `**/*.{spec,test}.*`. Returns matching paths relative to `directoryPath`.\n' +
     'What is it for? *Where* a file lives. By name. By extension. By layout. Typical jobs: every' +
     ' test file, one config file by name, every source file of one extension, proof a path exists.' +
     ' What is it NOT for? Text *inside* files. That is `find_in_file`.\n' +
@@ -27,8 +27,11 @@ export const findFile = createTool({
     ' `**/foo.{ts,tsx,js,jsx,mjs,cjs}`. Pick the set that fits the project. Do NOT guess one' +
     ' extension.\n' +
     '  • Partial or fuzzy name. Wrap with `*`: `**/*foo*`, `**/*foo*.{ts,tsx}`.\n' +
-    '  • Scope given — "find foo in src/". Put the scope in `directoryPath`. Keep the pattern' +
-    ' `**/foo.*`. Do not put the dir inside the pattern.\n' +
+    '  • Scope given — "find foo under the sources/ or modules/ folders". Put the scope in' +
+    ' `directoryPath` (one call per scope), keep the pattern `**/foo.*`. Do not bake the layout' +
+    ' into the pattern — do not assume `src/`, `app/`, `lib/` or any conventional folder exists.' +
+    ' If unsure where a project keeps its files, search the whole tree from the project root' +
+    ' (`directoryPath` = project root) instead of guessing a directory.\n' +
     '  • Extension only — "all yaml files". Use `**/*.{yml,yaml}`.\n' +
     'Never pass a bare basename — `foo.ts`, `foo` — unless the user said the file sits at the root' +
     ' of `directoryPath`. Unsure? Go broader. `**/`. Braces. Extra matches beat no matches.' +
@@ -91,9 +94,11 @@ const inputSchema = z.object({
       'A glob pattern (NOT a bare filename) used to match file paths under `directoryPath`. Must use glob' +
         ' syntax: `**/` for recursive descent, `*` for wildcard, `{a,b,c}` for alternatives. Examples:' +
         ' `**/foo.ts` (file named foo.ts anywhere in the tree), `**/foo.{ts,tsx,js}` (foo with any of these' +
-        ' extensions), `**/*foo*` (any file whose name contains "foo"), `src/**/*.test.ts` (test files under' +
-        ' src). A pattern like `foo.ts` on its own only matches a file literally at the root of' +
-        ' `directoryPath` and will almost always return nothing — prefix with `**/` instead.'
+        ' extensions), `**/*foo*` (any file whose name contains "foo"). Do not assume any conventional' +
+        ' folder layout (`src/`, `lib/`, `app/`, ...) exists — if the folder is unknown, search the whole' +
+        ' tree from the project root instead. A pattern like `foo.ts` on its own only matches a file' +
+        ' literally at the root of `directoryPath` and will almost always return nothing — prefix with' +
+        ' `**/` instead.'
     ),
   maxResults: z
     .number()
@@ -105,5 +110,7 @@ const inputSchema = z.object({
 });
 
 const outputSchema = z.object({
-  files: z.array(z.string().describe('An absolute file path')),
+  files: z.array(
+    z.string().describe('A file path relative to the searched `directoryPath`')
+  ),
 });
