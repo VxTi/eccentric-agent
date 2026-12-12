@@ -1,6 +1,6 @@
-import type { NonEmptyArray }  from '@vxti/typed';
+import type { NonEmptyArray } from '@vxti/typed';
 import type { EventCleanupFn } from './types/common';
-import { EventEmitter }        from 'node:events';
+import { EventEmitter } from 'node:events';
 
 interface BitSetEventMap<T extends number> {
   'flag-change': [T];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_TEXT_INPUT_ID } from '../../../lib/events/events';
+import { FREE_TEXT_INPUT_ID } from '@eccentric-agent/core';
 import { resolveDialogSelection } from './common';
 
 const OPTIONS = [

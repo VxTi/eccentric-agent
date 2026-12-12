@@ -1,7 +1,7 @@
-import type { FilePath } from '@eccentric-agent/common';
+import type { FilePath } from '@eccentric-agent/utils';
 import type { AgentSkill, SkillName } from './model';
 import { emitMessage } from '../events/emitters/messaging';
-import { MessageType } from '@eccentric-agent/common';
+import { MessageType } from '@eccentric-agent/utils';
 import { compact, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';

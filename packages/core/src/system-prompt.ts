@@ -15,7 +15,7 @@ import {
 import { first, compact } from 'lodash-es';
 import fs from 'node:fs';
 import { CONSTANT_SYSTEM_PROMPT, DEFAULT_SYSTEM_PROMPT } from './constants';
-import { isJetbrainsHostEditor } from '@eccentric-agent/common';
+import { isJetbrainsHostEditor } from '@eccentric-agent/utils';
 
 const OPERATING_GUIDE = `# Working efficiently
 

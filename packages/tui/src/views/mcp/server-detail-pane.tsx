@@ -2,7 +2,7 @@ import type { McpServerEntry } from './use-mcp-entries';
 import { isNonEmptyArray, isNonEmptyString } from '@vxti/typed';
 import { Box, type DOMElement, Text, useWindowSize } from 'ink';
 import { type ReactNode, type RefObject, useRef, useState } from 'react';
-import { Color, abbreviatePath, getProjectRoot } from '@eccentric-agent/common';
+import { Color, abbreviatePath, getProjectRoot } from '@eccentric-agent/utils';
 import { useKeyPress } from '../../hooks';
 import { ScrollList } from '../../components/primitives/scroll-list';
 import { VIEW_CHROME_ROWS } from './mcp-screen-wrapper';

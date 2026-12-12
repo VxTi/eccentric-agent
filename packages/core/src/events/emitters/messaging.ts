@@ -1,5 +1,5 @@
 import { v7 as uuid } from 'uuid';
-import { MessageType, type EmittableMessage } from '@eccentric-agent/common';
+import { MessageType, type EmittableMessage } from '@eccentric-agent/utils';
 import { emitEvent, EventName } from '../events';
 
 export function emitMessage(message: EmittableMessage): void {

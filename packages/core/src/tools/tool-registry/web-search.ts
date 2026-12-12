@@ -1,6 +1,6 @@
 import { isEmptyArray, isNil, isNonEmptyString } from '@vxti/typed';
 import * as z from 'zod';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import { getTavilyClient } from '../../tavily';
 import { createTool } from '../tool-definition';
 

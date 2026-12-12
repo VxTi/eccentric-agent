@@ -1,6 +1,6 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { isNil } from '@vxti/typed';
-import { type Optional, wrapOptional } from '@eccentric-agent/common';
+import { type Optional, wrapOptional } from '@eccentric-agent/utils';
 import { Modality, type ModelDefinition } from '../types';
 
 // Local servers expose wildly varying context windows; this is a safe

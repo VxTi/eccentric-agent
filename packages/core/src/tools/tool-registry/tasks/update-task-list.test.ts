@@ -1,8 +1,8 @@
-import type { NotifierChannel } from '../../../../events/notifier';
+import type { NotifierChannel } from '../../../events/notifier';
 import type { ToolChannelParams } from '../../tool-definition';
 import chalk from 'chalk';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createAgent } from '@__testutils__/agent-fixtures';
+import { createAgent } from '../../../__testutils__/agent-fixtures';
 import { TaskStatus, type Task, type TaskUpdate } from '../../../tasks';
 import { updateTaskList } from './update-task-list';
 

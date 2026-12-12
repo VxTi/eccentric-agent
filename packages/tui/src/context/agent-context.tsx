@@ -1,4 +1,4 @@
-import { type Message } from '@eccentric-agent/common';
+import { type Message } from '@eccentric-agent/utils';
 import {
   AgentEvents,
   ConfigKey,

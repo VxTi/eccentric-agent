@@ -1,9 +1,11 @@
-import { NotifierChannel } from '../../../events/notifier';
+import { NotifierChannel } from '../../events/notifier';
 import { type AgentBase } from '../../agent-base';
-import { type LanguageServer } from '../../lsp';
-import { optional } from '../../../optional';
+import { optional } from '@eccentric-agent/utils';
 import { type ToolChannelParams } from '../tool-definition';
-import { fakeFs, fakeNodeFsModule, resetFakeFs } from '@__testutils__/fake-fs';
+import {
+  fakeFs,
+  resetFakeFs,
+} from '../../../../utils/src/__testutils__/fake-fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fileUri,
@@ -16,28 +18,35 @@ import {
   getLanguageIdFromPath,
   lsp,
   toLspPosition,
+  type LspInput,
 } from './lsp';
 import { applyTextEdits, applyWorkspaceEdit } from './lsp-edits';
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsPromisesModule } =
+    await import('../../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 
 vi.mock('fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsPromisesModule } =
+    await import('../../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } =
+    await import('../../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 
 vi.mock('fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } =
+    await import('../../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 
@@ -70,9 +79,9 @@ const agent = {
   activateLspServer,
 } as unknown as AgentBase;
 
-function run(input: Record<string, unknown>) {
+function run(input: LspInput) {
   return lsp.handle({
-    input: input as never,
+    input,
     channel,
     signal,
     agent,
@@ -104,7 +113,7 @@ beforeEach(() => {
   server.waitForDiagnostics.mockReset();
 
   fakeFs.files.set(FILE_PATH, SOURCE);
-  activeServer.mockReturnValue(optional(server as unknown as LanguageServer));
+  activeServer.mockReturnValue(optional(server));
 });
 
 describe('pure helpers', () => {
@@ -526,7 +535,7 @@ describe('lsp handle', () => {
   it('auto-activates the TypeScript server when none is active', async () => {
     activeServer
       .mockReturnValueOnce(optional())
-      .mockReturnValue(optional(server as unknown as LanguageServer));
+      .mockReturnValue(optional(server));
     activateLspServer.mockResolvedValue(undefined);
     server.request.mockResolvedValue({ contents: 'hovered' });
 
@@ -672,11 +681,9 @@ describe('lsp handle', () => {
   it('queries implementation, typeDefinition and declaration like definition', async () => {
     server.request.mockResolvedValue([locationOf(0, 6)]);
 
-    for (const [index, action] of [
-      'implementation',
-      'typeDefinition',
-      'declaration',
-    ].entries()) {
+    for (const [index, action] of (
+      ['implementation', 'typeDefinition', 'declaration'] as const
+    ).entries()) {
       const result = await run({
         action,
         filePath: FILE_PATH,

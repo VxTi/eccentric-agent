@@ -9,7 +9,7 @@ import {
   detectLineEnding,
   levenshteinDistance,
   toUnixLineEndings,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import { ConfigKey } from '../../../agent-base';
 import { createTool } from '../../tool-definition';
 

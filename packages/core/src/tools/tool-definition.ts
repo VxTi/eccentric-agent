@@ -1,10 +1,13 @@
 import type { MaybePromise, NonEmptyArray } from '@vxti/typed';
 import type * as z from 'zod';
-import type { MessagePart, ToolCallMessage } from '@eccentric-agent/common';
+import type {
+  MessagePart,
+  ToolCallMessage,
+  MakeOptional,
+  Result,
+} from '@eccentric-agent/utils';
 import type { NotifierChannel } from '../events/notifier';
-import type { MakeOptional } from '@eccentric-agent/common';
 import type { AgentBase } from '../agent-base';
-import type { Result } from '@eccentric-agent/common';
 import { isBoolean, isNumber, isObject, isString } from 'lodash-es';
 import chalk from 'chalk';
 import { type Modality } from '../models/types';

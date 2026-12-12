@@ -1,8 +1,4 @@
-import {
-  Result,
-  type Optional,
-  wrapOptional,
-} from '@eccentric-agent/common';
+import { Result, type Optional, wrapOptional } from '@eccentric-agent/utils';
 import { DarwinScreenCapturer } from './darwin-screen-capturer';
 import { LinuxScreenCapturer } from './linux-screen-capturer';
 import type {

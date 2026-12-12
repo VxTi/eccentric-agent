@@ -1,4 +1,4 @@
-import type { FilePath } from '@eccentric-agent/common';
+import type { FilePath } from '@eccentric-agent/utils';
 import { isNil } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import os from 'node:os';

@@ -5,7 +5,7 @@ import {
   stripAnsi,
   optional,
   Color,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import { type GitDiffEntry, linesChangedToString } from '../../hooks';
 import { isNonEmptyArray } from '@vxti/typed';
 import { Box, type DOMElement, Text, useBoxMetrics } from 'ink';

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { optional, type Optional, Result } from '@eccentric-agent/common';
+import { optional, type Optional, Result } from '@eccentric-agent/utils';
 import {
   configurationParamsSchema,
   diagnosticSchema,

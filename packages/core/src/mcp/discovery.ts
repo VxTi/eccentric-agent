@@ -2,7 +2,7 @@ import {
   type FilePath,
   requiredEnv,
   MessageType,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import type { mcp } from './types';
 import { isNil, isNotNil } from '@vxti/typed';
 import { mapValues } from 'lodash-es';

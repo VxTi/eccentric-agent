@@ -1,5 +1,5 @@
 import { isNil } from '@vxti/typed';
-import { type DiffMessagePart, Color } from '@eccentric-agent/common';
+import { type DiffMessagePart, Color } from '@eccentric-agent/utils';
 import { Box, Text } from 'ink';
 import { type Dispatch, type SetStateAction, useMemo, useState } from 'react';
 import { Button } from '../../components/primitives/button';

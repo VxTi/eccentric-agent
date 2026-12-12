@@ -1,7 +1,7 @@
 import type { Key } from 'ink';
 import { describe, expect, it, vi } from 'vitest';
 import { createEventDispatcher } from './input-event-context';
-import type { Event, KeyPressEvent } from '../../lib/events/types';
+import type { Event, KeyPressEvent } from '../events/types';
 
 const ctrlE: Key = { ctrl: true, meta: false, shift: false } as Key;
 const isKeyDownMock = vi.fn();

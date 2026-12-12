@@ -9,7 +9,7 @@ import {
   type ResponseTokensEvent,
 } from '@eccentric-agent/core';
 import { KeyCombination } from '../constants';
-import { Color, formatTokenCount } from '@eccentric-agent/common';
+import { Color, formatTokenCount } from '@eccentric-agent/utils';
 import { useAgent } from '../hooks';
 import { InputHint } from './input-hint';
 import { Button, useButtonState, DotSeparator } from './primitives';

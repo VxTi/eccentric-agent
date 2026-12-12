@@ -1,9 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  EventName,
-  eventOn,
-  type ReasoningState,
-} from '@eccentric-agent/core';
+import { EventName, eventOn, type ReasoningState } from '@eccentric-agent/core';
 import { ShimmerText } from './primitives/shimmer-text';
 
 const ANIMATION_INTERVAL_MS = 120;

@@ -4,8 +4,8 @@ import * as ai from 'ai';
 import {
   createAgent,
   mockSuccessfulStream,
-} from '@__testutils__/agent-fixtures';
-import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+} from '../__testutils__/agent-fixtures';
+import { fakeFs, resetFakeFs } from '../../../utils/src/__testutils__/fake-fs';
 import { type Agent } from '../agent';
 import { AgentEvents } from '../agent-base';
 import { type ContextStore } from '../context-store';
@@ -13,34 +13,37 @@ import {
   type Message,
   MessageType,
   type UserMessage,
-} from '../../types/messages';
+} from '@eccentric-agent/utils';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsModule } =
+    await import('../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsPromisesModule } =
+    await import('../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 
 vi.mock('fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsPromisesModule } =
+    await import('../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 
 const streamTextMock = vi.spyOn(ai, 'streamText');
 const discoverSkillFilesMock = vi.hoisted(() => vi.fn());
 
-vi.mock('./skills/discovery', () => ({
+vi.mock('../skills/discovery', () => ({
   discoverSkillFiles: discoverSkillFilesMock,
 }));
 
-vi.mock('./system-prompt', () => ({
+vi.mock('../system-prompt', () => ({
   constructSystemPrompt: vi.fn(() => Promise.resolve('test system prompt')),
   constructSkillStateReminder: vi.fn(() => null),
 }));

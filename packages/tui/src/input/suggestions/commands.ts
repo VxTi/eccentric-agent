@@ -16,7 +16,7 @@ import {
 import type { Suggestion } from './types';
 import { isNil } from '@vxti/typed';
 import { clearMessages, exitApp, store } from '../../state';
-import { MessageType, ellipsize, Position } from '@eccentric-agent/common';
+import { MessageType, ellipsize, Position } from '@eccentric-agent/utils';
 
 const SUPPORTED_COMMANDS = [
   { value: 'clear', description: 'Clears the context window' },

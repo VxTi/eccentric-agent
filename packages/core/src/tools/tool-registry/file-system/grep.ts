@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as z from 'zod';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import { createTool } from '../../tool-definition';
 
 const DEFAULT_FILE_PATTERN = '**/*';

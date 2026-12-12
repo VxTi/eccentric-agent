@@ -1,12 +1,12 @@
 import { isEmptyArray, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import { emitMessage } from '../../events/emitters/messaging';
 import {
   type DeferredTask,
   DeferredTaskStatus,
   MessageType,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import { TaskComplexity } from '../../inference';
 import { SubAgent } from '../../sub-agent';
 import { type AgentBase } from '../../agent-base';

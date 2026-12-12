@@ -3,7 +3,12 @@ import type { Dirent } from 'node:fs';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as z from 'zod';
-import { Result, existsAsync, detectLineEnding, LINE_BREAK } from '@eccentric-agent/common';
+import {
+  Result,
+  existsAsync,
+  detectLineEnding,
+  LINE_BREAK,
+} from '@eccentric-agent/utils';
 import { createTool } from '../../tool-definition';
 
 const MIN_LINE_NUMBER_OFFSET = 1;

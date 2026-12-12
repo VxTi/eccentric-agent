@@ -8,7 +8,7 @@ import {
   MessagePartType,
   type DiffMessagePart,
   type MessagePart,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import type { TerminalMarked } from './types';
 
 export const basicHighlightFormatting = chalk.rgb(165, 214, 255);

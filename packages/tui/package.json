@@ -3,11 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "check:types": "tsc -p tsconfig.json --noEmit"
+  },
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@eccentric-agent/common": "workspace:*",
+    "@eccentric-agent/utils": "workspace:*",
     "@eccentric-agent/core": "workspace:*"
   }
 }

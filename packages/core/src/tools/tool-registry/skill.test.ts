@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { makeSkill, testAgent } from '@__testutils__/agent-fixtures';
+import { makeSkill, testAgent } from '../../__testutils__/agent-fixtures';
 import type { AgentBase } from '../../agent-base';
-import type { NotifierChannel } from '../../../events/notifier';
+import type { NotifierChannel } from '../../events/notifier';
 import type { ToolChannelParams } from '../tool-definition';
 import { useSkill } from './skill';
 

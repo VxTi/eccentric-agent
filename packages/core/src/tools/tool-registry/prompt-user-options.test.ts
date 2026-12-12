@@ -5,7 +5,7 @@ import {
   subscribeEvent,
   unsubscribeEvent,
   type UserInputRequest,
-} from '../../../events/events';
+} from '../../events/events';
 import { promptUserOptions } from './prompt-user-options';
 
 type HandleInput = Parameters<typeof promptUserOptions.handle>[0];

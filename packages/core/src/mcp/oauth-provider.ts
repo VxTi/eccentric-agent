@@ -12,7 +12,7 @@ import * as http from 'node:http';
 import * as os from 'node:os';
 import path from 'node:path';
 import { debug } from '../events/emitters/messaging';
-import { StatusCode } from '@eccentric-agent/common';
+import { StatusCode } from '@eccentric-agent/utils';
 
 const CALLBACK_PORT = 3006;
 const CALLBACK_PATH = '/callback';

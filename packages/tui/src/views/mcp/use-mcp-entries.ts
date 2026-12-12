@@ -126,11 +126,13 @@ export function useMcpEntries(): {
     let cancelled = false;
 
     startTransition(() => {
-      void buildMcpEntries(agent.mcpRegistry, listMcpServerTools).then(built => {
-        if (cancelled) return;
+      void buildMcpEntries(agent.mcpRegistry, listMcpServerTools).then(
+        built => {
+          if (cancelled) return;
 
-        setEntries(built);
-      });
+          setEntries(built);
+        }
+      );
     });
 
     return () => {

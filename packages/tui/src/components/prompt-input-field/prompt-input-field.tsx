@@ -1,7 +1,7 @@
 import { isEmptyString, isNonEmptyArray, isNotNil } from '@vxti/typed';
 import { type JSX, type ReactNode, memo, useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
-import { Color } from '@eccentric-agent/common';
+import { Color } from '@eccentric-agent/utils';
 import {
   CURSOR_BLINK_INTERVAL_MS,
   LIST_ITEM_SELECTED_SYMBOL,

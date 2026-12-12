@@ -5,7 +5,7 @@ import {
   type Message,
   BitSet,
   type EventCleanupFn,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import {
   type MaybePromise,
   isNil,

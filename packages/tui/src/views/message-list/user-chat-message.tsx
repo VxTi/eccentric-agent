@@ -1,7 +1,7 @@
 import { Box, Text } from 'ink';
 import { isNotNil } from '@vxti/typed';
-import { type UserMessage, Color } from '@eccentric-agent/common';
-import { attachedFilesNote } from '@eccentric-agent/common';
+import { type UserMessage, Color } from '@eccentric-agent/utils';
+import { attachedFilesNote } from '@eccentric-agent/utils';
 import { ChatMessageContent } from './chat-message-content';
 import { type BaseProps } from './common';
 

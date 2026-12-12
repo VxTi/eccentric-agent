@@ -1,9 +1,12 @@
-import type { NotifierChannel } from '../../../../lib/events/notifier';
+import type { NotifierChannel } from '../../events/notifier';
 import { ConfigScope } from '../../config/types';
 import type { ToolChannelParams } from '../tool-definition';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAgent } from '@__testutils__/agent-fixtures';
-import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+import { createAgent } from '../../__testutils__/agent-fixtures';
+import {
+  fakeFs,
+  resetFakeFs,
+} from '../../../../utils/src/__testutils__/fake-fs';
 import { saveMemory } from './memory';
 
 const configDiscovery = vi.hoisted(() => ({
@@ -37,13 +40,15 @@ vi.mock('../../config/discovery', async () => {
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsModule } =
+    await import('../../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsPromisesModule } =
+    await import('../../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 

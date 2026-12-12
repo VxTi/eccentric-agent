@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { StatusFlag, ReasoningEffort } from '@eccentric-agent/core';
 import { KeyCombination } from '../constants';
 import { openEffortMenu, openModelMenu } from '../input/suggestions';
-import { Color, ellipsize, Position } from '@eccentric-agent/common';
+import { Color, ellipsize, Position } from '@eccentric-agent/utils';
 import { useAgent, useAgentStatus, useGitInfo, useKeyPress } from '../hooks';
 import { TextButton } from './primitives/text-button';
 import { DotSeparator } from './primitives/separator';

@@ -1,8 +1,9 @@
 import type {
   DisabledMcpConfig,
   McpInitFailure,
-} from '../../../lib/agent/mcp/discovery';
-import type { MCP, McpTool } from '../../../lib/agent/mcp/mcp';
+  MCP,
+  McpTool,
+} from '@eccentric-agent/core';
 import { describe, expect, it, vi } from 'vitest';
 
 /**
@@ -14,8 +15,8 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../hooks', () => ({ useAgent: () => ({ agent: {} }) }));
 
 vi.mock(
-  '../../../lib/agent/tools/tool-registry/mcp/mcp-tool-discovery',
-  () => ({ listMcpTools: vi.fn() })
+  '../../../../core/src/tools/tool-registry/mcp/mcp-tool-discovery',
+  () => ({ listMcpServerTools: vi.fn() })
 );
 
 import { buildMcpEntries, type McpServerEntry } from './use-mcp-entries';

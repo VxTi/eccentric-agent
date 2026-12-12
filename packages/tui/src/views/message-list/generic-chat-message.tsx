@@ -2,7 +2,7 @@ import {
   type GenericMessage,
   type ToolCallMessage,
   Color,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import type { BaseProps } from './common';
 import { Box, Text } from 'ink';
 import { Spinner } from '../../components/primitives/spinner';

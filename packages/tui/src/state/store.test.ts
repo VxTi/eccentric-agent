@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAgent } from '@__testutils__/agent-fixtures';
+import { createAgent } from '../../../core/src/__testutils__/agent-fixtures';
 import { store } from './store';
 import {
   setMessages,
@@ -8,8 +8,8 @@ import {
   clearMessages,
 } from './message-history-slice';
 import { setController, exit } from './app';
-import { TaskStatus } from '../agent/tasks';
-import { type Message, MessageType } from '../types/messages';
+import { TaskStatus } from '@eccentric-agent/core';
+import { type Message, MessageType } from '@eccentric-agent/utils';
 
 /** Narrows a stored message to its conversational content; deferred-task
  *  messages carry no `content`. */

@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import { describeTaskProgress, type Task, TaskStatus } from '../../../tasks';
 import { createTool } from '../../tool-definition';
 

@@ -9,7 +9,7 @@ import {
   insertAtCursor,
   isChunkEvent,
 } from '../../input/handle-input';
-import { Color, type Optional, wrapOptional } from '@eccentric-agent/common';
+import { Color, type Optional, wrapOptional } from '@eccentric-agent/utils';
 import { useKeyPress } from '../../hooks';
 
 const DEFAULT_PROMPT = `${LIST_ITEM_SELECTED_SYMBOL} `;

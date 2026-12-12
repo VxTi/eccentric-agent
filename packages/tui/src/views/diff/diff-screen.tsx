@@ -1,4 +1,4 @@
-import { type Fn, Color } from '@eccentric-agent/common';
+import { type Fn, Color } from '@eccentric-agent/utils';
 import { isNonEmptyArray } from '@vxti/typed';
 import { Box, type DOMElement, Text, useBoxMetrics, useWindowSize } from 'ink';
 import { type ReactNode, useCallback, useRef, useState } from 'react';

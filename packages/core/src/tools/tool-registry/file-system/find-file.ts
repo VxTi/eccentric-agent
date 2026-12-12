@@ -2,7 +2,7 @@ import { hasArrayLength } from '@vxti/typed';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as z from 'zod';
-import { Result, ellipsize, Position } from '@eccentric-agent/common';
+import { Result, ellipsize, Position } from '@eccentric-agent/utils';
 import { createTool } from '../../tool-definition';
 
 const MAX_SHOWN_FILE_COUNT = 4;

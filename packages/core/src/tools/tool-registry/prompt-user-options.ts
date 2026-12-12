@@ -6,7 +6,7 @@ import {
   FREE_TEXT_INPUT_ID,
   type SelectedInputOption,
 } from '../../events/events';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import { createTool } from '../tool-definition';
 
 export const promptUserOptions = createTool({

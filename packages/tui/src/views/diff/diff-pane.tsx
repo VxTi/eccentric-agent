@@ -1,4 +1,4 @@
-import { type DiffMessagePart, Color } from '@eccentric-agent/common';
+import { type DiffMessagePart, Color } from '@eccentric-agent/utils';
 import {
   type GitDiffEntry,
   linesChangedToString,

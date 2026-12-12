@@ -1,6 +1,6 @@
 import * as https from 'node:https';
 import * as z from 'zod';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import { createTool } from '../tool-definition';
 
 export const getUserLocation = createTool({

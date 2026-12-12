@@ -1,5 +1,5 @@
 import type { mcp } from './types';
-import type { PromiseResult } from '@eccentric-agent/common';
+import type { PromiseResult } from '@eccentric-agent/utils';
 import {
   applyMiddlewares,
   Client,
@@ -14,7 +14,7 @@ import { isNil } from '@vxti/typed';
 import { first } from 'lodash-es';
 import { EventEmitter } from 'node:events';
 import { debug } from '../events/emitters/messaging';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import {
   discoverMcpConfigs,
   emitFailedConfigs,

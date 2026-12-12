@@ -5,7 +5,7 @@ import {
   existsAsync,
   makeDiffMessagePart,
   toUnixLineEndings,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import { mkdir, writeFile } from 'fs/promises';
 import { ConfigKey } from '../../../agent-base';
 import { createTool } from '../../tool-definition';

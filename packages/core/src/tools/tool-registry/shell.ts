@@ -2,7 +2,13 @@ import { isNonEmptyArray, isNonEmptyString, isNotNil } from '@vxti/typed';
 import chalk from 'chalk';
 import { exec } from 'child_process';
 import * as z from 'zod';
-import { Result, ellipsize, Position, TimeFormat, TimeScale } from '@eccentric-agent/common';
+import {
+  Result,
+  ellipsize,
+  Position,
+  TimeFormat,
+  TimeScale,
+} from '@eccentric-agent/utils';
 import { ConfigKey } from '../../agent-base';
 import { decide, DECISION_MODEL_ID } from '../../inference';
 import { createTool, ToolSelectionOption } from '../tool-definition';

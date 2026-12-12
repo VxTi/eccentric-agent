@@ -1,24 +1,19 @@
 import type { AgentBase } from '../../agent-base';
-import type { NotifierChannel } from '../../../events/notifier';
+import type { NotifierChannel } from '../../events/notifier';
 import type { ToolChannelParams } from '../tool-definition';
 import {
   type DeferredTask,
   type EmittableMessage,
   DeferredTaskStatus,
   MessageType,
-} from '../../../types/messages';
-// Imported before the store below: the store import kicks off the module cycle
-// that reaches emitters/messaging, whose vi.mock factory (hoisted to run during
-// that evaluation) needs this binding to already be initialized.
-import { recordEmitMessage } from '@__testutils__/messaging-mock';
-// Enter through the store first: delegate-task -> tools/registry -> Agent ->
-// state/index forms a cycle, and the store must be the module that kicks off
-// that evaluation (as the app does), otherwise the registry sees a half-built
-// delegate_task. Mirrors the note in state/agent-slice.test.ts.
-import '../../../state/store';
-import { createAgent } from '@__testutils__/agent-fixtures';
+  Result,
+} from '@eccentric-agent/utils';
+// Imported before delegate-task below: importing delegate-task evaluates the
+// module graph that reaches emitters/messaging, whose vi.mock factory (hoisted
+// to run during that evaluation) needs this binding to already be initialized.
+import { recordEmitMessage } from '../../__testutils__/messaging-mock';
+import { createAgent } from '../../__testutils__/agent-fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Result } from '@/utils';
 import { TaskComplexity } from '../../inference';
 import { delegateTask } from './delegate-task';
 
@@ -26,7 +21,7 @@ const { emitted } = vi.hoisted(() => ({
   emitted: [] as EmittableMessage[],
 }));
 
-vi.mock('../../../../lib/events/emitters/messaging', importOriginal =>
+vi.mock('../../events/emitters/messaging', importOriginal =>
   recordEmitMessage(emitted, importOriginal)
 );
 

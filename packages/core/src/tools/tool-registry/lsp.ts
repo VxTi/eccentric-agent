@@ -11,7 +11,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { extname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as z from 'zod';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import {
   type codeActionSchema,
   type completionItemSchema,
@@ -294,21 +294,23 @@ export const lsp = createTool({
   },
 });
 
-export enum LspAction {
-  DIAGNOSTICS = 'diagnostics',
-  HOVER = 'hover',
-  DEFINITION = 'definition',
-  REFERENCES = 'references',
-  DOCUMENT_SYMBOL = 'documentSymbol',
-  IMPLEMENTATION = 'implementation',
-  TYPE_DEFINITION = 'typeDefinition',
-  DECLARATION = 'declaration',
-  COMPLETION = 'completion',
-  SIGNATURE_HELP = 'signatureHelp',
-  RENAME = 'rename',
-  FORMAT = 'format',
-  CODE_ACTION = 'codeAction',
-}
+export const LspAction = {
+  DIAGNOSTICS: 'diagnostics',
+  HOVER: 'hover',
+  DEFINITION: 'definition',
+  REFERENCES: 'references',
+  DOCUMENT_SYMBOL: 'documentSymbol',
+  IMPLEMENTATION: 'implementation',
+  TYPE_DEFINITION: 'typeDefinition',
+  DECLARATION: 'declaration',
+  COMPLETION: 'completion',
+  SIGNATURE_HELP: 'signatureHelp',
+  RENAME: 'rename',
+  FORMAT: 'format',
+  CODE_ACTION: 'codeAction',
+} as const;
+
+export type LspAction = (typeof LspAction)[keyof typeof LspAction];
 
 const inputSchema = z.object({
   action: z
@@ -380,7 +382,7 @@ const outputSchema = z.object({
   output: z.string().describe('Formatted query result'),
 });
 
-type LspInput = z.infer<typeof inputSchema>;
+export type LspInput = z.infer<typeof inputSchema>;
 const POSITIONAL_ACTIONS: ReadonlySet<LspAction> = new Set([
   LspAction.HOVER,
   LspAction.DEFINITION,
@@ -577,7 +579,9 @@ export function locationPath(uri: string, cwd: string): string {
  * `SymbolInformation[]` entries render as-is. Each line is `name (kindName)`.
  */
 export function formatSymbols(result: SymbolResult): string {
-  const symbols = isNil(result) ? [] : result;
+  const symbols: DocumentSymbol[] | SymbolInformation[] = isNil(result)
+    ? []
+    : result;
   if (!isNonEmptyArray(symbols)) return 'No symbols found.';
 
   const lines: string[] = [];

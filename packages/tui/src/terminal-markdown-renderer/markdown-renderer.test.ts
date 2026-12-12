@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import chalk from 'chalk';
 import { marked } from 'marked';
 import { isNotNil } from '@vxti/typed';
-import { stripAnsi } from '../../lib/utils/string-utils';
+import {
+  stripAnsi,
+  generateSideBySideDiff,
+  lineCount,
+} from '@eccentric-agent/utils';
 import {
   diffLines,
   markdownFormattingOptions,
@@ -13,12 +17,8 @@ import {
   terminalRenderer,
 } from './markdown-renderer';
 import { TerminalRenderer } from './terminal-markdown-renderer';
-import { generateSideBySideDiff, lineCount } from '../../lib/utils/diff-utils';
-import {
-  MessagePartType,
-  type DiffMessagePart,
-} from '../../lib/types/messages';
-import { getLinesFromMessageBlock } from '@__testutils__/rendering-fixtures';
+import { MessagePartType, type DiffMessagePart } from '@eccentric-agent/utils';
+import { getLinesFromMessageBlock } from '../__testutils__/rendering-fixtures';
 
 const previous = 'line 1\nline 2\nline 3\n';
 const current = 'line 1\nchanged\nline 3\n';

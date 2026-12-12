@@ -1,6 +1,6 @@
-import type { Message } from '@eccentric-agent/common';
+import type { Message } from '@eccentric-agent/utils';
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import { collapseCompletedToolCalls } from '@eccentric-agent/common';
+import { collapseCompletedToolCalls } from '@eccentric-agent/utils';
 
 export interface MessageHistoryState {
   messages: Message[];

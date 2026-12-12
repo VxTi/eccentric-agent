@@ -1,7 +1,6 @@
 import * as z from 'zod';
 import chalk from 'chalk';
-import { Result } from '@eccentric-agent/common';
-import { Color } from '@eccentric-agent/common';
+import { Result, Color } from '@eccentric-agent/utils';
 import { describeTaskProgress, type Task, TaskStatus } from '../../../tasks';
 import { createTool } from '../../tool-definition';
 

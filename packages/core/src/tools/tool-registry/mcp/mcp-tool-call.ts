@@ -1,5 +1,5 @@
 import { isNonEmptyArray } from '@vxti/typed';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import { getMCPServer } from '../../../mcp/mcp';
 import * as z from 'zod';
 import { createTool, ToolSelectionOption } from '../../tool-definition';

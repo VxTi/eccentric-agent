@@ -1,8 +1,8 @@
 import type { Key } from 'ink';
 import { describe, expect, it } from 'vitest';
-import type { InputOption } from '../../../lib/events/events';
-import type { KeyPressEvent } from '../../../lib/events/types';
-import { isKeyCombinationPressed } from '../../../lib/events/key-combination';
+import type { InputOption } from '@eccentric-agent/core';
+import type { KeyPressEvent } from '../../events/types';
+import { isKeyCombinationPressed } from '../../utils/key-combination';
 import {
   handleDialogKeyPress,
   nextSelectableRowIndex,

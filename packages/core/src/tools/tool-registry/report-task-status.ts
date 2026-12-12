@@ -1,6 +1,6 @@
 import * as z from 'zod';
 import { isNil } from '@vxti/typed';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import { createTool } from '../tool-definition';
 
 export const reportTaskStatus = createTool({

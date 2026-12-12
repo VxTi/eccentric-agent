@@ -4,7 +4,7 @@ import { isNonEmptyArray } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, memo } from 'react';
 import { StatusFlag } from '@eccentric-agent/core';
-import { Color, ellipsize, Position } from '@eccentric-agent/common';
+import { Color, ellipsize, Position } from '@eccentric-agent/utils';
 import { useAgentStatus, useKeyPress } from '../../hooks';
 import { Button, useButtonState } from '../../components/primitives';
 import { VIEW_CHROME_ROWS } from './mcp-screen-wrapper';

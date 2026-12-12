@@ -1,5 +1,5 @@
 import type { SideBySideDiff } from '../diff-utils';
-import type { MakeOptional }   from './common';
+import type { MakeOptional } from './common';
 
 export type ToolInternalId = string & {};
 

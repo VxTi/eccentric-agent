@@ -1,21 +1,24 @@
 import type { ToolChannelParams } from '../tool-definition';
-import type { Result, SuccessResult } from '@/utils';
+import type { Result, SuccessResult } from '@eccentric-agent/utils';
 import type { AgentBase } from '../../agent-base';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as path from 'node:path';
-import { NotifierChannel } from '../../../events/notifier';
-import { createAgent } from '@__testutils__/agent-fixtures';
-import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+import { NotifierChannel } from '../../events/notifier';
+import { createAgent } from '../../__testutils__/agent-fixtures';
+import {
+  fakeFs,
+  resetFakeFs,
+} from '../../../../utils/src/__testutils__/fake-fs';
 import { ToolSelectionOption } from '../tool-definition';
-import { captureScreen } from '../../../ui/screen-capture/capture-screen';
-import { DarwinScreenCapturer } from '../../../ui/screen-capture/darwin-screen-capturer';
-import { LinuxScreenCapturer } from '../../../ui/screen-capture/linux-screen-capturer';
+import { captureScreen } from '../../screen-capture/capture-screen';
+import { DarwinScreenCapturer } from '../../screen-capture/darwin-screen-capturer';
+import { LinuxScreenCapturer } from '../../screen-capture/linux-screen-capturer';
 import {
   buildTempFilePath,
   type WindowBounds,
   type WindowInfo,
-} from '../../../ui/screen-capture/screen-capturer';
-import { WindowsScreenCapturer } from '../../../ui/screen-capture/windows-screen-capturer';
+} from '../../screen-capture/screen-capturer';
+import { WindowsScreenCapturer } from '../../screen-capture/windows-screen-capturer';
 import { screenCapture } from './screen-capture';
 
 const { execFileMock, unlinkMock, FAKE_TMP_DIR, FAKE_UUID } = vi.hoisted(
@@ -34,7 +37,8 @@ vi.mock('node:child_process', async importOriginal => {
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsPromisesModule } =
+    await import('../../../../utils/src/__testutils__/fake-fs');
   return { ...fakeNodeFsPromisesModule(actual), unlink: unlinkMock };
 });
 

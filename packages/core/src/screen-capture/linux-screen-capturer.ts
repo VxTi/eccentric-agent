@@ -1,10 +1,10 @@
 import { isNil } from '@vxti/typed';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import {
   type CaptureCommand,
   ScreenCapturer,
   type WindowInfo,
-}                 from './screen-capturer';
+} from './screen-capturer';
 
 export class LinuxScreenCapturer extends ScreenCapturer {
   windowListCommand(): CaptureCommand {

@@ -1,5 +1,5 @@
 import { isNil, isNotNil } from '@vxti/typed';
-import { optional, type Optional } from '@eccentric-agent/common';
+import { optional, type Optional } from '@eccentric-agent/utils';
 import {
   discoverLspServers,
   failureReason,

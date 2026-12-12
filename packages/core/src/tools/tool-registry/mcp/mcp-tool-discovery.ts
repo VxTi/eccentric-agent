@@ -1,6 +1,6 @@
 import { hasArrayLength, isEmptyArray, isNil, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import { DECISION_MODEL_ID, decide } from '../../../inference';
 import { getMCPServer, type MCP, type McpTool } from '../../../mcp/mcp';
 import { createTool } from '../../tool-definition';
@@ -207,9 +207,7 @@ async function selectToolWithDecisionModel({
   };
 }
 
-export async function listMcpServerTools(
-  mcpServer: MCP
-): Promise<McpTool[]> {
+export async function listMcpServerTools(mcpServer: MCP): Promise<McpTool[]> {
   const all = new Map<string, McpTool>();
 
   let cursor: string | undefined;

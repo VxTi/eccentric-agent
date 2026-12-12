@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { MessageType } from '../types/messages';
+import { MessageType } from '@eccentric-agent/utils';
 import { AppView } from '../types/ui';
 import {
   type AgentMessageEvent,

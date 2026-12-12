@@ -3,7 +3,11 @@ import * as path from 'node:path';
 import { isEmptyArray, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { escapeRegExp } from 'lodash-es';
 import MiniSearch from 'minisearch';
-import { detectLineEnding, LINE_BREAK, type FilePath } from '@eccentric-agent/common';
+import {
+  detectLineEnding,
+  LINE_BREAK,
+  type FilePath,
+} from '@eccentric-agent/utils';
 
 const CHUNK_SIZE = 40;
 const CHUNK_OVERLAP = 10;

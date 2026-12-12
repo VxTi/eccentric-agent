@@ -1,7 +1,7 @@
 import { isNil } from '@vxti/typed';
 import type { Key } from 'ink';
 import { moveCursorVertically } from '../utils/cursor-position';
-import { type Optional, wrapOptional } from '@eccentric-agent/common';
+import { type Optional, wrapOptional } from '@eccentric-agent/utils';
 
 export type ChunkAction =
   | { type: 'insert'; value: string; offset: number }

@@ -1,8 +1,11 @@
 {
-  "name": "@eccentric-agent/common",
+  "name": "@eccentric-agent/utils",
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "check:types": "tsc -p tsconfig.json --noEmit"
+  },
   "exports": {
     ".": "./src/index.ts"
   },

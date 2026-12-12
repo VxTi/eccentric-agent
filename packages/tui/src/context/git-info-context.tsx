@@ -3,7 +3,7 @@ import {
   getGitInfo,
   type GitInfo,
   runInterval,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import {
   createContext,
   type ReactNode,

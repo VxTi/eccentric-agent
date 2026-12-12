@@ -5,7 +5,7 @@ import {
   type DeferredTaskMessage,
   DeferredTaskStatus,
   Color,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import { ShimmerText, Spinner } from '../../components/primitives';
 import { Box, Text } from 'ink';
 

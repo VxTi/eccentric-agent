@@ -1,5 +1,5 @@
 import { Agent } from '@eccentric-agent/core';
-import { loadEnv, getGitInfo } from '@eccentric-agent/common';
+import { loadEnv, getGitInfo } from '@eccentric-agent/utils';
 import { marked } from 'marked';
 import { stdin, stdout } from 'node:process';
 import { render } from 'ink';

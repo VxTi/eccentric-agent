@@ -8,24 +8,3 @@ vi.mock('ai', async importOriginal => {
     streamText: vi.fn(),
   };
 });
-
-vi.mock('./src/lib/state', async () => {
-  return {
-    store: {
-      getState: () => ({
-        agent: {
-          messages: [],
-          messageHistory: [],
-        },
-      }),
-      dispatch: vi.fn(),
-    },
-    pushEntry: vi.fn(),
-    setMessages: vi.fn(),
-    pushMessageHistoryItem: vi.fn(),
-  };
-});
-
-vi.mock('./skills/discovery', async () => {
-  return { discoverSkillFiles: vi.fn() };
-});

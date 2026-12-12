@@ -1,9 +1,9 @@
-import { Result } from '@eccentric-agent/common';
+import { Result } from '@eccentric-agent/utils';
 import {
   type CaptureCommand,
   ScreenCapturer,
   type WindowInfo,
-}                 from './screen-capturer';
+} from './screen-capturer';
 
 const SCREEN_WINDOW_SOURCE = [
   'using System;',

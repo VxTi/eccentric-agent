@@ -19,8 +19,7 @@ import chalk from 'chalk';
 import { v7 as uuid } from 'uuid';
 import { emitMessage } from '../events/emitters/messaging';
 import { requestUserInput } from '../events/emitters/user-input';
-import { Result, Color } from '@eccentric-agent/common';
-import { MessageType } from '@eccentric-agent/common';
+import { Result, Color, MessageType } from '@eccentric-agent/utils';
 import type { AgentBase } from '../agent-base';
 import {
   type SomeTool,

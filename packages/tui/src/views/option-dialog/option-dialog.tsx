@@ -1,4 +1,4 @@
-import { type Fn, Color, filterByLabelMatch } from '@eccentric-agent/common';
+import { type Fn, Color, filterByLabelMatch } from '@eccentric-agent/utils';
 import {
   isEmptyArray,
   isNonEmptyString,

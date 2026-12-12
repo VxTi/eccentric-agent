@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { InputOption } from '../../../lib/events/events';
-import { filterByLabelMatch } from '@/utils';
+import type { InputOption } from '@eccentric-agent/core';
+import { filterByLabelMatch } from '@eccentric-agent/utils';
 import { getVisibleOptionRowCount } from './common';
 
 describe('getVisibleOptionRowCount', () => {

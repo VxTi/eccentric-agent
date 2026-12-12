@@ -3,7 +3,7 @@ import type { McpServerEntry } from './use-mcp-entries';
 import { isNonEmptyArray, isNonEmptyString } from '@vxti/typed';
 import { Box, type DOMElement, Text } from 'ink';
 import { type ReactNode, memo, useMemo, useRef, useState } from 'react';
-import { Color } from '@eccentric-agent/common';
+import { Color } from '@eccentric-agent/utils';
 import { useKeyPress } from '../../hooks';
 import { ScrollList } from '../../components/primitives/scroll-list';
 import { DotSeparator } from '../../components/primitives/separator';

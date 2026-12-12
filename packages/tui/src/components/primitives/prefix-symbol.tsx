@@ -1,5 +1,5 @@
 import { LIST_ITEM_SELECTED_SYMBOL } from '../../constants';
-import { Color } from '@eccentric-agent/common';
+import { Color } from '@eccentric-agent/utils';
 import { Text } from 'ink';
 
 type TextParams = Omit<Parameters<typeof Text>[0], 'children'>;

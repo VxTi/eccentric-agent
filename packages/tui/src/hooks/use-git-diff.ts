@@ -19,7 +19,7 @@ import {
   DiffSummaryColors,
   makeDiffMessagePart,
   makeDiffMessagePartFromRows,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import { useAgent } from './use-agent';
 
 const MAX_UNTRACKED_FILE_BYTES = 128 * 1024;

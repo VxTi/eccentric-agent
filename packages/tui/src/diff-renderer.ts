@@ -14,7 +14,7 @@ import {
   Position,
   type Optional,
   wrapOptional,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import { githubDark } from './terminal-markdown-renderer/code-highlight-theme';
 
 const DEFAULT_LANG = 'plaintext';

@@ -3,7 +3,7 @@ import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, useState } from 'react';
 import { KeyCombination } from '../../constants';
 import { exitApp } from '../../state';
-import { Color } from '@eccentric-agent/common';
+import { Color } from '@eccentric-agent/utils';
 import { useAppView } from '../../context/app-view-context';
 import { useKeyPress } from '../../hooks';
 import { TextButton } from '../../components/primitives/text-button';

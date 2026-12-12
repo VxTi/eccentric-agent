@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentBase } from '../../../../lib/agent/agent-base';
-import type { NotifierChannel } from '../../../../lib/events/notifier';
+import type { AgentBase } from '../../agent-base';
+import type { NotifierChannel } from '../../events/notifier';
 import type { ToolChannelParams } from '../tool-definition';
 import { reportTaskStatus } from './report-task-status';
 

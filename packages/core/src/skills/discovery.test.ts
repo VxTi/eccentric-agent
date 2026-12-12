@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeSkill, skillMarkdown } from '@__testutils__/agent-fixtures';
-import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+import { makeSkill, skillMarkdown } from '../__testutils__/agent-fixtures';
+import { fakeFs, resetFakeFs } from '../../../utils/src/__testutils__/fake-fs';
 
 const skillsRootPathsRef: { current?: { user?: string; project?: string } } =
   {};
@@ -17,13 +17,15 @@ vi.mock('../config/discovery', () => ({
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsModule } =
+    await import('../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsPromisesModule } =
+    await import('../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 

@@ -1,11 +1,12 @@
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
+import { fakeFs, resetFakeFs } from '../../../utils/src/__testutils__/fake-fs';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsModule } =
+    await import('../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 

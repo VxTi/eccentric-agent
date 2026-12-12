@@ -2,16 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentBase } from '../agent-base';
 import type { ToolExecutionResult } from './common';
 import { Modality } from '../models/types';
-import { mockModelDefinition, testAgent } from '@__testutils__/agent-fixtures';
+import {
+  mockModelDefinition,
+  testAgent,
+} from '../__testutils__/agent-fixtures';
 import {
   executeTool,
   makeTestTool,
   RecordingNotifier,
   type TestToolOverrides,
-} from '@__testutils__/tool-fixtures';
+} from '../__testutils__/tool-fixtures';
 import { type ToolSet } from 'ai';
-import { Result } from '@/utils';
-import { type EmittableMessage, MessageType } from '../../types/messages';
+import { Result } from '@eccentric-agent/utils';
+import { type EmittableMessage, MessageType } from '@eccentric-agent/utils';
 import { makeToolSet, supportsRequiredModalities } from './core';
 import { type SomeTool, ToolSelectionOption } from './tool-definition';
 
@@ -20,12 +23,12 @@ const { emitted, requestUserInputMock } = vi.hoisted(() => ({
   requestUserInputMock: vi.fn(),
 }));
 
-vi.mock('../../events/emitters/messaging', async importOriginal => {
-  const { recordEmitMessage } = await import('@__testutils__/messaging-mock');
+vi.mock('../events/emitters/messaging', async importOriginal => {
+  const { recordEmitMessage } = await import('../__testutils__/messaging-mock');
   return recordEmitMessage(emitted, importOriginal);
 });
 
-vi.mock('../../events/emitters/user-input', () => ({
+vi.mock('../events/emitters/user-input', () => ({
   requestUserInput: requestUserInputMock,
 }));
 

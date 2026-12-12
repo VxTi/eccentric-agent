@@ -27,7 +27,7 @@ import {
   Color,
   ellipsize,
   Position,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import { useInputArea } from '../../context/user-input-context';
 import { useAgent, useKeyPress } from '../../hooks';
 import {

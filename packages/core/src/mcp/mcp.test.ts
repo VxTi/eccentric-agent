@@ -1,6 +1,6 @@
-import { stubMessaging } from '@__testutils__/messaging-mock';
+import { stubMessaging } from '../__testutils__/messaging-mock';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MessageType } from '../../types/messages';
+import { MessageType } from '@eccentric-agent/utils';
 import type { mcp } from './types';
 
 const { connectMock, emitted } = vi.hoisted(() => ({
@@ -8,7 +8,7 @@ const { connectMock, emitted } = vi.hoisted(() => ({
   emitted: [] as unknown[],
 }));
 
-vi.mock('../../events/emitters/messaging', () => stubMessaging(emitted));
+vi.mock('../events/emitters/messaging', () => stubMessaging(emitted));
 
 vi.mock('@modelcontextprotocol/client', () => ({
   Client: class {

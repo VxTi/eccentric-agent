@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeFs, resetFakeFs } from '@__testutils__/fake-fs';
-import { stubMessaging } from '@__testutils__/messaging-mock';
+import { fakeFs, resetFakeFs } from '../../../utils/src/__testutils__/fake-fs';
+import { stubMessaging } from '../__testutils__/messaging-mock';
 import type { mcp } from './types';
 
 const testCwd = '/project';
@@ -18,17 +18,19 @@ vi.mock('../config/discovery', () => ({
     cwd === testCwd ? (mcpFilePathsRef.current ?? {}) : {},
 }));
 
-vi.mock('../../events/emitters/messaging', () => stubMessaging(emitted));
+vi.mock('../events/emitters/messaging', () => stubMessaging(emitted));
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsModule } =
+    await import('../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } = await import('@__testutils__/fake-fs');
+  const { fakeNodeFsPromisesModule } =
+    await import('../../../utils/src/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 

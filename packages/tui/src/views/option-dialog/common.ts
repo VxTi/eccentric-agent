@@ -9,7 +9,7 @@ import {
   type InputOption,
   type SelectedInputOptionResult,
 } from '@eccentric-agent/core';
-import { type Optional, wrapOptional } from '@eccentric-agent/common';
+import { type Optional, wrapOptional } from '@eccentric-agent/utils';
 
 const MIN_OPTION_ROWS = 6;
 const MAX_OPTION_ROWS = 14;

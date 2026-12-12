@@ -14,7 +14,7 @@ import {
 import * as z from 'zod';
 import { isNil, isNotNil } from '@vxti/typed';
 import { compact } from 'lodash-es';
-import { sleepFor, Result } from '@eccentric-agent/common';
+import { sleepFor, Result } from '@eccentric-agent/utils';
 import { getModelDefinition, TaskComplexity } from './inference';
 import { approveToolUse } from './tools/core';
 import { contextCompactionNotice } from './context-compaction';

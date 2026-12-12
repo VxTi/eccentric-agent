@@ -3,7 +3,7 @@ import {
   sideBySideRowsFromChanges,
   type DiffChange,
   type SideBySideDiff,
-}                                     from './diff-utils';
+} from './diff-utils';
 
 export interface UnifiedDiffRows {
   /**

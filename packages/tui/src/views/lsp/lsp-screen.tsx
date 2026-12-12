@@ -4,7 +4,7 @@ import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, useState } from 'react';
 import { KeyCombination, LIST_ITEM_SELECTED_SYMBOL } from '../../constants';
 import { exitApp } from '../../state';
-import { Color } from '@eccentric-agent/common';
+import { Color } from '@eccentric-agent/utils';
 import { Button, useButtonState } from '../../components/primitives/button';
 import { TextButton } from '../../components/primitives/text-button';
 import { useAppView } from '../../context/app-view-context';

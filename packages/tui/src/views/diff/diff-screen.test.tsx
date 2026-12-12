@@ -1,11 +1,11 @@
 import type { Key } from 'ink';
-import type { EventPayload, KeyPressEvent } from '../../../lib/events/types';
-import { isKeyCombinationPressed } from '../../../lib/events/key-combination';
+import type { EventPayload, KeyPressEvent } from '../../events/types';
+import { isKeyCombinationPressed } from '../../utils/key-combination';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'ink';
 import { Provider } from 'react-redux';
 
-vi.mock('../../../lib/utils/git', () => ({
+vi.mock('../../../../common/src/git', () => ({
   getChangedFiles: vi.fn(() =>
     Promise.resolve(['src/alpha.ts', 'src/beta.ts'])
   ),
@@ -19,11 +19,11 @@ vi.mock('../../../lib/utils/git', () => ({
 
 // The global setup mocks the store for agent-graph tests; this screen needs
 // the real one so the hook runs against actual Redux state.
-vi.mock('../../../lib/state', async importOriginal => ({
+vi.mock('../../state', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
 }));
 
-import { store } from '../../../lib/state';
+import { store } from '../../state';
 import { AgentContext } from '../../context/agent-context';
 import { ViewProvider } from '../../context/app-view-context';
 import {

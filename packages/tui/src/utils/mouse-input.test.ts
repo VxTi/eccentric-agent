@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createFakeStdin, onMouse, onWheel } from '@__testutils__/mouse';
-import type { EventPayload, MouseEvent } from './events/types';
+import { createFakeStdin, onMouse, onWheel } from '../__testutils__/mouse';
+import type { EventPayload, MouseEvent } from '../events/types';
 
 describe('createInkStdin mouse reports', () => {
   it('parses a motion report into a 0-based viewport move event', () => {

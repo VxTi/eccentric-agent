@@ -1,6 +1,6 @@
 import type { BaseProps } from './common';
 import { Box } from 'ink';
-import { type Message, MessageType } from '@eccentric-agent/common';
+import { type Message, MessageType } from '@eccentric-agent/utils';
 import { AssistantChatMessage } from './assistant-chat-message';
 import { DeferredTaskChatMessage } from './deferred-task-chat-message';
 import { GenericChatMessage } from './generic-chat-message';

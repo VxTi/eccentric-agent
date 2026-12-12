@@ -3,7 +3,7 @@ import {
   type FilePath,
   MessageType,
   Queue,
-} from '@eccentric-agent/common';
+} from '@eccentric-agent/utils';
 import {
   isNil,
   isNonEmptyArray,

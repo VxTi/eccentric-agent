@@ -45,7 +45,7 @@ import {
 } from '../utils/cursor-position';
 import { useAppSelector } from '../state';
 import { AppView } from '../types/ui';
-import { formatReferencedFiles } from '@eccentric-agent/common';
+import { formatReferencedFiles } from '@eccentric-agent/utils';
 import { useAgent, useKeyPress } from '../hooks';
 import { useAppView } from './app-view-context';
 

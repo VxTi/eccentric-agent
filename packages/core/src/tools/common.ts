@@ -1,4 +1,4 @@
-import type { ErrorResult, SuccessResult } from '@eccentric-agent/common';
+import type { ErrorResult, SuccessResult } from '@eccentric-agent/utils';
 import { type ToolResultPart } from 'ai';
 import type { NotifierChannel } from '../events/notifier';
 import { type AgentBase } from '../agent-base';
