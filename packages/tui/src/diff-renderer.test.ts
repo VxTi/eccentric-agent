@@ -1,12 +1,13 @@
 import { withoutFormatting } from './__testutils__/rendering-fixtures';
-import { type DiffMessagePart, MessagePartType } from '@eccentric-agent/utils';
-import { DIFF_SEPARATOR, DiffRenderer } from './diff-renderer';
-import { buildGithubDarkTheme } from './terminal-markdown-renderer/code-highlight-theme';
 import {
+  type DiffMessagePart,
+  MessagePartType,
   generateSideBySideDiff,
   lineCount,
   type SideBySideDiff,
 } from '@eccentric-agent/utils';
+import { DIFF_SEPARATOR, DiffRenderer } from './diff-renderer';
+import { buildGithubDarkTheme } from './terminal-markdown-renderer/code-highlight-theme';
 import { toUnixLineEndings } from '@eccentric-agent/utils';
 import chalk, { type ChalkInstance } from 'chalk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';

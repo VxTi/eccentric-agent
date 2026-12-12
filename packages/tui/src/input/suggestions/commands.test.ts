@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAgent, makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import {
+  createAgent,
+  makeSkill,
+} from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import type { Agent } from '@eccentric-agent/core';
 import { getCommandSuggestions, processCommand } from './commands';
 
