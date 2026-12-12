@@ -1,6 +1,6 @@
 import { Box, type DOMElement, Text } from 'ink';
 import { Fragment, type ReactNode, type RefObject, useRef } from 'react';
-import { Color } from '../../../lib/ui/colors';
+import { Color } from '@eccentric-agent/common';
 import { usePointerFocus, useScroll } from '../../hooks';
 
 interface SelectionWindowListProps<T> {

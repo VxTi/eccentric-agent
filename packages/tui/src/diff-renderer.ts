@@ -1,6 +1,5 @@
 'use strict';
 
-import type { DiffMessagePart } from '../lib/types/messages';
 import { isNonEmptyArray, isNonEmptyString, isNotNil } from '@vxti/typed';
 import chalk, { type ChalkInstance } from 'chalk';
 import {
@@ -8,8 +7,14 @@ import {
   highlight as highlightCli,
 } from 'cli-highlight';
 import ansiRegex from 'ansi-regex';
-import { type DiffLine, type SideBySideDiff, Position } from '@/utils';
-import { type Optional, wrapOptional } from '../lib/optional';
+import {
+  type DiffMessagePart,
+  type DiffLine,
+  type SideBySideDiff,
+  Position,
+  type Optional,
+  wrapOptional,
+} from '@eccentric-agent/common';
 import { githubDark } from './terminal-markdown-renderer/code-highlight-theme';
 
 const DEFAULT_LANG = 'plaintext';

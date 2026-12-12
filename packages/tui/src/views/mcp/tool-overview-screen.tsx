@@ -1,9 +1,9 @@
-import type { McpTool } from '../../../lib/agent/mcp/mcp';
+import type { McpTool } from '@eccentric-agent/core';
 import type { McpServerEntry } from './use-mcp-entries';
 import { isNonEmptyArray, isNonEmptyString } from '@vxti/typed';
 import { Box, type DOMElement, Text } from 'ink';
 import { type ReactNode, memo, useMemo, useRef, useState } from 'react';
-import { Color } from '../../../lib/ui/colors';
+import { Color } from '@eccentric-agent/common';
 import { useKeyPress } from '../../hooks';
 import { ScrollList } from '../../components/primitives/scroll-list';
 import { DotSeparator } from '../../components/primitives/separator';

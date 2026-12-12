@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { EventName, eventOn } from '../events/events';
+import { EventName, eventOn } from '@eccentric-agent/core';
 import { AppView } from '../types/ui';
 
 export interface AppViewContextInstance {

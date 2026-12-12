@@ -1,5 +1,5 @@
 import { Text } from 'ink';
-import { Color } from '../../../lib/ui/colors';
+import { Color } from '@eccentric-agent/common';
 
 interface DotSeparatorProps {
   shape?: 'square' | 'circle';

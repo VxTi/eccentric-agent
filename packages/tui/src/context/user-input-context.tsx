@@ -1,15 +1,15 @@
-import { KeyCombination } from '../../lib/constants';
+import { KeyCombination } from '../constants';
 import {
   insertAtCursor,
   applyChunk,
   handleInput,
   isChunkEvent,
-} from '../../lib/input/handle-input';
+} from '../input/handle-input';
 import {
   type Suggestions,
   getInputSuggestions,
   hasSuggestionQuery,
-} from '../../lib/input/suggestions';
+} from '../input/suggestions';
 import {
   isEmptyString,
   isNil,
@@ -37,15 +37,15 @@ import {
   eventOn,
   type UserInputRequest,
   type UserInputRequestEvent,
-} from '../../lib/events/events';
-import { extractMentionedPaths } from '../../lib/agent/rag/file-retrieval';
+  extractMentionedPaths,
+} from '@eccentric-agent/core';
 import {
   type CursorPosition,
   getCursorPosition,
-} from '../../lib/cursor-position';
-import { useAppSelector } from '../../lib/state';
-import { AppView } from '../../lib/types/ui';
-import { formatReferencedFiles } from '@/utils';
+} from '../utils/cursor-position';
+import { useAppSelector } from '../state';
+import { AppView } from '../types/ui';
+import { formatReferencedFiles } from '@eccentric-agent/common';
 import { useAgent, useKeyPress } from '../hooks';
 import { useAppView } from './app-view-context';
 

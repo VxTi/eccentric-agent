@@ -1,7 +1,7 @@
 import { isNonEmptyString } from '@vxti/typed';
 import { Box, Text } from 'ink';
 import type { ReactNode } from 'react';
-import { Color } from '../../../lib/ui/colors';
+import { Color } from '@eccentric-agent/common';
 
 export enum McpView {
   SERVER_LIST = 'server-list',

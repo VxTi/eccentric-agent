@@ -1,5 +1,5 @@
 import { type NonEmptyArray } from '@vxti/typed';
-import type { KeyCombination } from './utils/key-combination';
+import type { KeyCombination as KeyCombinationType } from './utils/key-combination';
 
 export const CURSOR_BLINK_INTERVAL_MS = 500;
 
@@ -18,5 +18,5 @@ export const KeyCombination = {
   TOGGLE_ERRORS: 'ctrl+e',
 } as const satisfies Record<
   string,
-  KeyCombination | NonEmptyArray<KeyCombination>
+  KeyCombinationType | NonEmptyArray<KeyCombinationType>
 >;

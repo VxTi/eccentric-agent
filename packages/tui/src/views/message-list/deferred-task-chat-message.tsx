@@ -4,10 +4,9 @@ import {
   type DeferredTask,
   type DeferredTaskMessage,
   DeferredTaskStatus,
-} from '../../../lib/types/messages';
-import { Color } from '../../../lib/ui/colors';
-import { ShimmerText } from '../../components/primitives/shimmer-text';
-import { Spinner } from '../../components/primitives/spinner';
+  Color,
+} from '@eccentric-agent/common';
+import { ShimmerText, Spinner } from '../../components/primitives';
 import { Box, Text } from 'ink';
 
 const ACTIVITY_SHIMMER_INTERVAL_MS = 180;

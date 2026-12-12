@@ -1,11 +1,10 @@
 import type { McpEntryStatus, McpServerEntry } from './use-mcp-entries';
-import { LIST_ITEM_SELECTED_SYMBOL } from '../../../lib/constants';
+import { LIST_ITEM_SELECTED_SYMBOL } from '../../constants';
 import { isNonEmptyArray } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, memo } from 'react';
-import { StatusFlag } from '../../../lib/agent/agent-base';
-import { Color } from '../../../lib/ui/colors';
-import { ellipsize, Position } from '@/utils/string-utils';
+import { StatusFlag } from '@eccentric-agent/core';
+import { Color, ellipsize, Position } from '@eccentric-agent/common';
 import { useAgentStatus, useKeyPress } from '../../hooks';
 import { Button, useButtonState } from '../../components/primitives';
 import { VIEW_CHROME_ROWS } from './mcp-screen-wrapper';

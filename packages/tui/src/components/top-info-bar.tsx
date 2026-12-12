@@ -1,16 +1,15 @@
 import { isNil } from '@vxti/typed';
 import { Box, Text } from 'ink';
 import { useState } from 'react';
-import { StatusFlag, ReasoningEffort } from '../../lib/agent/agent-base';
-import { KeyCombination } from '../../lib/constants';
-import { openEffortMenu, openModelMenu } from '../../lib/input/suggestions';
-import { Color } from '../../lib/ui/colors';
+import { StatusFlag, ReasoningEffort } from '@eccentric-agent/core';
+import { KeyCombination } from '../constants';
+import { openEffortMenu, openModelMenu } from '../input/suggestions';
+import { Color, ellipsize, Position } from '@eccentric-agent/common';
 import { useAgent, useAgentStatus, useGitInfo, useKeyPress } from '../hooks';
 import { TextButton } from './primitives/text-button';
 import { DotSeparator } from './primitives/separator';
 import { QueuedMessages } from './queued-messages';
 import { ReasoningIndicator } from './reasoning-indicator';
-import { ellipsize, Position } from '../../lib/utils/string-utils';
 
 const reasoningEffortChars = ['○', '◔', '◑', '◕', '●'];
 

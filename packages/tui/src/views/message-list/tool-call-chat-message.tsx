@@ -1,4 +1,4 @@
-import { type ToolCallMessage } from '../../../lib/types/messages';
+import { type ToolCallMessage } from '@eccentric-agent/common';
 import type { BaseProps } from './common';
 import { Box } from 'ink';
 import { ChatMessageContent } from './chat-message-content';

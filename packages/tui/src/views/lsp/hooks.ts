@@ -1,6 +1,5 @@
-import type { LspServerEntry } from '../../../lib/agent/lsp';
+import { type LspServerEntry, AgentEvents } from '@eccentric-agent/core';
 import { useEffect, useState, useTransition } from 'react';
-import { AgentEvents } from '../../../lib/agent/agent-base';
 import { useAgent } from '../../hooks';
 
 export function useLspEntries(): {

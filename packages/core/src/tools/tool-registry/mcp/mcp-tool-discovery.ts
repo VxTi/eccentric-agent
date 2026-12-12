@@ -26,7 +26,7 @@ export const discoverMcpTool = createTool({
   quiet: true,
 
   async handle({ input: { mcpServer, task }, signal, agent }) {
-    const tools = await listMcpTools(
+    const tools = await listMcpServerTools(
       getMCPServer(mcpServer, agent.mcpRegistry.servers)
     );
 
@@ -207,7 +207,9 @@ async function selectToolWithDecisionModel({
   };
 }
 
-export async function listMcpTools(mcpServer: MCP): Promise<McpTool[]> {
+export async function listMcpServerTools(
+  mcpServer: MCP
+): Promise<McpTool[]> {
   const all = new Map<string, McpTool>();
 
   let cursor: string | undefined;

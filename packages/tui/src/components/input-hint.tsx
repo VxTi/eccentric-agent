@@ -1,5 +1,5 @@
 import { Box, Text } from 'ink';
-import { Color } from '../../lib/ui/colors';
+import { Color } from '@eccentric-agent/common';
 import { Button, useButtonState } from './primitives/button';
 
 interface InputHintProps {

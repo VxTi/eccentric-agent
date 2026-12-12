@@ -9,6 +9,7 @@
     "test": "vitest run -u",
     "check:types": "tsc --noEmit",
     "check:types:v2": "tsc --project packages/tui/tsconfig.json --noEmit",
+    "check:types:packages": "tsc -p packages/common/tsconfig.json --noEmit && tsc -p packages/core/tsconfig.json --noEmit && tsc -p packages/tui/tsconfig.json --noEmit",
     "start": "vite-node src/main.tsx --watch",
     "start:v2": "vite-node packages/tui/src/main.tsx",
     "check:circular": "madge --ts-config ./tsconfig.json --circular --extensions ts --exclude '(.\\.test\\.ts|.\\.gen\\.ts)' ./src/main.tsx",

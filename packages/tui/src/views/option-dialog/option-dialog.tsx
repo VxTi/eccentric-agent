@@ -1,4 +1,4 @@
-import type { Fn } from '../../../lib/types/types';
+import { type Fn, Color, filterByLabelMatch } from '@eccentric-agent/common';
 import {
   isEmptyArray,
   isNonEmptyString,
@@ -10,15 +10,14 @@ import {
   LIST_ITEM_CHECKED_SYMBOL,
   LIST_ITEM_SELECTED_SYMBOL,
   LIST_ITEM_UNCHECKED_SYMBOL,
-} from '../../../lib/constants';
+} from '../../constants';
 import {
   emitEvent,
   EventName,
   type InputOption,
   type SelectedInputOptionResult,
-} from '../../../lib/events/events';
-import { exitApp } from '../../../lib/state';
-import { Color } from '../../../lib/ui/colors';
+} from '@eccentric-agent/core';
+import { exitApp } from '../../state';
 import {
   Button,
   useButtonState,
@@ -31,7 +30,6 @@ import { useInputArea } from '../../context/user-input-context';
 import { useInputRequest } from '../../context/user-input-request-context';
 import { useKeyPress } from '../../hooks';
 import { parseMarkdown } from '../../terminal-markdown-renderer/markdown-renderer';
-import { filterByLabelMatch } from '@/utils';
 import {
   getDialogRowCount,
   getFirstSelectableIndex,

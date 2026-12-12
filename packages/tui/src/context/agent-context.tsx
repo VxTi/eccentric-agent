@@ -22,7 +22,9 @@ import {
   useAppDispatch,
   useAppSelector,
   setMessage,
+  setMessages,
   pushMessageHistoryItem,
+  type RootState,
 } from '../state';
 import { isNonEmptyString } from '@vxti/typed';
 
@@ -48,7 +50,7 @@ export function AgentProvider({
   agent: Agent;
 }): ReactNode {
   const dispatch = useAppDispatch();
-  const store = useStore();
+  const store = useStore<RootState>();
   const messages = useAppSelector(state => state.agent.messages);
 
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(
@@ -93,10 +95,7 @@ export function AgentProvider({
       dispatch(setMessage(detail))
     );
 
-    // The agent has no access to the UI store: on every turn end (interrupt
-    // included) clear any `loading` markers still pending on tool messages.
-    const offStatusChange = agent.status.onFlagChange(() => {
-      if (agent.streaming) return;
+    const onTurnInterrupted = (): void => {
       dispatch(
         setMessages(
           store
@@ -106,13 +105,21 @@ export function AgentProvider({
             )
         )
       );
-    });
+    };
+
+    const onUserMessageSubmitted = (message: string): void => {
+      dispatch(pushMessageHistoryItem(message));
+    };
+
+    agent.on(AgentEvents.TURN_INTERRUPTED, onTurnInterrupted);
+    agent.on(AgentEvents.USER_MESSAGE_SUBMITTED, onUserMessageSubmitted);
 
     return () => {
       agent.off(AgentEvents.MESSAGE_DELTA, onMessage);
       agent.off(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, onQueueChange);
+      agent.off(AgentEvents.TURN_INTERRUPTED, onTurnInterrupted);
+      agent.off(AgentEvents.USER_MESSAGE_SUBMITTED, onUserMessageSubmitted);
       offAgentMessage();
-      offStatusChange();
       offAutoApprove();
       offReasoningEffort();
     };
@@ -122,10 +129,9 @@ export function AgentProvider({
     (input: string, options?: SubmitMessageOptions) => {
       if (!isNonEmptyString(input, true)) return;
 
-      dispatch(pushMessageHistoryItem(input));
       void agent.submitMessage(input, options);
     },
-    [agent, dispatch]
+    [agent]
   );
 
   const toggleAutoApprove = useCallback(() => {

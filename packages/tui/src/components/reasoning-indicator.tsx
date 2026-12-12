@@ -3,7 +3,7 @@ import {
   EventName,
   eventOn,
   type ReasoningState,
-} from '../../lib/events/events';
+} from '@eccentric-agent/core';
 import { ShimmerText } from './primitives/shimmer-text';
 
 const ANIMATION_INTERVAL_MS = 120;

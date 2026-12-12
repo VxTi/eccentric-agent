@@ -1,11 +1,11 @@
 import { isEmptyString, isNonEmptyArray, isNotNil } from '@vxti/typed';
 import { type JSX, type ReactNode, memo, useEffect, useState } from 'react';
 import { Box, Text } from 'ink';
+import { Color } from '@eccentric-agent/common';
 import {
   CURSOR_BLINK_INTERVAL_MS,
   LIST_ITEM_SELECTED_SYMBOL,
-} from '../../../lib/constants';
-import { Color } from '../../../lib/ui/colors';
+} from '../../constants';
 import { useInputArea } from '../../context/user-input-context';
 import { UserInputRequestProvider } from '../../context/user-input-request-context';
 import { InputRequestDialog } from '../../views/option-dialog/option-dialog';

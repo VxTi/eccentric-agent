@@ -1,13 +1,10 @@
-import type { LspServerEntry } from '../../../lib/agent/lsp';
+import type { LspServerEntry } from '@eccentric-agent/core';
 import { isNil, isNonEmptyArray } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, useState } from 'react';
-import {
-  KeyCombination,
-  LIST_ITEM_SELECTED_SYMBOL,
-} from '../../../lib/constants';
-import { exitApp } from '../../../lib/state';
-import { Color } from '../../../lib/ui/colors';
+import { KeyCombination, LIST_ITEM_SELECTED_SYMBOL } from '../../constants';
+import { exitApp } from '../../state';
+import { Color } from '@eccentric-agent/common';
 import { Button, useButtonState } from '../../components/primitives/button';
 import { TextButton } from '../../components/primitives/text-button';
 import { useAppView } from '../../context/app-view-context';

@@ -1,16 +1,15 @@
 import { isEmptyString, isNonEmptyString } from '@vxti/typed';
 import { Box, Text, usePaste, type Key } from 'ink';
 import { type ReactNode, useCallback } from 'react';
-import { LIST_ITEM_SELECTED_SYMBOL } from '../../../lib/constants';
-import type { KeyPressEvent } from '../../../lib/events/types';
+import { LIST_ITEM_SELECTED_SYMBOL } from '../../constants';
+import type { KeyPressEvent } from '../../events/types';
 import {
   applyChunk,
   handleInput,
   insertAtCursor,
   isChunkEvent,
-} from '../../../lib/input/handle-input';
-import { type Optional, wrapOptional } from '../../../lib/optional';
-import { Color } from '../../../lib/ui/colors';
+} from '../../input/handle-input';
+import { Color, type Optional, wrapOptional } from '@eccentric-agent/common';
 import { useKeyPress } from '../../hooks';
 
 const DEFAULT_PROMPT = `${LIST_ITEM_SELECTED_SYMBOL} `;

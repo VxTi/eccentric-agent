@@ -1,6 +1,6 @@
-import { KeyCombination } from '../../../lib/constants';
-import type { InputOption } from '../../../lib/events/events';
-import type { KeyPressEvent } from '../../../lib/events/types';
+import { KeyCombination } from '../../constants';
+import type { InputOption } from '@eccentric-agent/core';
+import type { KeyPressEvent } from '../../events/types';
 import { isDisabledRow } from './common';
 
 export interface DialogKeyState {

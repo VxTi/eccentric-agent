@@ -1,9 +1,9 @@
 import { isNil } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, useState } from 'react';
-import { KeyCombination } from '../../../lib/constants';
-import { exitApp } from '../../../lib/state';
-import { Color } from '../../../lib/ui/colors';
+import { KeyCombination } from '../../constants';
+import { exitApp } from '../../state';
+import { Color } from '@eccentric-agent/common';
 import { useAppView } from '../../context/app-view-context';
 import { useKeyPress } from '../../hooks';
 import { TextButton } from '../../components/primitives/text-button';

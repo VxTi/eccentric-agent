@@ -1,10 +1,9 @@
-import type { Fn } from '../../../lib/types/types';
+import { type Fn, Color } from '@eccentric-agent/common';
 import { isNonEmptyArray } from '@vxti/typed';
 import { Box, type DOMElement, Text, useBoxMetrics, useWindowSize } from 'ink';
 import { type ReactNode, useCallback, useRef, useState } from 'react';
-import { KeyCombination } from '../../../lib/constants';
-import { exitApp } from '../../../lib/state';
-import { Color } from '../../../lib/ui/colors';
+import { KeyCombination } from '../../constants';
+import { exitApp } from '../../state';
 import { useAppView } from '../../context/app-view-context';
 import { useGitDiff, useKeyPress } from '../../hooks';
 import { DiffPane, entryLines } from './diff-pane';

@@ -1,4 +1,4 @@
-import type { EventHandler, MouseEvent } from '../../lib/events/types';
+import type { EventHandler, MouseEvent } from '../events/types';
 import { type DependencyList, useEffect } from 'react';
 import { useEventWrapper } from '../context/input-event-context';
 

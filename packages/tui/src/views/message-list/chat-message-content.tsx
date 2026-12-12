@@ -4,7 +4,7 @@ import {
   makeRenderableMessageParts,
   type RenderableMessageBlock,
 } from '../../terminal-markdown-renderer/markdown-renderer';
-import type { MessagePart } from '../../../lib/types/messages';
+import type { MessagePart } from '@eccentric-agent/common';
 import { CollapsibleDiff } from './collapsible-diff';
 
 // Columns the parsed markdown may assume: MessageList horizontal padding (2)

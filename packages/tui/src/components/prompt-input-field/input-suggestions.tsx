@@ -1,4 +1,3 @@
-import type { Fn } from '../../../lib/types/types';
 import {
   isNil,
   isNonEmptyArray,
@@ -16,15 +15,19 @@ import {
   useState,
   useTransition,
 } from 'react';
-import { emitMessage } from '../../../lib/events/emitters/messaging';
+import { emitMessage } from '@eccentric-agent/core';
 import {
   processCommand,
   type Suggestion,
   SuggestionType,
-} from '../../../lib/input/suggestions';
-import { MessageType } from '../../../lib/types/messages';
-import { Color } from '../../../lib/ui/colors';
-import { ellipsize, Position } from '@/utils';
+} from '../../input/suggestions';
+import {
+  type Fn,
+  MessageType,
+  Color,
+  ellipsize,
+  Position,
+} from '@eccentric-agent/common';
 import { useInputArea } from '../../context/user-input-context';
 import { useAgent, useKeyPress } from '../../hooks';
 import {

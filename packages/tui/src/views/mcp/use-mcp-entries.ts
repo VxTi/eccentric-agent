@@ -1,12 +1,13 @@
 import { useEffect, useState, useTransition } from 'react';
-import { AgentEvents } from '../../../lib/agent/agent-base';
 import {
+  AgentEvents,
   failureReason,
   type DisabledMcpConfig,
   type McpInitFailure,
-} from '../../../lib/agent/mcp/discovery';
-import type { MCP, McpTool } from '../../../lib/agent/mcp/mcp';
-import { listMcpTools } from '../../../lib/agent/tools/tool-registry/mcp/mcp-tool-discovery';
+  type MCP,
+  type McpTool,
+  listMcpServerTools,
+} from '@eccentric-agent/core';
 import { useAgent } from '../../hooks';
 
 export type McpEntryStatus = 'loaded' | 'failed' | 'disabled';
@@ -125,7 +126,7 @@ export function useMcpEntries(): {
     let cancelled = false;
 
     startTransition(() => {
-      void buildMcpEntries(agent.mcpRegistry, listMcpTools).then(built => {
+      void buildMcpEntries(agent.mcpRegistry, listMcpServerTools).then(built => {
         if (cancelled) return;
 
         setEntries(built);

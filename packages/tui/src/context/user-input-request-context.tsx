@@ -6,7 +6,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
-import { type UserInputRequest } from '../../lib/events/events';
+import type { UserInputRequest } from '@eccentric-agent/core';
 
 export interface UserInputRequestContextInstance {
   request: UserInputRequest;

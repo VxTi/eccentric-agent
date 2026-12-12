@@ -1,10 +1,10 @@
 import { type ReactNode } from 'react';
-import { StatusFlag } from '../../../lib/agent/agent-base';
+import { StatusFlag } from '@eccentric-agent/core';
 import { useAgentStatus, useMinSize } from '../../hooks';
 import type { McpServerEntry } from './use-mcp-entries';
 import { isNil, type Nullable } from '@vxti/typed';
 import { Box } from 'ink';
-import { Color } from '../../../lib/ui/colors';
+import { Color } from '@eccentric-agent/common';
 import { ServerDetailPane } from './server-detail-pane';
 import { EmptyServerList } from './server-list';
 

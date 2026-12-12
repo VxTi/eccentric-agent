@@ -13,4 +13,5 @@ export * from './types';
 export * from './unified-diff';
 export * from './colors';
 export * from './env';
+export * from './message-utils';
 export * from './optional';

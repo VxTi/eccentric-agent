@@ -1,6 +1,6 @@
 import { isNonEmptyString } from '@vxti/typed';
 import { Text } from 'ink';
-import { type Optional } from '../../../lib/optional';
+import { type Optional } from '@eccentric-agent/common';
 
 type BaseTextProps = Omit<Parameters<typeof Text>[0], 'children'>;
 

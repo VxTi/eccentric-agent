@@ -64,6 +64,8 @@ export const enum AgentEvents {
   MODEL_CHANGE = 'model-change',
   MESSAGE_QUEUE_SIZE_CHANGE = 'message-queue-change',
   MESSAGE_DELTA = 'message-delta',
+  USER_MESSAGE_SUBMITTED = 'user-message-submitted',
+  TURN_INTERRUPTED = 'turn-interrupted',
   SKILL_LOADED = 'skill-loaded',
   SKILL_ACTIVATED = 'skill-activated',
   SKILL_DEACTIVATED = 'skill-deactivated',
@@ -88,6 +90,8 @@ interface HookMap {
 
 interface EventMap {
   [AgentEvents.MESSAGE_DELTA]: [Message];
+  [AgentEvents.USER_MESSAGE_SUBMITTED]: [string];
+  [AgentEvents.TURN_INTERRUPTED]: [];
   [AgentEvents.MODEL_CHANGE]: [ModelDefinition];
   [AgentEvents.CONFIG_CHANGE]: [ConfigKey, AgentConfigMap[ConfigKey]];
   [AgentEvents.SKILL_LOADED]: [AgentSkill];

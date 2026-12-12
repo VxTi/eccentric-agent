@@ -1,15 +1,15 @@
 import { Box, Text } from 'ink';
 import { type ReactNode, useEffect, useState } from 'react';
-import { ConfigKey, StatusFlag } from '../../lib/agent/agent-base';
-import { KeyCombination } from '../../lib/constants';
 import {
+  ConfigKey,
+  StatusFlag,
   type ContextUsageEvent,
   EventName,
   eventOn,
   type ResponseTokensEvent,
-} from '../../lib/events/events';
-import { Color } from '../../lib/ui/colors';
-import { formatTokenCount } from '@/utils';
+} from '@eccentric-agent/core';
+import { KeyCombination } from '../constants';
+import { Color, formatTokenCount } from '@eccentric-agent/common';
 import { useAgent } from '../hooks';
 import { InputHint } from './input-hint';
 import { Button, useButtonState, DotSeparator } from './primitives';

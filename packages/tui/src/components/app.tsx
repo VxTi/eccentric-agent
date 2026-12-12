@@ -1,6 +1,6 @@
 import { Box, type DOMElement, useWindowSize } from 'ink';
 import { type ReactNode, type RefObject, useRef } from 'react';
-import { Color } from '../colors';
+import { Color } from '@eccentric-agent/common';
 import { useAppView } from '../context/app-view-context';
 import { UserInputProvider } from '../context/user-input-context';
 import { AppView } from '../types/ui';

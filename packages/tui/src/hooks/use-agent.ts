@@ -1,6 +1,6 @@
 import { useCallback, useContext, useSyncExternalStore } from 'react';
-import type { StatusFlag } from '../../lib/agent/agent-base';
-import type { BitSet } from '../../lib/utils/bitset';
+import type { StatusFlag } from '@eccentric-agent/core';
+import type { BitSet } from '@eccentric-agent/common';
 import {
   AgentContext,
   type AgentContextInstance,

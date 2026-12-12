@@ -1,5 +1,5 @@
-import type { LspServerEntry, LspStatus } from '../../../lib/agent/lsp';
-import { Color } from '../../../lib/ui/colors';
+import type { LspServerEntry, LspStatus } from '@eccentric-agent/core';
+import { Color } from '@eccentric-agent/common';
 
 export const LSP_STATUS_MARKERS: Record<LspStatus, string> = {
   active: '●',

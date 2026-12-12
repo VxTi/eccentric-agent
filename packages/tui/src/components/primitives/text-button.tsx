@@ -1,8 +1,7 @@
 import type { Nullable } from '@vxti/typed';
 import type { ReactNode } from 'react';
-import type { Fn } from '../../../lib/types/types';
+import { type Fn, Color } from '@eccentric-agent/common';
 import { Text } from 'ink';
-import { Color } from '../../../lib/ui/colors';
 import { Button, useButtonState } from './button';
 
 interface TextButtonProps {

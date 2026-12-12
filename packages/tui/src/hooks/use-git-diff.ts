@@ -1,27 +1,25 @@
-import type { DiffMessagePart } from '../../lib/types/messages';
 import { compact, isEmptyArray } from '@vxti/typed';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { useEffect, useState, useTransition } from 'react';
 import {
+  type DiffMessagePart,
   type SideBySideDiff,
   type UnifiedDiffRows,
   parseUnifiedDiffRows,
   getChangedFiles,
   getTrackedFiles,
   getWorkingTreeDiff,
-  makeDiffMessagePart,
-  makeDiffMessagePartFromRows,
   type FilePath,
-} from '@/utils';
-import {
   type AsyncOptional,
   filterOptionalValues,
   type Optional,
   wrapOptional,
   wrapOptionalAsync,
-} from '../../lib/optional';
-import { DiffSummaryColors } from '../../lib/ui/colors';
+  DiffSummaryColors,
+  makeDiffMessagePart,
+  makeDiffMessagePartFromRows,
+} from '@eccentric-agent/common';
 import { useAgent } from './use-agent';
 
 const MAX_UNTRACKED_FILE_BYTES = 128 * 1024;

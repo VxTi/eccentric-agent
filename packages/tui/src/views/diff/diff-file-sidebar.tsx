@@ -1,14 +1,21 @@
-import type { Optional } from '../../../lib/optional';
+import {
+  type Optional,
+  ellipsize,
+  Position,
+  stripAnsi,
+  optional,
+  Color,
+} from '@eccentric-agent/common';
 import { type GitDiffEntry, linesChangedToString } from '../../hooks';
-import { ellipsize, Position, stripAnsi } from '@/utils';
 import { isNonEmptyArray } from '@vxti/typed';
 import { Box, type DOMElement, Text, useBoxMetrics } from 'ink';
 import { memo, type ReactNode, useRef } from 'react';
-import { LIST_ITEM_SELECTED_SYMBOL } from '../../../lib/constants';
-import { optional } from '../../../lib/optional';
-import { Color } from '../../../lib/ui/colors';
-import { Button, useButtonState } from '../../components/primitives/button';
-import { OptionalText } from '../../components/primitives/optional-text';
+import { LIST_ITEM_SELECTED_SYMBOL } from '../../constants';
+import {
+  Button,
+  useButtonState,
+  OptionalText,
+} from '../../components/primitives';
 
 // Marker character plus the gaps around the path and summary columns.
 const CHROME_WIDTH = 4;

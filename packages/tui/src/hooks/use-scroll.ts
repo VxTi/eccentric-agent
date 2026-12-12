@@ -1,4 +1,4 @@
-import type { EventHandler, WheelEvent } from '../../lib/events/types';
+import type { EventHandler, WheelEvent } from '../events/types';
 import { useEffect, useRef } from 'react';
 import { useEventWrapper } from '../context/input-event-context';
 

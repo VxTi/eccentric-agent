@@ -1,8 +1,7 @@
 import { isNil } from '@vxti/typed';
-import type { DiffMessagePart } from '../../../lib/types/messages';
+import { type DiffMessagePart, Color } from '@eccentric-agent/common';
 import { Box, Text } from 'ink';
 import { type Dispatch, type SetStateAction, useMemo, useState } from 'react';
-import { Color } from '../../../lib/ui/colors';
 import { Button } from '../../components/primitives/button';
 import { diffLines } from '../../terminal-markdown-renderer/markdown-renderer';
 

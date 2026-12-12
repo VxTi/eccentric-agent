@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Text } from 'ink';
-import { Color } from '../../lib/ui/colors';
+import { Color } from '@eccentric-agent/common';
 import { useAgent } from '../hooks';
 
 export function QueuedMessages(): ReactNode {

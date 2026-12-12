@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { type Message } from '../../../lib/types/messages';
+import { type Message } from '@eccentric-agent/common';
 import { ChatMessage } from './chat-message';
 import { type BaseProps } from './common';
 

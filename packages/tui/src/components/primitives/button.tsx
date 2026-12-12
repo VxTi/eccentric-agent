@@ -1,4 +1,4 @@
-import type { EventHandler, MouseEvent } from '../../../lib/events/types';
+import type { EventHandler, MouseEvent } from '../../events/types';
 import { isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { Box, type DOMElement, measureElement } from 'ink';
 import {

@@ -8,8 +8,8 @@ import {
   FREE_TEXT_INPUT_ID,
   type InputOption,
   type SelectedInputOptionResult,
-} from '../../../lib/events/events';
-import { type Optional, wrapOptional } from '../../../lib/optional';
+} from '@eccentric-agent/core';
+import { type Optional, wrapOptional } from '@eccentric-agent/common';
 
 const MIN_OPTION_ROWS = 6;
 const MAX_OPTION_ROWS = 14;

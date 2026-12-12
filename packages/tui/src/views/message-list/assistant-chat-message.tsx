@@ -1,6 +1,5 @@
-import type { AssistantMessage } from '../../../lib/types/messages';
+import { type AssistantMessage, Color } from '@eccentric-agent/common';
 import type { BaseProps } from './common';
-import { Color } from '../../../lib/ui/colors';
 import { Box, Text } from 'ink';
 import { ChatMessageContent } from './chat-message-content';
 

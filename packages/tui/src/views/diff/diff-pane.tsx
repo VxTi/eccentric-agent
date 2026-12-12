@@ -1,5 +1,4 @@
-import type { DiffMessagePart } from '../../../lib/types/messages';
-import { Color } from '../../../lib/ui/colors';
+import { type DiffMessagePart, Color } from '@eccentric-agent/common';
 import {
   type GitDiffEntry,
   linesChangedToString,

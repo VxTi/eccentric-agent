@@ -140,6 +140,7 @@ export class Agent extends AgentBase {
 
     this.updateSkillsInContext();
     this._context.appendUserMessage(message);
+    this.emit(AgentEvents.USER_MESSAGE_SUBMITTED, message);
     await this.processRequest({
       message,
       messageId,
@@ -291,6 +292,7 @@ export class Agent extends AgentBase {
     });
 
     this.status.clear(StatusFlag.STREAMING);
+    this.emit(AgentEvents.TURN_INTERRUPTED);
   }
 
   private async compactContextIfOverloaded(

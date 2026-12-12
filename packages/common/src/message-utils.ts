@@ -1,11 +1,11 @@
+import { capitalize } from './string-utils';
+import { type FilePath } from './fs';
 import {
-  capitalize,
-  type FilePath,
   diffLanguageForFile,
   generateSideBySideDiff,
   lineCount,
   type SideBySideDiff,
-} from '@eccentric-agent/common';
+} from './diff-utils';
 import {
   entries,
   isNonEmptyArray,
@@ -21,7 +21,7 @@ import {
   MessagePartType,
   MessageType,
   type ToolCallMessage,
-} from '../types/messages';
+} from './types/messages';
 import { basename, dirname } from 'node:path';
 
 /** Human-readable summaries for collapsed tool-call listings, keyed by the
