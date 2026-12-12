@@ -6,41 +6,41 @@ import {
   MessagePartType,
   type DiffMessagePart,
 } from '@eccentric-agent/utils';
-import { withoutFormatting } from '../../../../../tui/src/__testutils__/rendering-fixtures';
+import { withoutFormatting } from '@eccentric-agent/utils/__testutils__/chalk-level';
 import type { Agent } from '../../../agent';
 import type { AgentBase } from '../../../agent-base';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { numberedFile } from '../../../../../utils/src/__testutils__/numbered-text';
+import { numberedFile } from '@eccentric-agent/utils/__testutils__/numbered-text';
 import { listenerCount } from 'node:events';
 import * as path from 'node:path';
 import { NotifierChannel } from '../../../events';
-import { createAgent } from '../../../__testutils__/agent-fixtures';
+import { createAgent } from '../../../__testutils__';
 import { readFile } from './read-file';
 import { renderMessageLines } from '../../../../../tui/src/terminal-markdown-renderer/markdown-renderer';
 import { replaceInFile } from './replace-in-file';
 import {
   fakeFs,
   resetFakeFs,
-} from '../../../../../utils/src/__testutils__/fake-fs';
+} from '@eccentric-agent/utils/__testutils__/fake-fs';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
   const { fakeNodeFsModule } =
-    await import('../../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 
 vi.mock('fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 

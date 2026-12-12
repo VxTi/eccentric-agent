@@ -3,7 +3,15 @@
   "compilerOptions": {
     "paths": {
       "@eccentric-agent/utils": ["../utils/src/index.ts"],
-      "@eccentric-agent/core": ["../core/src/index.ts"]
+      "@eccentric-agent/utils/__testutils__": ["../utils/src/__testutils__/index.ts"],
+      "@eccentric-agent/utils/__testutils__/*": [
+        "../utils/src/__testutils__/*"
+      ],
+      "@eccentric-agent/core": ["../core/src/index.ts"],
+      "@eccentric-agent/core/__testutils__": ["../core/src/__testutils__/index.ts"],
+      "@eccentric-agent/core/__testutils__/*": [
+        "../core/src/__testutils__/*"
+      ]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]

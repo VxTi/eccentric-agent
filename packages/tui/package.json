@@ -4,10 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check:types": "tsc -p tsconfig.json --noEmit"
+    "check:types": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run -u"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./__testutils__": "./src/__testutils__/index.ts",
+    "./__testutils__/*": "./src/__testutils__/*.ts"
   },
   "dependencies": {
     "@eccentric-agent/utils": "workspace:*",

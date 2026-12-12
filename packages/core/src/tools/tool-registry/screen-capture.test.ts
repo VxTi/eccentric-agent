@@ -8,7 +8,7 @@ import { createAgent } from '../../__testutils__/agent-fixtures';
 import {
   fakeFs,
   resetFakeFs,
-} from '../../../../utils/src/__testutils__/fake-fs';
+} from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { ToolSelectionOption } from '../tool-definition';
 import { captureScreen } from '../../screen-capture/capture-screen';
 import { DarwinScreenCapturer } from '../../screen-capture/darwin-screen-capturer';
@@ -38,7 +38,7 @@ vi.mock('node:child_process', async importOriginal => {
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return { ...fakeNodeFsPromisesModule(actual), unlink: unlinkMock };
 });
 

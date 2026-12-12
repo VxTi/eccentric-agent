@@ -5,7 +5,7 @@ import { type ToolChannelParams } from '../tool-definition';
 import {
   fakeFs,
   resetFakeFs,
-} from '../../../../utils/src/__testutils__/fake-fs';
+} from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fileUri,
@@ -25,28 +25,28 @@ import { applyTextEdits, applyWorkspaceEdit } from './lsp-edits';
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 
 vi.mock('fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
   const { fakeNodeFsModule } =
-    await import('../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 
 vi.mock('fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
   const { fakeNodeFsModule } =
-    await import('../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 

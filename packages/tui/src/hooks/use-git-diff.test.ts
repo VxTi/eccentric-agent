@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeFs, resetFakeFs } from '../../../utils/src/__testutils__/fake-fs';
+import {
+  fakeFs,
+  resetFakeFs,
+} from '@eccentric-agent/utils/__testutils__/fake-fs';
 import {
   buildDiffEntries,
   getLinesChanged,
@@ -12,12 +15,15 @@ const gitMocks = vi.hoisted(() => ({
   getWorkingTreeDiff: vi.fn(),
 }));
 
-vi.mock('../../../common/src/git', () => gitMocks);
+vi.mock('@eccentric-agent/utils', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  ...gitMocks,
+}));
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 

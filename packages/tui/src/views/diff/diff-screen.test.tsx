@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'ink';
 import { Provider } from 'react-redux';
 
-vi.mock('../../../../common/src/git', () => ({
+vi.mock('@eccentric-agent/utils', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getChangedFiles: vi.fn(() =>
     Promise.resolve(['src/alpha.ts', 'src/beta.ts'])
   ),

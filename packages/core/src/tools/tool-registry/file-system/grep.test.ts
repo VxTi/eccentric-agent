@@ -5,12 +5,12 @@ import { grep } from './grep';
 import {
   fakeFs,
   resetFakeFs,
-} from '../../../../../utils/src/__testutils__/fake-fs';
+} from '@eccentric-agent/utils/__testutils__/fake-fs';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
   const { fakeFs, fakeNodeFsModule, fakeNodeFsPromisesModule } =
-    await import('../../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   // `grep.ts` imports the namespace (`import * as fs from 'node:fs'`), so its
   // `fs.promises.*` calls resolve through the named `promises` export — which
   // `fakeNodeFsModule` leaves real (it only fakes `default.promises.glob`).
@@ -33,14 +33,14 @@ vi.mock('node:fs', async importOriginal => {
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 
 vi.mock('fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 

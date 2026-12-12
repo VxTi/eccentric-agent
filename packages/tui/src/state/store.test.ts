@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAgent } from '../../../core/src/__testutils__/agent-fixtures';
+import { createAgent } from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import { store } from './store';
 import {
   setMessages,

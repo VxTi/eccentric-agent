@@ -2,7 +2,11 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "paths": {
-      "@eccentric-agent/utils": ["../utils/src/index.ts"]
+      "@eccentric-agent/utils": ["../utils/src/index.ts"],
+      "@eccentric-agent/utils/__testutils__": ["../utils/src/__testutils__/index.ts"],
+      "@eccentric-agent/utils/__testutils__/*": [
+        "../utils/src/__testutils__/*"
+      ]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"]

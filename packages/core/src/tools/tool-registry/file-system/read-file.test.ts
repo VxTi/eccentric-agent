@@ -1,14 +1,14 @@
 import { hasArrayLengthAtLeast } from '@vxti/typed';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NotifierChannel } from '../../../events/notifier';
+import { NotifierChannel } from '../../../events';
 import { type ToolChannelParams } from '../../tool-definition';
 import { type AgentBase } from '../../../agent-base';
-import { parseNumberedLines } from '../../../../../utils/src/__testutils__/numbered-text';
-import { createAgent } from '../../../__testutils__/agent-fixtures';
+import { parseNumberedLines } from '@eccentric-agent/utils/__testutils__/numbered-text';
+import { createAgent } from '../../../__testutils__';
 import {
   fakeFs,
   resetFakeFs,
-} from '../../../../../utils/src/__testutils__/fake-fs';
+} from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { readFile } from './read-file';
 import { replaceInFile } from './replace-in-file';
 
@@ -17,21 +17,21 @@ const FIXTURE_LINES = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`);
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
   const { fakeNodeFsModule } =
-    await import('../../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 
 vi.mock('fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 

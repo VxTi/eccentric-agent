@@ -1,7 +1,10 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeFs, resetFakeFs } from '../../../utils/src/__testutils__/fake-fs';
-import { stubMessaging } from '../__testutils__/messaging-mock';
+import {
+  fakeFs,
+  resetFakeFs,
+} from '@eccentric-agent/utils/__testutils__/fake-fs';
+import { stubMessaging } from '../__testutils__';
 import type { mcp } from './types';
 
 const testCwd = '/project';
@@ -23,14 +26,14 @@ vi.mock('../events/emitters/messaging', () => stubMessaging(emitted));
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
   const { fakeNodeFsModule } =
-    await import('../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsModule(actual);
 });
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const { fakeNodeFsPromisesModule } =
-    await import('../../../utils/src/__testutils__/fake-fs');
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
   return fakeNodeFsPromisesModule(actual);
 });
 
