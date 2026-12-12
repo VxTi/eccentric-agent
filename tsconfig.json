@@ -1,32 +1,20 @@
 {
-  "extends": ["@vxti/typed/tsconfig.strict.json"],
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "target": "esnext",
-    "useDefineForClassFields": true,
-    "module": "ESNext",
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "jsx": "react-jsx",
-    "skipLibCheck": true,
-
-    /* Bundler mode */
-    "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noEmit": true,
-
-    /* Linting */
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "types": ["node"],
     "paths": {
+      "eccentric-agent/common": ["./packages/common/src/index.ts"],
+      "eccentric-agent/core": ["./packages/core/src/index.ts"],
+      "eccentric-agent/tui": ["./packages/tui/src/index.ts"],
       "@/utils": ["./src/lib/utils"],
       "@/utils/*": ["./src/lib/utils/*"],
       "@__testutils__/*": ["./src/__testutils__/*"],
       "@__testutils__": ["./src/__testutils__"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.tsx"
+  ]
 }
