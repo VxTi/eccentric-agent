@@ -10,6 +10,6 @@ export default defineConfig({
     isolate: true,
     maxWorkers: 8,
     setupFiles: '../../vitest.setup.ts',
-    reporters: [['default', { summary: false }]],
+    reporters: [['minimal', { summary: false }]],
   },
 });

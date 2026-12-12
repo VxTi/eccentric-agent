@@ -1,16 +1,15 @@
+import type { AgentBase } from '../../agent-base';
 import { isEmptyArray, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
-import { Result } from '@eccentric-agent/utils';
-import { emitMessage } from '../../events/emitters/messaging';
+import { emitMessage, type NotifierChannel } from '../../events';
 import {
   type DeferredTask,
   DeferredTaskStatus,
   MessageType,
+  Result,
 } from '@eccentric-agent/utils';
 import { TaskComplexity } from '../../inference';
 import { SubAgent } from '../../sub-agent';
-import { type AgentBase } from '../../agent-base';
-import { type NotifierChannel } from '../../events/notifier';
 import {
   createTool,
   type SomeTool,

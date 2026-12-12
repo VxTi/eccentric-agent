@@ -294,23 +294,21 @@ export const lsp = createTool({
   },
 });
 
-export const LspAction = {
-  DIAGNOSTICS: 'diagnostics',
-  HOVER: 'hover',
-  DEFINITION: 'definition',
-  REFERENCES: 'references',
-  DOCUMENT_SYMBOL: 'documentSymbol',
-  IMPLEMENTATION: 'implementation',
-  TYPE_DEFINITION: 'typeDefinition',
-  DECLARATION: 'declaration',
-  COMPLETION: 'completion',
-  SIGNATURE_HELP: 'signatureHelp',
-  RENAME: 'rename',
-  FORMAT: 'format',
-  CODE_ACTION: 'codeAction',
-} as const;
-
-export type LspAction = (typeof LspAction)[keyof typeof LspAction];
+export enum LspAction {
+  DIAGNOSTICS = 'diagnostics',
+  HOVER = 'hover',
+  DEFINITION = 'definition',
+  REFERENCES = 'references',
+  DOCUMENT_SYMBOL = 'documentSymbol',
+  IMPLEMENTATION = 'implementation',
+  TYPE_DEFINITION = 'typeDefinition',
+  DECLARATION = 'declaration',
+  COMPLETION = 'completion',
+  SIGNATURE_HELP = 'signatureHelp',
+  RENAME = 'rename',
+  FORMAT = 'format',
+  CODE_ACTION = 'codeAction',
+}
 
 const inputSchema = z.object({
   action: z

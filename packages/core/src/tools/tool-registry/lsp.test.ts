@@ -19,6 +19,7 @@ import {
   lsp,
   toLspPosition,
   type LspInput,
+  LspAction,
 } from './lsp';
 import { applyTextEdits, applyWorkspaceEdit } from './lsp-edits';
 
@@ -446,7 +447,7 @@ describe('lsp handle', () => {
     });
 
     const result = await run({
-      action: 'hover',
+      action: LspAction.HOVER,
       filePath: 'src/sample.ts',
       line: 1,
       character: 7,
@@ -467,7 +468,7 @@ describe('lsp handle', () => {
     server.request.mockResolvedValue([locationOf(1, 12)]);
 
     const result = await run({
-      action: 'references',
+      action: LspAction.REFERENCES,
       filePath: FILE_PATH,
       line: 2,
       character: 13,
@@ -491,7 +492,7 @@ describe('lsp handle', () => {
     server.request.mockResolvedValue(locationOf(0, 6));
 
     const result = await run({
-      action: 'definition',
+      action: LspAction.DEFINITION,
       filePath: FILE_PATH,
       line: 2,
       character: 7,
@@ -512,7 +513,10 @@ describe('lsp handle', () => {
       { name: 'alpha', kind: 13, range: { start: { line: 0, character: 6 } } },
     ]);
 
-    const result = await run({ action: 'documentSymbol', filePath: FILE_PATH });
+    const result = await run({
+      action: LspAction.DOCUMENT_SYMBOL,
+      filePath: FILE_PATH,
+    });
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe('alpha (Variable)');
@@ -525,7 +529,7 @@ describe('lsp handle', () => {
   });
 
   it('fails positional actions without line/character and sends no request', async () => {
-    const result = await run({ action: 'hover', filePath: FILE_PATH });
+    const result = await run({ action: LspAction.HOVER, filePath: FILE_PATH });
 
     expect(result.ok).toBe(false);
     expect(result.error).toBe('action "hover" requires "line" and "character"');
@@ -540,7 +544,7 @@ describe('lsp handle', () => {
     server.request.mockResolvedValue({ contents: 'hovered' });
 
     const result = await run({
-      action: 'hover',
+      action: LspAction.HOVER,
       filePath: FILE_PATH,
       line: 1,
       character: 1,
@@ -555,7 +559,7 @@ describe('lsp handle', () => {
     activateLspServer.mockRejectedValue(new Error('tsserver not found'));
 
     const result = await run({
-      action: 'hover',
+      action: LspAction.HOVER,
       filePath: FILE_PATH,
       line: 1,
       character: 1,
@@ -570,7 +574,7 @@ describe('lsp handle', () => {
     activateLspServer.mockResolvedValue(undefined);
 
     const result = await run({
-      action: 'hover',
+      action: LspAction.HOVER,
       filePath: FILE_PATH,
       line: 1,
       character: 1,
@@ -586,7 +590,7 @@ describe('lsp handle', () => {
     server.request.mockRejectedValue(new Error('request timed out'));
 
     const result = await run({
-      action: 'hover',
+      action: LspAction.HOVER,
       filePath: FILE_PATH,
       line: 1,
       character: 1,
@@ -608,7 +612,10 @@ describe('lsp handle', () => {
       ],
     });
 
-    const result = await run({ action: 'diagnostics', filePath: FILE_PATH });
+    const result = await run({
+      action: LspAction.DIAGNOSTICS,
+      filePath: FILE_PATH,
+    });
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe(
@@ -626,7 +633,10 @@ describe('lsp handle', () => {
       },
     ]);
 
-    const result = await run({ action: 'diagnostics', filePath: FILE_PATH });
+    const result = await run({
+      action: LspAction.DIAGNOSTICS,
+      filePath: FILE_PATH,
+    });
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe(`${FILE_PATH}:2:3  Another error`);
@@ -650,7 +660,10 @@ describe('lsp handle', () => {
       },
     ]);
 
-    const result = await run({ action: 'diagnostics', filePath: FILE_PATH });
+    const result = await run({
+      action: LspAction.DIAGNOSTICS,
+      filePath: FILE_PATH,
+    });
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe(`${FILE_PATH}:1:5  Push error`);
@@ -661,7 +674,10 @@ describe('lsp handle', () => {
     server.request.mockRejectedValue(new Error('request timed out'));
     server.waitForDiagnostics.mockResolvedValue([]);
 
-    const result = await run({ action: 'diagnostics', filePath: FILE_PATH });
+    const result = await run({
+      action: LspAction.DIAGNOSTICS,
+      filePath: FILE_PATH,
+    });
 
     expect(result.ok).toBe(false);
     expect(result.error).toBe('request timed out');
@@ -672,7 +688,10 @@ describe('lsp handle', () => {
     server.request.mockResolvedValue(null);
     server.waitForDiagnostics.mockResolvedValue([]);
 
-    const result = await run({ action: 'diagnostics', filePath: FILE_PATH });
+    const result = await run({
+      action: LspAction.DIAGNOSTICS,
+      filePath: FILE_PATH,
+    });
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe('No diagnostics reported.');
@@ -681,9 +700,13 @@ describe('lsp handle', () => {
   it('queries implementation, typeDefinition and declaration like definition', async () => {
     server.request.mockResolvedValue([locationOf(0, 6)]);
 
-    for (const [index, action] of (
-      ['implementation', 'typeDefinition', 'declaration'] as const
-    ).entries()) {
+    const actions: LspAction[] = [
+      LspAction.IMPLEMENTATION,
+      LspAction.TYPE_DEFINITION,
+      LspAction.DECLARATION,
+    ];
+
+    for (const [index, action] of actions.entries()) {
       const result = await run({
         action,
         filePath: FILE_PATH,
@@ -709,7 +732,7 @@ describe('lsp handle', () => {
     });
 
     const result = await run({
-      action: 'completion',
+      action: LspAction.COMPLETION,
       filePath: FILE_PATH,
       line: 1,
       character: 7,
@@ -735,7 +758,7 @@ describe('lsp handle', () => {
     });
 
     const result = await run({
-      action: 'signatureHelp',
+      action: LspAction.SIGNATURE_HELP,
       filePath: FILE_PATH,
       line: 1,
       character: 7,
@@ -757,7 +780,7 @@ describe('lsp handle', () => {
     });
 
     const result = await run({
-      action: 'rename',
+      action: LspAction.RENAME,
       filePath: FILE_PATH,
       line: 1,
       character: 7,
@@ -779,7 +802,7 @@ describe('lsp handle', () => {
     server.request.mockResolvedValue(null);
 
     const result = await run({
-      action: 'rename',
+      action: LspAction.RENAME,
       filePath: FILE_PATH,
       line: 1,
       character: 7,
@@ -792,7 +815,7 @@ describe('lsp handle', () => {
 
   it('fails rename without newName and sends no request', async () => {
     const result = await run({
-      action: 'rename',
+      action: LspAction.RENAME,
       filePath: FILE_PATH,
       line: 1,
       character: 7,
@@ -806,7 +829,7 @@ describe('lsp handle', () => {
 
   it('fails rename without line/character like the other positional actions', async () => {
     const result = await run({
-      action: 'rename',
+      action: LspAction.RENAME,
       filePath: FILE_PATH,
       newName: 'gamma',
     });
@@ -822,7 +845,7 @@ describe('lsp handle', () => {
   it('formats the file and writes the edits back', async () => {
     server.request.mockResolvedValue([edit([0, 0, 0, 5], 'let')]);
 
-    const result = await run({ action: 'format', filePath: FILE_PATH });
+    const result = await run({ action: LspAction.FORMAT, filePath: FILE_PATH });
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe(`Formatted 1 edit in ${FILE_PATH}`);
@@ -843,7 +866,7 @@ describe('lsp handle', () => {
   it('reports already formatted when the server sends no edits', async () => {
     server.request.mockResolvedValue(null);
 
-    const result = await run({ action: 'format', filePath: FILE_PATH });
+    const result = await run({ action: LspAction.FORMAT, filePath: FILE_PATH });
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe('Already formatted.');
@@ -857,7 +880,7 @@ describe('lsp handle', () => {
     ]);
 
     const result = await run({
-      action: 'codeAction',
+      action: LspAction.CODE_ACTION,
       filePath: FILE_PATH,
       line: 1,
       character: 7,
@@ -886,7 +909,7 @@ describe('lsp handle', () => {
     server.request.mockResolvedValue(null);
 
     const result = await run({
-      action: 'codeAction',
+      action: LspAction.CODE_ACTION,
       filePath: FILE_PATH,
       line: 1,
       character: 7,
@@ -905,7 +928,7 @@ describe('lsp handle', () => {
     ]);
 
     const result = await run({
-      action: 'codeAction',
+      action: LspAction.CODE_ACTION,
       filePath: FILE_PATH,
       line: 1,
       character: 7,
@@ -925,7 +948,7 @@ describe('lsp handle', () => {
     ]);
 
     const result = await run({
-      action: 'codeAction',
+      action: LspAction.CODE_ACTION,
       filePath: FILE_PATH,
       line: 1,
       character: 7,
@@ -942,7 +965,7 @@ describe('lsp handle', () => {
     server.request.mockResolvedValue([]);
 
     const result = await run({
-      action: 'codeAction',
+      action: LspAction.CODE_ACTION,
       filePath: FILE_PATH,
       line: 1,
       character: 7,
