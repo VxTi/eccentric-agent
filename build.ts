@@ -24,7 +24,7 @@ const excludeDevPackages: esbuild.Plugin = {
 const cjsInteropBanner = "import { createRequire } from 'module'; const require = createRequire(import.meta.url);";
 
 await esbuild.build({
-  entryPoints: ['./src/main.tsx'],
+  entryPoints: ['./packages/tui/src/main.tsx'],
   bundle: true,
   minify: true,
   platform: 'node',
