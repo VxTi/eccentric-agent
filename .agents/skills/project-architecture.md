@@ -58,7 +58,7 @@ returning `undefined`/`null` that callers must guard with `isNil`.
 **Result for fallible operations.** Use `src/lib/utils/result.ts` instead of
 throwing across module boundaries where the failure is an expected outcome.
 
-**Config discovery is level-based.** `src/lib/agent/discovery.ts` (and the
+**Config discovery is level-based.** `src/lib/agent/config/discovery.ts` (and the
 mcp/lsp/skills variants) resolve configuration per level: user (homedir) and
 project (cwd), each preferring `.agents` over `.claude`. Consumers merge both
 levels with project-level overriding user-level on name conflicts.

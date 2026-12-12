@@ -1,10 +1,9 @@
 import chalk from 'chalk';
 import { Box, Text } from 'ink';
 
-const b = chalk.blueBright;
-const c = chalk.cyan;
-
 export function WelcomingText() {
+  const b = chalk.blueBright;
+  const c = chalk.cyan;
   return (
     <Box paddingTop={1} paddingBottom={8} justifyContent="center" width="100%">
       <Text color="blue" bold>{`
