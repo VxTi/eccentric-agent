@@ -57,6 +57,8 @@ Forbidden inferences include (non-exhaustive):
   identifier.
 - Guessing date ranges, statuses, labels, or limits when the user said
   "current", "recent", "latest", "open", etc. without defining them.
+- Guessing file paths, line numbers, or symbol names you have not directly
+  observed in this session.
 
 When the user uses a vague term ("current tickets", "the main project", "our
 repo", "latest deploy"), it is a clarification trigger, not a license to pick

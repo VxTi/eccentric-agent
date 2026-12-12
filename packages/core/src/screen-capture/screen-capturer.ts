@@ -4,8 +4,12 @@ import { readFile, unlink } from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { v7 } from 'uuid';
-import { type Optional, optional } from '@eccentric-agent/utils';
-import { Result, extractErrorMessage } from '@eccentric-agent/utils';
+import {
+  type Optional,
+  optional,
+  Result,
+  extractErrorMessage,
+} from '@eccentric-agent/utils';
 
 const COMMAND_TIMEOUT_MS = 30_000;
 

@@ -2,13 +2,9 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "paths": {
-      "eccentric-agent/utils": ["./packages/utils/src/index.ts"],
-      "eccentric-agent/core": ["./packages/core/src/index.ts"],
-      "eccentric-agent/tui": ["./packages/tui/src/index.ts"],
-      "@/utils": ["./src/lib/utils"],
-      "@/utils/*": ["./src/lib/utils/*"],
-      "@__testutils__/*": ["./src/__testutils__/*"],
-      "@__testutils__": ["./src/__testutils__"]
+      "@eccentric-agent/utils": ["./packages/utils/src/index.ts"],
+      "@eccentric-agent/core": ["./packages/core/src/index.ts"],
+      "@eccentric-agent/tui": ["./packages/tui/src/index.ts"]
     }
   },
   "include": [

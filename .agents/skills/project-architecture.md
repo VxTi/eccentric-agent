@@ -13,10 +13,9 @@ managed with react-redux. Tests run on Vitest. Package manager is pnpm.
 ## Layout
 
 ```
-src/
-  main.tsx                 Entry point
-  lib/                     Core logic — no rendering
-    agent/                 Agent core and extensions
+packages/
+  core/                    Agent core — no rendering
+    src/
       agent.ts, agent-base.ts, sub-agent.ts
       tools/               Tool registry (core.ts, delegate-task, file-system/, mcp/, lsp.ts, ...)
       mcp/                 MCP client, discovery, oauth-provider
@@ -26,39 +25,48 @@ src/
       rag/                 Retrieval-augmented generation (file-retrieval)
       config/              Config discovery
       memory, context-store, context-compaction, system-prompt, inference
-    events/                Event emitters and types (key-combination, user-input)
-    input/                 Keyboard input handling (handle-input.ts), suggestions
-    state/                 Redux store and slices (app.ts, message-history-slice.ts)
-    ui/                    Screen capture (screen-capture/, ui/ screen-capturer)
-    utils/                 Pure helpers: fs, git, diff-utils, unified-diff, string-utils,
-                           bitset, frame-coalescer, message-utils, async-util, editor-utils
-    types/                 Shared types (messages.ts, ui.ts, status-codes.ts)
-    constants/             Key combinations and other constants
-    optional.ts            Optional<T> pattern
-  rendering/               Ink UI layer
-    components/primitives/ button, text-input, scroll-list, ...
-    views/                 diff, mcp, lsp, message-list, option-dialog
-    hooks/                 use-git-diff, use-git-info, use-wheel-scroll, ...
-    context/               React contexts (agent, user-input, input-event, git-info)
-    terminal-markdown-renderer/
-  __testutils__/           Shared test utilities (fake-fs.ts, rendering fixtures)
+      events/              Event bus, notifiers and emitters
+      screen-capture/      Screen capturers (darwin, linux, windows)
+      constants.ts         System prompts and core constants
+      index.ts             Public barrel (@eccentric-agent/core)
+    __testutils__/         Core test fixtures (agent-fixtures, message-fixtures, ...)
+  tui/                     Ink UI layer (@eccentric-agent/tui)
+    src/
+      main.tsx             Entry point
+      components/primitives/ button, text-input, scroll-list, ...
+      views/               diff, mcp, lsp, message-list, option-dialog
+      hooks/               use-git-diff, use-git-info, use-wheel-scroll, ...
+      context/             React contexts (agent, user-input, input-event, git-info)
+      input/               Keyboard input handling (handle-input.ts), suggestions
+      state/               Redux store and slices (app.ts, message-history-slice.ts)
+      terminal-markdown-renderer/
+      diff-renderer.ts
+      constants.ts         UI symbols and key combos
+      __testutils__/       Rendering fixtures, mouse helpers
+  utils/                   Pure helpers (@eccentric-agent/utils)
+    src/
+      fs, git, diff-utils, unified-diff, string-utils, bitset, message-utils,
+      async-util, editor-utils, optional.ts, result.ts, env.ts, colors.ts
+      types/               Shared types (messages.ts, status-codes.ts, common.ts)
+      __testutils__/       Shared test utilities (fake-fs.ts, numbered-text.ts)
 ```
 
-Rule of thumb: anything that thinks lives in `src/lib`, anything that renders
-lives in `src/rendering`. Rendering modules import from `lib`; `lib` never
-imports from `rendering`.
+Rule of thumb: anything that thinks lives in `packages/core`, anything that
+renders lives in `packages/tui`, pure helpers live in `packages/utils`.
+Dependencies only flow `tui → core → utils`, never in reverse. Cross-package
+imports go through the `@eccentric-agent/<pkg>` package exports.
 
 ## Core Patterns
 
 **Optional over undefined sentinels.** When a function's natural result is
-"value or nothing", use `Optional<T>` from `src/lib/optional.ts`
+"value or nothing", use `Optional<T>` from `packages/utils/src/optional.ts`
 (`optional(value)`, checked via `.hasValue()` and `.value()`) instead of
 returning `undefined`/`null` that callers must guard with `isNil`.
 
-**Result for fallible operations.** Use `src/lib/utils/result.ts` instead of
+**Result for fallible operations.** Use `packages/utils/src/result.ts` instead of
 throwing across module boundaries where the failure is an expected outcome.
 
-**Config discovery is level-based.** `src/lib/agent/config/discovery.ts` (and the
+**Config discovery is level-based.** `packages/core/src/config/discovery.ts` (and the
 mcp/lsp/skills variants) resolve configuration per level: user (homedir) and
 project (cwd), each preferring `.agents` over `.claude`. Consumers merge both
 levels with project-level overriding user-level on name conflicts.

@@ -21,7 +21,7 @@ The package manager is `pnpm`.
 | Types      | `pnpm run check:types` | `tsc --noEmit`; no output means success.       |
 | Tests      | `pnpm run test`        | Vitest, single run; `-u` rewrites snapshots.   |
 | Build      | `pnpm run build`       | esbuild bundle to `dist/index.js` (ESM, Node). |
-| App        | `pnpm run start`       | Runs `src/main.tsx` via vite-node.             |
+| App        | `pnpm run start`       | Runs `packages/tui/src/main.tsx` via vite-node. |
 | Sanity     | `pnpm run sanity`      | Runs all sanity checks.                        |
 
 ## When to run what
