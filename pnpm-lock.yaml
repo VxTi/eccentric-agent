@@ -181,6 +181,27 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@vxti/typed':
+      specifier: ^1.1.0
+      version: 1.1.0
+    chalk:
+      specifier: ^6.0.1
+      version: 6.0.1
+    cli-highlight:
+      specifier: ^2.1.11
+      version: 2.1.11
+    lodash-es:
+      specifier: ^4.18.1
+      version: 4.18.1
+    uuid:
+      specifier: ^14.0.0
+      version: 14.0.0
+    zod:
+      specifier: ^4.6.7
+      version: 4.6.7
+
 importers:
 
   .:
@@ -267,16 +288,16 @@ importers:
         specifier: 1.0.0
         version: 1.0.0(debug@4.4.3(supports-color@11.0.0))(supports-color@11.0.0)(zod@4.6.7)
       '@vxti/typed':
-        specifier: ^1.1.0
+        specifier: 'catalog:'
         version: 1.1.0
       ai:
         specifier: ^7.1.1
         version: 7.1.1(zod@4.6.7)
       chalk:
-        specifier: ^6.0.1
+        specifier: 'catalog:'
         version: 6.0.1
       lodash-es:
-        specifier: ^4.18.1
+        specifier: 'catalog:'
         version: 4.18.1
       mdast-util-from-markdown:
         specifier: ^2.1.0
@@ -291,13 +312,13 @@ importers:
         specifier: ^7.2.0
         version: 7.2.0
       uuid:
-        specifier: ^14.0.0
+        specifier: 'catalog:'
         version: 14.0.0
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
       zod:
-        specifier: ^4.6.7
+        specifier: 'catalog:'
         version: 4.6.7
 
   packages/tui:
@@ -312,7 +333,7 @@ importers:
         specifier: ^2.13.0
         version: 2.13.0(react-redux@9.3.1(@types/react@19.3.3)(react@19.3.1)(redux@5.0.1))(react@19.3.1)
       '@vxti/typed':
-        specifier: ^1.1.0
+        specifier: 'catalog:'
         version: 1.1.0
       ansi-escapes:
         specifier: ^7.3.0
@@ -321,10 +342,10 @@ importers:
         specifier: ^6.2.2
         version: 6.2.2
       chalk:
-        specifier: ^6.0.1
+        specifier: 'catalog:'
         version: 6.0.1
       cli-highlight:
-        specifier: ^2.1.11
+        specifier: 'catalog:'
         version: 2.1.11
       cli-table3:
         specifier: ^0.6.5
@@ -345,7 +366,7 @@ importers:
         specifier: ^5.0.0
         version: 5.0.0
       uuid:
-        specifier: ^14.0.0
+        specifier: 'catalog:'
         version: 14.0.0
     devDependencies:
       '@vitejs/plugin-react':
@@ -355,22 +376,22 @@ importers:
   packages/utils:
     dependencies:
       '@vxti/typed':
-        specifier: ^1.1.0
+        specifier: 'catalog:'
         version: 1.1.0
       chalk:
-        specifier: ^6.0.1
+        specifier: 'catalog:'
         version: 6.0.1
       cli-highlight:
-        specifier: ^2.1.11
+        specifier: 'catalog:'
         version: 2.1.11
       diff:
         specifier: ^9.0.0
         version: 9.0.0
       lodash-es:
-        specifier: ^4.18.1
+        specifier: 'catalog:'
         version: 4.18.1
       zod:
-        specifier: ^4.6.7
+        specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@types/lodash-es':

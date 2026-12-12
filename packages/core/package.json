@@ -19,15 +19,15 @@
     "@ai-sdk/openai-compatible": "^3.0.100",
     "@modelcontextprotocol/client": "^2.4.0",
     "@tavily/core": "1.0.0",
-    "@vxti/typed": "^1.1.0",
-    "chalk": "^6.0.1",
-    "lodash-es": "^4.18.1",
+    "@vxti/typed": "catalog:",
+    "chalk": "catalog:",
+    "lodash-es": "catalog:",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-frontmatter": "^2.0.1",
     "micromark-extension-frontmatter": "^2.0.0",
     "minisearch": "^7.2.0",
-    "uuid": "^14.0.0",
+    "uuid": "catalog:",
     "yaml": "^2.9.1",
-    "zod": "^4.6.7"
+    "zod": "catalog:"
   }
 }

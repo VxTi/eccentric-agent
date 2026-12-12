@@ -17,18 +17,18 @@
     "@eccentric-agent/utils": "workspace:*",
     "@eccentric-agent/core": "workspace:*",
     "@reduxjs/toolkit": "^2.13.0",
-    "@vxti/typed": "^1.1.0",
+    "@vxti/typed": "catalog:",
     "ansi-escapes": "^7.3.0",
     "ansi-regex": "^6.2.2",
-    "chalk": "^6.0.1",
-    "cli-highlight": "^2.1.11",
+    "chalk": "catalog:",
+    "cli-highlight": "catalog:",
     "cli-table3": "^0.6.5",
     "ink": "^8.0.0",
     "marked": "^18.0.4",
     "react": "^19.3.1",
     "react-redux": "^9.3.1",
     "supports-hyperlinks": "^5.0.0",
-    "uuid": "^14.0.0"
+    "uuid": "catalog:"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.0.2"
