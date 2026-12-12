@@ -84,9 +84,7 @@ function partsOf(message: ModelMessage): { text?: string }[] {
 
 function collectEmitted(agent: Agent): Message[] {
   const emitted: Message[] = [];
-  agent.on(AgentEvents.MESSAGE_DELTA, (message: Message) =>
-    emitted.push(message)
-  );
+  agent.on(AgentEvents.MESSAGE, (message: Message) => emitted.push(message));
   return emitted;
 }
 

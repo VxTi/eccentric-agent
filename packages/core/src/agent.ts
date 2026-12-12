@@ -22,11 +22,11 @@ import {
 } from 'ai';
 import chalk from 'chalk';
 import { v7 as uuid } from 'uuid';
-import { emitReasoningState } from './events/emitters/reasoning';
 import {
+  emitReasoningState,
   emitPrimaryStepUsage,
   type StepUsage,
-} from './events/emitters/token-usage';
+} from './events';
 import { constructSystemPrompt } from './system-prompt';
 import { makeToolSet } from './tools/core';
 import {
@@ -452,7 +452,7 @@ export class Agent extends AgentBase {
   }
 
   private emitMessageEvent(message: EmittableMessage): void {
-    this.emit(AgentEvents.MESSAGE_DELTA, {
+    this.emit(AgentEvents.MESSAGE, {
       ...message,
       id: message.id ?? uuid(),
     });

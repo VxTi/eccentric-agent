@@ -4,7 +4,7 @@ import {
   fakeFs,
   resetFakeFs,
 } from '@eccentric-agent/utils/__testutils__/fake-fs';
-import { stubMessaging } from '../__testutils__';
+import { stubMessaging } from '../__testutils__/messaging-mock';
 import type { mcp } from './types';
 
 const testCwd = '/project';

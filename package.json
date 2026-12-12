@@ -6,11 +6,10 @@
   "scripts": {
     "lint": "eslint --fix \"./packages/**/src/**/*.{ts,tsx}\" --cache",
     "lint:ci": "eslint --fix \"./packages/**/src/**/*.{ts,tsx}\" --cache --max-warnings 0",
-    "test": "pnpm -r test",
-    "check:types": "pnpm -r check:types",
-    "start": "vite-node src/main.tsx --watch",
-    "start:v2": "vite-node packages/tui/src/main.tsx",
-    "check:circular": "madge --ts-config ./tsconfig.json --circular --extensions ts --exclude '(.\\.test\\.ts|.\\.gen\\.ts)' ./src/main.tsx",
+    "test": "pnpm -r --parallel --workspace-concurrency=3 test",
+    "check:types": "pnpm -r --parallel check:types",
+    "start": "vite-node packages/tui/src/main.tsx",
+    "check:circular": "pnpm -r --parallel check:circular",
     "sanity": "pnpm run lint && pnpm run check:types && pnpm run check:circular && pnpm run test",
     "build": "tsx build.ts"
   },

@@ -80,7 +80,7 @@ export function AgentProvider({
     };
 
     agent.on(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, onQueueChange);
-    agent.on(AgentEvents.MESSAGE_DELTA, onMessage);
+    agent.on(AgentEvents.MESSAGE, onMessage);
 
     const offAutoApprove = agent.onConfigChange(
       ConfigKey.AUTO_APPROVE,
@@ -96,15 +96,12 @@ export function AgentProvider({
     );
 
     const onTurnInterrupted = (): void => {
-      dispatch(
-        setMessages(
-          store
-            .getState()
-            .agent.messages.map(m =>
-              'loading' in m ? { ...m, loading: false } : m
-            )
-        )
-      );
+      const updatedMessages = store
+        .getState()
+        .agent.messages.map(m =>
+          'loading' in m ? { ...m, loading: false } : m
+        );
+      dispatch(setMessages(updatedMessages));
     };
 
     const onUserMessageSubmitted = (message: string): void => {
@@ -115,7 +112,7 @@ export function AgentProvider({
     agent.on(AgentEvents.USER_MESSAGE_SUBMITTED, onUserMessageSubmitted);
 
     return () => {
-      agent.off(AgentEvents.MESSAGE_DELTA, onMessage);
+      agent.off(AgentEvents.MESSAGE, onMessage);
       agent.off(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, onQueueChange);
       agent.off(AgentEvents.TURN_INTERRUPTED, onTurnInterrupted);
       agent.off(AgentEvents.USER_MESSAGE_SUBMITTED, onUserMessageSubmitted);

@@ -63,7 +63,7 @@ export enum ReasoningEffort {
 export const enum AgentEvents {
   MODEL_CHANGE = 'model-change',
   MESSAGE_QUEUE_SIZE_CHANGE = 'message-queue-change',
-  MESSAGE_DELTA = 'message-delta',
+  MESSAGE = 'message-delta',
   USER_MESSAGE_SUBMITTED = 'user-message-submitted',
   TURN_INTERRUPTED = 'turn-interrupted',
   SKILL_LOADED = 'skill-loaded',
@@ -89,7 +89,7 @@ interface HookMap {
 }
 
 interface EventMap {
-  [AgentEvents.MESSAGE_DELTA]: [Message];
+  [AgentEvents.MESSAGE]: [Message];
   [AgentEvents.USER_MESSAGE_SUBMITTED]: [string];
   [AgentEvents.TURN_INTERRUPTED]: [];
   [AgentEvents.MODEL_CHANGE]: [ModelDefinition];

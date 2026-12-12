@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "check:types": "tsc -p tsconfig.json --noEmit",
+    "check:circular": "madge --ts-config tsconfig.json --circular --extensions ts --exclude '(.\\.test\\.ts|\\.gen\\.ts)' src/index.ts src/__testutils__/index.ts",
     "test": "vitest run -u"
   },
   "exports": {
