@@ -9,11 +9,10 @@ import {
   type ResponseTokensEvent,
 } from '../../lib/events/events';
 import { Color } from '../../lib/ui/colors';
-import { formatTokenCount } from '../../lib/utils/string-utils';
-import { useAgent } from '../hooks/use-agent';
+import { formatTokenCount } from '@/utils';
+import { useAgent } from '../hooks';
 import { InputHint } from './input-hint';
-import { Button, useButtonState } from './primitives/button';
-import { DotSeparator } from './primitives/separator';
+import { Button, useButtonState, DotSeparator } from './primitives';
 
 interface Occupancy {
   input: number;

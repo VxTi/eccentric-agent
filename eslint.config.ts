@@ -89,6 +89,7 @@ export default defineConfig([
     files: ['**/*.test.{ts,tsx}'],
     rules: {
       '@typescript-eslint/no-unsafe-assignment': 0,
+      '@typescript-eslint/no-unsafe-argument': 0,
     },
   },
 ]);

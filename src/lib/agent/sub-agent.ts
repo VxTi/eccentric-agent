@@ -18,13 +18,7 @@ import { sleepFor, Result } from '@/utils';
 import { getModelDefinition, TaskComplexity } from './inference';
 import { approveToolUse } from './tools/core';
 import { contextCompactionNotice } from './context-compaction';
-import {
-  AgentBase,
-  ConfigKey,
-  HookType,
-  ReasoningEffort,
-  throwIfAborted,
-} from './agent-base';
+import { AgentBase, ConfigKey, HookType, ReasoningEffort } from './agent-base';
 import { subAgentTools } from './tools/sub-agent-tools';
 import { constructDelegatedSkillsFragment } from './system-prompt';
 
@@ -275,10 +269,9 @@ export class SubAgent extends AgentBase {
   }
 
   private throwIfAborted(): void {
-    throwIfAborted(
-      this.signal,
-      'Sub-agent aborted before accomplishing its goal.'
-    );
+    if (this.signal.aborted) {
+      throw new Error('Sub-agent aborted before accomplishing its goal.');
+    }
   }
 
   private pushErrorNotice(content: string): void {
@@ -306,7 +299,7 @@ export class SubAgent extends AgentBase {
       `- You have a budget of ${SUB_AGENT_MAX_STEPS} model steps in total; work efficiently and avoid redundant calls.`,
       `- Whenever your focus shifts, call \`report_task_status\` with a short, present-tense status (e.g. \`reading files\`, \`running the test suite\`); it is shown next to your task in the delegating task list. Your task displays as Pending until its dependencies finish, so report early and often. Do not use it to signal completion — finishing is signalled by \`${PRIMARY_GOAL_TOOL_NAME}\`.`,
       constructDelegatedSkillsFragment(this.requestedSkills, name =>
-        this.primaryAgent.findSkill(name)
+        this.primaryAgent.getSkillByName(name)
       ),
     ]).join('\n');
   }

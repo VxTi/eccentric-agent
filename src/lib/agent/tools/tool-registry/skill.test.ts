@@ -33,7 +33,7 @@ describe('use_skill', () => {
       data: { data: { skill: 'caveman' } },
     });
     expect(Object.keys(result.data?.data ?? {})).toEqual(['skill']);
-    expect(agent.findSkill('caveman')?.active).toBe(true);
+    expect(agent.getSkillByName('caveman')?.active).toBe(true);
   });
 
   it('fails for a skill that was never loaded', () => {

@@ -189,16 +189,16 @@ describe('constructSystemPrompt tool preference', () => {
   `(
     'prefers JetBrains tools when $envVar is detected',
     async ({ envVar, value }) => {
-    vi.stubEnv(envVar, value);
+      vi.stubEnv(envVar, value);
 
-    const prompt = await constructSystemPrompt({
-      ...promptProps,
-      mcpServers: [jetbrainsMcp],
-    });
-
-    expect(prompt).toContain('prefer the JetBrains MCP tools');
-    expect(prompt).toContain('`discover_mcp_tool` for schema discovery');
-  });
+      const prompt = await constructSystemPrompt({
+        ...promptProps,
+        mcpServers: [jetbrainsMcp],
+      });
+      expect(prompt).toContain('prefer the JetBrains MCP tools');
+      expect(prompt).not.toContain('prefer the regular tools');
+    }
+  );
 
   it('falls back to regular tools when the jetbrains MCP server is not connected', async () => {
     vi.stubEnv('INTELLIJ', '1');

@@ -22,7 +22,7 @@ export const useSkill = createTool({
   outputSchema: z.object({ skill: z.string() }),
 
   handle({ input: { skill }, agent }) {
-    const skillItem = agent.findSkill(skill);
+    const skillItem = agent.getSkillByName(skill);
     if (isNil(skillItem)) {
       return Result.Error(`Skill \`${skill}\` not found`);
     }

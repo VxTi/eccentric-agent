@@ -44,7 +44,7 @@ type ResponseModelMessage = Extract<
   { role: 'assistant' | 'tool' }
 >;
 
-export function useSkillResponse(skill: AgentSkill): ResponseModelMessage[] {
+export function makeSkillResponse(skill: AgentSkill): ResponseModelMessage[] {
   return [
     {
       role: 'assistant',

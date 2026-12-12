@@ -6,7 +6,7 @@ import * as z from 'zod';
 export const USE_SKILL_TOOL = 'use_skill';
 
 /** Skills whose body was delivered by a successful `use_skill` result. */
-export function getActivatedSkillsFromMessages(
+export function getActivatedSkillsFromModelMessages(
   messages: ModelMessage[]
 ): SkillName[] {
   return messages

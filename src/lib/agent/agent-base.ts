@@ -8,6 +8,7 @@ import {
   isNotNil,
   type Nullable,
   isEmptyArray,
+  compact,
 } from '@vxti/typed';
 import { Notifier } from '../events/notifier';
 import { TaskList } from './tasks';
@@ -25,15 +26,13 @@ import {
 } from './system-prompt';
 import { discoverSkillFiles } from './skills/discovery';
 import {
-  SkillInclusion,
-  isAlwaysIncluded,
   isActiveSkill,
   type AgentSkill,
   type SkillName,
   type StatefulAgentSkill,
   type StatefulSkillMap,
 } from './skills/model';
-import { getActivatedSkillsFromMessages } from './skills/activated-skills';
+import { getActivatedSkillsFromModelMessages } from './skills/activated-skills';
 
 export const enum StatusFlag {
   NONE = 0,
@@ -129,8 +128,14 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   private readonly _lspRegistry = new LspRegistry(() =>
     this.emit(AgentEvents.LSP_STATE_CHANGE)
   );
-  private readonly _skills: StatefulSkillMap = new Map();
-  private readonly _skillsInContext = new Set<SkillName>(); // On-demand skills whose body is present in the conversation history.
+  private readonly _skills: StatefulSkillMap = new Map<
+    SkillName,
+    StatefulAgentSkill
+  >();
+  // Skills whose body is present in the conversation history.
+  private readonly _skillsInContext = new Set<SkillName>();
+  // Skills whose body was already injected mid-turn; reset at each turn boundary because an aborted turn never commits its deliveries.
+  private readonly _skillsDeliveredThisTurn = new Set<SkillName>();
   private readonly _config: AgentConfig;
   private readonly _hooks: AgentHooks;
 
@@ -270,8 +275,8 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     return this._lspRegistry;
   }
 
-  public findSkill(name: string): Nullable<StatefulAgentSkill> {
-    return this._skills.get(name);
+  public getSkillByName(skillName: SkillName): Nullable<StatefulAgentSkill> {
+    return this._skills.get(skillName);
   }
 
   public get skills(): AgentSkill[] {
@@ -279,12 +284,13 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   }
 
   public loadSkill(skill: AgentSkill): void {
-    this._skills.set(skill.name, {
-      ...skill,
-      active: skill.inclusion === SkillInclusion.ALWAYS,
-    });
+    // Every skill starts inactive, ALWAYS skills included: they reach the
+    // model through the proactive-use nudge and only gain a body once
+    // `use_skill` delivers it.
+    const stateful: StatefulAgentSkill = { ...skill, active: false };
+    this._skills.set(skill.name, stateful);
     this.invalidateSystemPrompt();
-    this.emit(AgentEvents.SKILL_LOADED, skill);
+    this.emit(AgentEvents.SKILL_LOADED, stateful);
   }
 
   public activateSkill(name: SkillName): void {
@@ -409,13 +415,11 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
    * so the history stays append-only for the provider's prompt cache.
    */
   protected updateSkillsInContext(): void {
+    this._skillsDeliveredThisTurn.clear();
     const activated = this._skills
       .values()
       .filter(
-        skill =>
-          isActiveSkill(skill) &&
-          !isAlwaysIncluded(skill) &&
-          !this._skillsInContext.has(skill.name)
+        skill => isActiveSkill(skill) && !this._skillsInContext.has(skill.name)
       )
       .toArray();
     const deactivated = Array.from(this._skillsInContext).filter(
@@ -434,19 +438,22 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
    *  trailing hidden user messages for the upcoming step; returns `messages`
    *  untouched when nothing is pending. */
   protected appendPendingSkills(messages: ModelMessage[]): ModelMessage[] {
-    const skills = this.pendingSkills(messages);
+    const skills = this.getPendingActivatedSkills(messages).filter(
+      skill => !this._skillsDeliveredThisTurn.has(skill.name)
+    );
     if (isEmptyArray(skills)) return messages;
 
-    return [...messages, ...this.constructSkillMessages(skills)];
+    skills.forEach(skill => this._skillsDeliveredThisTurn.add(skill.name));
+    return [...messages, ...this.makeSkillModelMessages(skills)];
   }
 
   /** Commits a turn's responses, appending the bodies of skills its `use_skill`
    *  calls activated as trailing hidden user messages. */
   protected appendResponseToContext(messages: ModelMessage[]): void {
-    const skills = this.pendingSkills(messages);
+    const skills = this.getPendingActivatedSkills(messages);
     this._context.appendResponseMessage([
       ...messages,
-      ...this.constructSkillMessages(skills),
+      ...this.makeSkillModelMessages(skills),
     ]);
     skills.forEach(skill => this._skillsInContext.add(skill.name));
   }
@@ -454,18 +461,31 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   /** Skills activated in `messages` whose body is not yet in the conversation
    *  history. Not marked as in-context here: mid-turn deliveries must survive
    *  an aborted turn, whose responses are never committed. */
-  private pendingSkills(messages: ModelMessage[]): StatefulAgentSkill[] {
-    return [...new Set(getActivatedSkillsFromMessages(messages))]
-      .filter(name => !this._skillsInContext.has(name))
-      .map(name => this.findSkill(name))
-      .filter((skill): skill is StatefulAgentSkill => isNotNil(skill));
+  private getPendingActivatedSkills(
+    messages: ModelMessage[]
+  ): StatefulAgentSkill[] {
+    const skillNamesInHistory: SkillName[] = [
+      ...new Set(getActivatedSkillsFromModelMessages(messages)),
+    ];
+
+    return compact(
+      skillNamesInHistory.map(name => {
+        if (this._skillsInContext.has(name)) return;
+
+        return this.getSkillByName(name);
+      })
+    );
   }
 
-  private constructSkillMessages(skills: AgentSkill[]): ModelMessage[] {
-    return skills.map(skill => ({
+  private makeSkillModelMessages(skills: AgentSkill[]): ModelMessage[] {
+    return skills.map(skill => this.makeSkillModelMessage(skill));
+  }
+
+  private makeSkillModelMessage(skill: AgentSkill): ModelMessage {
+    return {
       role: 'user',
       content: constructSkillActivationMessage(skill),
-    }));
+    };
   }
 
   private isSkillActive(name: SkillName): boolean {
@@ -476,6 +496,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   protected clearContext(): void {
     this._context.clear();
     this._skillsInContext.clear();
+    this._skillsDeliveredThisTurn.clear();
   }
 
   public get status(): BitSet<StatusFlag> {

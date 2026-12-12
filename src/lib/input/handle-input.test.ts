@@ -61,9 +61,9 @@ describe('handleInput', () => {
   });
 
   it.each`
-    modifier  | combo               | char
-    ${'ctrl'} | ${{ ctrl: true }}   | ${'c'}
-    ${'meta'} | ${{ meta: true }}   | ${'x'}
+    modifier   | combo              | char
+    ${'ctrl'}  | ${{ ctrl: true }}  | ${'c'}
+    ${'meta'}  | ${{ meta: true }}  | ${'x'}
     ${'super'} | ${{ super: true }} | ${'w'}
   `('does not edit for an unhandled $modifier combo', ({ combo, char }) => {
     expect(handleInput(char, 'ab', 1, key({ ...combo })).hasValue()).toBe(

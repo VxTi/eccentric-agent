@@ -58,7 +58,7 @@ export function isAlwaysIncluded(skill: AgentSkill): boolean {
 }
 
 export function isActiveSkill(skill: StatefulAgentSkill): boolean {
-  return skill.active ?? isAlwaysIncluded(skill);
+  return skill.active === true;
 }
 
 export type StatefulSkillMap = Map<SkillName, StatefulAgentSkill>;

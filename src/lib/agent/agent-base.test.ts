@@ -11,12 +11,12 @@ import {
   createAgent,
   makeSkill,
   testAgent,
-  useSkillResponse,
+  makeSkillResponse,
 } from '@__testutils__/agent-fixtures';
 import { type Agent } from './agent';
 import { type AgentBase, AgentEvents, StatusFlag } from './agent-base';
 import type { ContextStore } from './context-store';
-import { SkillInclusion } from './skills/model';
+import { type AgentSkill, SkillInclusion } from './skills/model';
 
 const streamTextMock = vi.spyOn(ai, 'streamText');
 const generateTextMock = vi.hoisted(() => vi.fn());
@@ -80,6 +80,7 @@ function prepareStepOfCall(
 type SkillDeliveryInternals = {
   appendResponseToContext: (messages: ModelMessage[]) => void;
   appendPendingSkills: (messages: ModelMessage[]) => ModelMessage[];
+  updateSkillsInContext: () => void;
 };
 
 function skillDeliveryOf(agent: AgentBase): SkillDeliveryInternals {
@@ -159,7 +160,7 @@ describe('Agent.compact', () => {
 });
 
 describe('AgentBase.loadSkill', () => {
-  it('seeds always-included skills as active and on-demand skills as inactive', () => {
+  it('seeds every loaded skill as inactive until it is activated', () => {
     const agent = createAgent();
     agent.loadSkill(
       makeSkill({ name: 'builtin', inclusion: SkillInclusion.ALWAYS })
@@ -168,8 +169,18 @@ describe('AgentBase.loadSkill', () => {
       makeSkill({ name: 'ondemand', inclusion: SkillInclusion.AUTO })
     );
 
-    expect(agent.findSkill('builtin')?.active).toBe(true);
-    expect(agent.findSkill('ondemand')?.active).toBe(false);
+    expect(agent.getSkillByName('builtin')?.active).toBe(false);
+    expect(agent.getSkillByName('ondemand')?.active).toBe(false);
+  });
+
+  it('emits the stored stateful skill, not the raw input', () => {
+    const agent = createAgent();
+    const loaded: AgentSkill[] = [];
+    agent.on(AgentEvents.SKILL_LOADED, skill => loaded.push(skill));
+
+    agent.loadSkill(makeSkill({ name: 'tdd' }));
+
+    expect(loaded[0]).toMatchObject({ name: 'tdd', active: false });
   });
 });
 
@@ -197,7 +208,7 @@ describe('AgentBase.activateSkill', () => {
 
     agent.activateSkill('tdd');
 
-    expect(agent.findSkill('tdd')?.active).toBe(true);
+    expect(agent.getSkillByName('tdd')?.active).toBe(true);
     expect(events).toEqual(['tdd']);
   });
 
@@ -218,19 +229,20 @@ describe('AgentBase.deactivateSkill', () => {
 
     agent.deactivateSkill('tdd');
 
-    expect(agent.findSkill('tdd')?.active).toBe(false);
+    expect(agent.getSkillByName('tdd')?.active).toBe(false);
     expect(events).toEqual(['tdd']);
   });
 
-  it('deactivates an always-included skill until it is reloaded', () => {
+  it('deactivates an activated always-included skill', () => {
     const agent = createAgent();
     agent.loadSkill(
       makeSkill({ name: 'builtin', inclusion: SkillInclusion.ALWAYS })
     );
+    agent.activateSkill('builtin');
 
     agent.deactivateSkill('builtin');
 
-    expect(agent.findSkill('builtin')?.active).toBe(false);
+    expect(agent.getSkillByName('builtin')?.active).toBe(false);
   });
 
   it('throws for a skill that was never loaded', () => {
@@ -360,7 +372,7 @@ describe('Agent skill state in the conversation history', () => {
     agent.loadSkill(skill);
     streamTextMock.mockImplementationOnce(() => {
       agent.activateSkill('tdd');
-      return mockSuccessfulStream(useSkillResponse(skill));
+      return mockSuccessfulStream(makeSkillResponse(skill));
     });
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
 
@@ -377,7 +389,7 @@ describe('Agent skill state in the conversation history', () => {
     agent.loadSkill(skill);
     streamTextMock.mockImplementationOnce(() => {
       agent.activateSkill('tdd');
-      return mockSuccessfulStream(useSkillResponse(skill));
+      return mockSuccessfulStream(makeSkillResponse(skill));
     });
 
     await agent.submitMessage('first turn');
@@ -403,7 +415,7 @@ describe('Agent skill state in the conversation history', () => {
     agent.activateSkill('tdd');
     const midTurnMessages: ModelMessage[] = [
       { role: 'user', content: 'first turn' },
-      ...useSkillResponse(skill),
+      ...makeSkillResponse(skill),
     ];
     const payload = prepareStep({ messages: midTurnMessages }).messages;
     const payloadUserTexts = payload
@@ -419,7 +431,7 @@ describe('Agent skill state in the conversation history', () => {
     const agent = testAgent();
     const skill = makeSkill({ name: 'tdd' });
     agent.loadSkill(skill);
-    const response = useSkillResponse(skill);
+    const response = makeSkillResponse(skill);
     const delivery = skillDeliveryOf(agent);
     delivery.appendResponseToContext(response);
 
@@ -434,13 +446,45 @@ describe('Agent skill state in the conversation history', () => {
     const agent = testAgent();
     const messages: ModelMessage[] = [
       { role: 'user', content: 'hello' },
-      ...useSkillResponse(makeSkill({ name: 'ghost' })),
+      ...makeSkillResponse(makeSkill({ name: 'ghost' })),
     ];
 
     expect(skillDeliveryOf(agent).appendPendingSkills(messages)).toBe(messages);
   });
 
-  it('records always-included skills nowhere but the system prompt', async () => {
+  it('delivers the pending skill body once per turn, not on every step', () => {
+    const agent = testAgent();
+    const skill = makeSkill({ name: 'tdd' });
+    agent.loadSkill(skill);
+    const response = makeSkillResponse(skill);
+    const delivery = skillDeliveryOf(agent);
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'hello' },
+      ...response,
+    ];
+
+    expect(delivery.appendPendingSkills(messages)).not.toBe(messages);
+    expect(delivery.appendPendingSkills(messages)).toBe(messages);
+  });
+
+  it('delivers the body again in a later turn after an uncommitted delivery', () => {
+    const agent = testAgent();
+    const skill = makeSkill({ name: 'tdd' });
+    agent.loadSkill(skill);
+    const response = makeSkillResponse(skill);
+    const delivery = skillDeliveryOf(agent);
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'hello' },
+      ...response,
+    ];
+
+    delivery.appendPendingSkills(messages);
+    delivery.updateSkillsInContext();
+
+    expect(delivery.appendPendingSkills(messages)).not.toBe(messages);
+  });
+
+  it('delivers no always-included skill body while it is unactivated', async () => {
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
     agent.loadSkill(
@@ -463,6 +507,55 @@ describe('Agent skill state in the conversation history', () => {
     await agent.submitMessage('second turn');
 
     expect(countUserTextsContaining(1, 'Content of tdd')).toBe(1);
+  });
+
+  it('re-delivers an activated always-included skill body after the context is cleared', async () => {
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
+    const agent = createAgent();
+    const skill = makeSkill({
+      name: 'builtin',
+      inclusion: SkillInclusion.ALWAYS,
+    });
+    agent.loadSkill(skill);
+    agent.loadSkill(
+      makeSkill({ name: 'unused', inclusion: SkillInclusion.ALWAYS })
+    );
+    streamTextMock.mockImplementationOnce(() => {
+      agent.activateSkill('builtin');
+      return mockSuccessfulStream(makeSkillResponse(skill));
+    });
+
+    await agent.submitMessage('first turn');
+    agent.clear();
+    await agent.submitMessage('second turn');
+
+    expect(countUserTextsContaining(1, 'Content of builtin')).toBe(1);
+    expect(countUserTextsContaining(1, 'Content of unused')).toBe(0);
+  });
+
+  it('re-delivers the body when a delivered always-included skill is re-activated', async () => {
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
+    const agent = createAgent();
+    const skill = makeSkill({
+      name: 'builtin',
+      inclusion: SkillInclusion.ALWAYS,
+    });
+    agent.loadSkill(skill);
+    streamTextMock.mockImplementationOnce(() => {
+      agent.activateSkill('builtin');
+      return mockSuccessfulStream(makeSkillResponse(skill));
+    });
+
+    await agent.submitMessage('first turn');
+    agent.deactivateSkill('builtin');
+    await agent.submitMessage('second turn');
+    agent.activateSkill('builtin');
+    await agent.submitMessage('third turn');
+
+    expect(countUserTextsContaining(2, '`builtin` has been deactivated')).toBe(
+      1
+    );
+    expect(countUserTextsContaining(2, 'Content of builtin')).toBe(2);
   });
 });
 
