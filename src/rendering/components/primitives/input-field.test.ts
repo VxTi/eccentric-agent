@@ -1,6 +1,6 @@
 import type { Key } from 'ink';
 import { describe, expect, it } from 'vitest';
-import { handleTextInputKey } from './text-input';
+import { handleTextInputKey } from './input-field';
 
 const key = (overrides: Partial<Key> = {}): Key =>
   ({

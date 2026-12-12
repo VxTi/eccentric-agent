@@ -15,6 +15,71 @@ import { useKeyPress } from '../../hooks';
 
 const DEFAULT_PROMPT = `${LIST_ITEM_SELECTED_SYMBOL} `;
 
+interface TextInputProps {
+  value: string;
+  offset: number;
+  onChange: (value: string, offset: number) => void;
+  placeholder?: string;
+  prompt?: string;
+  color?: string;
+}
+
+export function InputField({
+  value,
+  offset,
+  onChange,
+  placeholder,
+  prompt = DEFAULT_PROMPT,
+  color,
+}: TextInputProps): ReactNode {
+  const handleKeyPress = useCallback(
+    (event: KeyPressEvent) => {
+      const edit = handleTextInputKey(value, offset, event.char, event.key);
+      if (!edit.hasValue()) return;
+      event.stopPropagating();
+      onChange(edit.value().value ?? value, edit.value().offset);
+    },
+    [value, offset, onChange]
+  );
+
+  useKeyPress(handleKeyPress);
+
+  usePaste(text => {
+    const inserted = insertAtCursor(value, offset, text);
+    onChange(inserted.value, inserted.offset);
+  });
+
+  const column = Math.min(offset, value.length);
+
+  if (isEmptyString(value)) {
+    return (
+      <Box>
+        <Text color={color}>{prompt}</Text>
+        <Text inverse> </Text>
+        {isNonEmptyString(placeholder) && (
+          <Text color={Color.PLACEHOLDER_FG} italic>
+            {placeholder}
+          </Text>
+        )}
+      </Box>
+    );
+  }
+
+  return (
+    <Box>
+      <Text color={color}>{prompt}</Text>
+      <Box flexWrap="wrap" flexShrink={1}>
+        {value.split('').map((char, index) => (
+          <Text key={index} color={color} inverse={index === column}>
+            {char}
+          </Text>
+        ))}
+        {column >= value.length && <Text inverse> </Text>}
+      </Box>
+    </Box>
+  );
+}
+
 /**
  * Decides what a key press does to a single-line text buffer. Returns an
  * optional edit; an empty optional means the key is not ours and the hosting
@@ -83,70 +148,5 @@ function isHostOwnedKey(key: Key): boolean {
     key.downArrow ||
     key.pageUp ||
     key.pageDown
-  );
-}
-
-interface TextInputProps {
-  value: string;
-  offset: number;
-  onChange: (value: string, offset: number) => void;
-  placeholder?: string;
-  prompt?: string;
-  color?: string;
-}
-
-export function TextInput({
-  value,
-  offset,
-  onChange,
-  placeholder,
-  prompt = DEFAULT_PROMPT,
-  color,
-}: TextInputProps): ReactNode {
-  const handleKeyPress = useCallback(
-    (event: KeyPressEvent) => {
-      const edit = handleTextInputKey(value, offset, event.char, event.key);
-      if (!edit.hasValue()) return;
-      event.stopPropagating();
-      onChange(edit.value().value ?? value, edit.value().offset);
-    },
-    [value, offset, onChange]
-  );
-
-  useKeyPress(handleKeyPress);
-
-  usePaste(text => {
-    const inserted = insertAtCursor(value, offset, text);
-    onChange(inserted.value, inserted.offset);
-  });
-
-  const column = Math.min(offset, value.length);
-
-  if (isEmptyString(value)) {
-    return (
-      <Box>
-        <Text color={color}>{prompt}</Text>
-        <Text inverse> </Text>
-        {isNonEmptyString(placeholder) && (
-          <Text color={Color.PLACEHOLDER_FG} italic>
-            {placeholder}
-          </Text>
-        )}
-      </Box>
-    );
-  }
-
-  return (
-    <Box>
-      <Text color={color}>{prompt}</Text>
-      <Box flexWrap="wrap" flexShrink={1}>
-        {value.split('').map((char, index) => (
-          <Text key={index} color={color} inverse={index === column}>
-            {char}
-          </Text>
-        ))}
-        {column >= value.length && <Text inverse> </Text>}
-      </Box>
-    </Box>
   );
 }

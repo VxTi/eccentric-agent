@@ -7,4 +7,4 @@ export * from './separator';
 export * from './shimmer-text';
 export * from './spinner';
 export * from './text-button';
-export * from './text-input';
+export * from './input-field';

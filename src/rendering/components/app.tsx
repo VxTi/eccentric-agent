@@ -10,7 +10,7 @@ import { DiffScreen } from '../views/diff/diff-screen';
 import { McpScreen } from '../views/mcp/mcp-screen';
 import { LspScreen } from '../views/lsp/lsp-screen';
 import { ScrollableMessageList } from '../views/message-list/message-list';
-import { InputField } from './user-input/input-field';
+import { PromptInputField } from './prompt-input-field/prompt-input-field';
 
 export function App(): ReactNode {
   const scrollAreaRef = useRef<DOMElement>(null);
@@ -67,7 +67,7 @@ function ChatScreen({
         flexShrink={0}
       >
         <TopInfoBar />
-        <InputField />
+        <PromptInputField />
         <BottomInfoBar />
       </Box>
     </>

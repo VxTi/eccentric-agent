@@ -25,7 +25,7 @@ import {
   SelectionWindowList,
   DotSeparator,
   TextButton,
-  TextInput,
+  InputField,
 } from '../../components/primitives';
 import { useInputArea } from '../../context/user-input-context';
 import { useInputRequest } from '../../context/user-input-request-context';
@@ -276,7 +276,7 @@ export function InputRequestDialog(): ReactNode {
       </Box>
       {search && (
         <Box marginTop={1} marginLeft={1}>
-          <TextInput
+          <InputField
             value={searchQuery}
             offset={searchOffset}
             onChange={handleSearchChange}
@@ -481,7 +481,7 @@ function TextInputRow({
     : `${LIST_ITEM_SELECTED_SYMBOL} `;
 
   return (
-    <TextInput
+    <InputField
       value={textInput}
       offset={textInputOffset}
       onChange={handleChange}

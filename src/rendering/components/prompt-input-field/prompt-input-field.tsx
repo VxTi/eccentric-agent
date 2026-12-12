@@ -13,7 +13,7 @@ import { InputSuggestions } from './input-suggestions';
 
 const INPUT_PLACEHOLDER = 'Reference files with @, and type commands using / ↵';
 
-export function InputField(): JSX.Element {
+export function PromptInputField(): JSX.Element {
   const { inputRequest } = useInputArea();
 
   if (isNonEmptyArray(inputRequest?.request.options)) {
