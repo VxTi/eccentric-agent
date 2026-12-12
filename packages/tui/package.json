@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "check:types": "tsc -p tsconfig.json --noEmit",
-    "check:circular": "madge --ts-config tsconfig.json --circular --extensions ts --exclude '(.\\.test\\.ts|\\.gen\\.ts)' src/index.ts src/main.tsx src/__testutils__/index.ts",
+    "check:circular": "madge --ts-config tsconfig.json --circular --extensions ts --exclude '(\\.\\.test\\.ts|\\.gen\\.ts)' src/index.ts src/main.tsx src/__testutils__/index.ts",
     "test": "vitest run -u"
   },
   "exports": {
@@ -15,6 +15,22 @@
   },
   "dependencies": {
     "@eccentric-agent/utils": "workspace:*",
-    "@eccentric-agent/core": "workspace:*"
+    "@eccentric-agent/core": "workspace:*",
+    "@reduxjs/toolkit": "^2.13.0",
+    "@vxti/typed": "^1.1.0",
+    "ansi-escapes": "^7.3.0",
+    "ansi-regex": "^6.2.2",
+    "chalk": "^6.0.1",
+    "cli-highlight": "^2.1.11",
+    "cli-table3": "^0.6.5",
+    "ink": "^8.0.0",
+    "marked": "^18.0.4",
+    "react": "^19.3.1",
+    "react-redux": "^9.3.1",
+    "supports-hyperlinks": "^5.0.0",
+    "uuid": "^14.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.0.2"
   }
 }
