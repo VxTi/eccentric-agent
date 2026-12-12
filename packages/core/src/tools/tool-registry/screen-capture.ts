@@ -1,9 +1,9 @@
+import type { CaptureTarget } from '../../screen-capture/screen-capturer';
 import { isNotNil } from '@vxti/typed';
 import chalk from 'chalk';
 import * as z from 'zod';
 import { Result } from '@eccentric-agent/utils';
-import { captureScreen } from '../../screen-capture/capture-screen';
-import type { CaptureTarget } from '../../screen-capture/screen-capturer';
+import { captureScreen } from '../../screen-capture/capturer';
 
 import { Modality } from '../../models/types';
 import { createTool, ToolSelectionOption } from '../tool-definition';

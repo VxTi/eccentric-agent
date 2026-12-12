@@ -10,7 +10,7 @@ import {
   resetFakeFs,
 } from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { ToolSelectionOption } from '../tool-definition';
-import { captureScreen } from '../../screen-capture/capture-screen';
+import { captureScreen } from '../../screen-capture/capturer';
 import { DarwinScreenCapturer } from '../../screen-capture/darwin-screen-capturer';
 import { LinuxScreenCapturer } from '../../screen-capture/linux-screen-capturer';
 import {

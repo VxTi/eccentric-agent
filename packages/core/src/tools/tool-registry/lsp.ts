@@ -4,6 +4,7 @@ import {
   isNonEmptyArray,
   isNonEmptyString,
   isNotNil,
+  type Nullable,
 } from '@vxti/typed';
 import { isString } from 'lodash-es';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -445,7 +446,7 @@ type LocationResult =
   | LocationLink[]
   | null;
 type SymbolInformation = z.infer<typeof symbolInformationSchema>;
-type SymbolResult = DocumentSymbol[] | SymbolInformation[] | null;
+type SymbolResult = DocumentSymbol[] | SymbolInformation[];
 type CompletionItem = z.infer<typeof completionItemSchema>;
 type CompletionList = z.infer<typeof completionListSchema>;
 type CompletionResult = CompletionList | CompletionItem[] | null;
@@ -576,15 +577,13 @@ export function locationPath(uri: string, cwd: string): string {
  * `DocumentSymbol[]` entries are indented by nesting depth; flat
  * `SymbolInformation[]` entries render as-is. Each line is `name (kindName)`.
  */
-export function formatSymbols(result: SymbolResult): string {
-  const symbols: DocumentSymbol[] | SymbolInformation[] = isNil(result)
-    ? []
-    : result;
-  if (!isNonEmptyArray(symbols)) return 'No symbols found.';
+export function formatSymbols(result: Nullable<SymbolResult>): string {
+  const symbols = isNil(result) ? [] : result;
+  if (symbols.length === 0) return 'No symbols found.';
 
   const lines: string[] = [];
   const walk = (
-    entries: readonly (DocumentSymbol | SymbolInformation)[],
+    entries: (DocumentSymbol | SymbolInformation)[],
     depth: number
   ): void => {
     for (const entry of entries) {
