@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check:types": "tsc -p tsconfig.json --noEmit",
+    "check:types": "tsc -b",
     "check:circular": "madge --ts-config tsconfig.json --circular --extensions ts --exclude '(\\.\\.test\\.ts|\\.gen\\.ts)' src/index.ts src/__testutils__/index.ts",
-    "test": "vitest run -u"
+    "test": "vitest run -u",
+    "clean": "rm -rf dist"
   },
   "exports": {
     ".": "./src/index.ts",
@@ -22,6 +23,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/lodash-es": "^4.17.12"
+    "@types/lodash-es": "catalog:"
   }
 }

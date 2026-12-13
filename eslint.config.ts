@@ -8,6 +8,9 @@ import importPlugin from 'eslint-plugin-import';
 import reactHooksPlugin from 'eslint-plugin-react-hooks';
 
 export default defineConfig([
+  // Emitted declaration outputs (gitignored) are not linted.
+  { ignores: ['packages/*/dist/**'] },
+
   // TypeScript recommendations
   ...tseslint.configs.recommendedTypeChecked,
   {
@@ -16,7 +19,7 @@ export default defineConfig([
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
-        project: './tsconfig.json',
+        project: ['./packages/*/tsconfig.json'],
         tsconfigRootDir: process.cwd(),
       },
     },

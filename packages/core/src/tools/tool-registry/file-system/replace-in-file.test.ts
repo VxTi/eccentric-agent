@@ -1,22 +1,21 @@
 import * as stringUtils from '@eccentric-agent/utils';
 import type { ToolChannelParams } from '../../tool-definition';
 import {
+  type DiffMessagePart,
+  MessagePartType,
   type Result,
   type SuccessResult,
-  MessagePartType,
-  type DiffMessagePart,
 } from '@eccentric-agent/utils';
-import { withoutFormatting } from '@eccentric-agent/utils/__testutils__/chalk-level';
 import type { Agent } from '../../../agent';
 import type { AgentBase } from '../../../agent-base';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { withoutFormatting } from '@eccentric-agent/utils/__testutils__/chalk-level';
 import { numberedFile } from '@eccentric-agent/utils/__testutils__/numbered-text';
 import { listenerCount } from 'node:events';
 import * as path from 'node:path';
 import { NotifierChannel } from '../../../events';
 import { createAgent } from '../../../__testutils__';
 import { readFile } from './read-file';
-import { renderMessageLines } from '../../../../../tui/src/terminal-markdown-renderer/markdown-renderer';
 import { replaceInFile } from './replace-in-file';
 import {
   fakeFs,
@@ -1272,6 +1271,91 @@ describe('replace_in_file', () => {
     });
   });
 
+  it('attaches the diff as a part and renders it beside the headline', async () => {
+    await withoutFormatting(async () => {
+      const filePath = await prepareNamedFixture(
+        agent,
+        tmpDir,
+        'render-diff.txt'
+      );
+
+      const result = expectOk(
+        await replaceInFile.handle({
+          input: {
+            filePath,
+            oldString: 'line 5',
+            newString: 'REPLACED',
+          },
+          channel,
+          signal,
+          agent,
+        })
+      );
+
+      const report = replaceInFile.outputToString({
+        output: result.data.data,
+        channel,
+        context: result.data.context!,
+        agent,
+      });
+      expect(report).toBe('Edited `render-diff.txt`');
+
+      const parts = replaceInFile.outputToParts!({
+        output: result.data.data,
+        channel,
+        context: result.data.context!,
+        agent,
+      });
+      const diffPart = parts?.find(
+        (part): part is DiffMessagePart => part.type === MessagePartType.DIFF
+      );
+      expect(diffPart?.type).toBe(MessagePartType.DIFF);
+      expect(diffPart?.rows.length).toBeGreaterThan(0);
+      expect({ report, parts }).toMatchSnapshot();
+    });
+  });
+
+  it('notes when the whitespace-lenient fallback was used', async () => {
+    await withoutFormatting(async () => {
+      // Tab-indented on disk so only the whole-line fallback can apply; the
+      // stable file name keeps the output snapshot from churning.
+      const filePath = path.join(tmpDir, 'render-whitespace.txt');
+      fakeFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
+
+      const result = expectOk(
+        await replaceInFile.handle({
+          input: {
+            filePath,
+            oldString: '  return 1;',
+            newString: '  return 2;',
+          },
+          channel,
+          signal,
+          agent,
+        })
+      );
+
+      const report = replaceInFile.outputToString({
+        output: result.data.data,
+        channel,
+        context: result.data.context!,
+        agent,
+      });
+      expect(report).toContain(
+        'Matched ignoring per-line indentation; whole lines were replaced and re-indented.'
+      );
+      expect(report).not.toContain('```');
+
+      const parts = replaceInFile.outputToParts!({
+        output: result.data.data,
+        channel,
+        context: result.data.context!,
+        agent,
+      });
+      expect({ report, parts }).toMatchSnapshot();
+    });
+  });
+
   describe('rendering', () => {
     const sampleInput = {
       filePath: '/tmp/project/src/example.ts',
@@ -1299,91 +1383,6 @@ describe('replace_in_file', () => {
           newString: longText,
         })
       ).toMatchSnapshot();
-    });
-
-    it('attaches the diff as a part and renders it beside the headline', async () => {
-      await withoutFormatting(async () => {
-        const filePath = await prepareNamedFixture(
-          agent,
-          tmpDir,
-          'render-diff.txt'
-        );
-
-        const result = expectOk(
-          await replaceInFile.handle({
-            input: {
-              filePath,
-              oldString: 'line 5',
-              newString: 'REPLACED',
-            },
-            channel,
-            signal,
-            agent,
-          })
-        );
-
-        const report = replaceInFile.outputToString({
-          output: result.data.data,
-          channel,
-          context: result.data.context!,
-          agent,
-        });
-        expect(report).toBe('Edited `render-diff.txt`');
-
-        const parts = replaceInFile.outputToParts!({
-          output: result.data.data,
-          channel,
-          context: result.data.context!,
-          agent,
-        });
-        const diffPart = parts?.find(
-          (part): part is DiffMessagePart => part.type === MessagePartType.DIFF
-        );
-        expect(diffPart?.type).toBe(MessagePartType.DIFF);
-        expect(diffPart?.rows.length).toBeGreaterThan(0);
-        expect(renderMessageLines(report, parts, 120)).toMatchSnapshot();
-      });
-    });
-
-    it('notes when the whitespace-lenient fallback was used', async () => {
-      await withoutFormatting(async () => {
-        // Tab-indented on disk so only the whole-line fallback can apply; the
-        // stable file name keeps the output snapshot from churning.
-        const filePath = path.join(tmpDir, 'render-whitespace.txt');
-        fakeFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
-
-        const result = expectOk(
-          await replaceInFile.handle({
-            input: {
-              filePath,
-              oldString: '  return 1;',
-              newString: '  return 2;',
-            },
-            channel,
-            signal,
-            agent,
-          })
-        );
-
-        const report = replaceInFile.outputToString({
-          output: result.data.data,
-          channel,
-          context: result.data.context!,
-          agent,
-        });
-        expect(report).toContain(
-          'Matched ignoring per-line indentation; whole lines were replaced and re-indented.'
-        );
-        expect(report).not.toContain('```');
-
-        const parts = replaceInFile.outputToParts!({
-          output: result.data.data,
-          channel,
-          context: result.data.context!,
-          agent,
-        });
-        expect(renderMessageLines(report, parts, 120)).toMatchSnapshot();
-      });
     });
   });
 });

@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withoutFormatting } from './__testutils__/rendering-fixtures';
 import {
   type DiffMessagePart,
@@ -5,12 +6,49 @@ import {
   generateSideBySideDiff,
   lineCount,
   type SideBySideDiff,
+  type Result,
+  type SuccessResult,
+  type ToolCallMessage,
 } from '@eccentric-agent/utils';
 import { DIFF_SEPARATOR, DiffRenderer } from './diff-renderer';
 import { buildGithubDarkTheme } from './terminal-markdown-renderer/code-highlight-theme';
 import { toUnixLineEndings } from '@eccentric-agent/utils';
+import {
+  NotifierChannel,
+  readFile,
+  replaceInFile,
+  type Agent,
+} from '@eccentric-agent/core';
+import { createAgent } from '@eccentric-agent/core/__testutils__';
+import {
+  fakeFs,
+  resetFakeFs,
+} from '@eccentric-agent/utils/__testutils__/fake-fs';
+import { numberedFile } from '@eccentric-agent/utils/__testutils__/numbered-text';
+import { renderMessageLines } from './terminal-markdown-renderer/markdown-renderer';
 import chalk, { type ChalkInstance } from 'chalk';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import * as path from 'node:path';
+
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } =
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
+  return fakeNodeFsModule(actual);
+});
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  const { fakeNodeFsPromisesModule } =
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
+
+vi.mock('fs/promises', async importOriginal => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+  const { fakeNodeFsPromisesModule } =
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
+  return fakeNodeFsPromisesModule(actual);
+});
 
 const WIDTH = 80;
 
@@ -240,6 +278,128 @@ describe('DiffRenderer', () => {
       expect(changedRow).toContain(chalk.rgb(121, 192, 255)('2'));
       expect(changedRow).toContain(openingOf(addedText));
       expect(changedRow).toContain(openingOf(removedText));
+    });
+  });
+
+  describe('replace_in_file output rendering', () => {
+    type ToolChannelParams = Omit<
+      ToolCallMessage,
+      'id' | 'type' | 'toolCallId'
+    >;
+
+    const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
+    const signal = new AbortController().signal;
+    const tmpDir = '/replace-in-file-test';
+    const agent: Agent = createAgent(tmpDir);
+
+    /** Ten numbered lines, terminated by a newline — the fixture shape. */
+    const FIXTURE_CONTENT = numberedFile(10);
+
+    beforeEach(() => {
+      resetFakeFs();
+      vi.restoreAllMocks();
+    });
+
+    function expectOk<T, E = string>(result: Result<T, E>): SuccessResult<T> {
+      expect.assert(result.ok);
+      return result;
+    }
+
+    /**
+     * Same as the core tool test's helper of the same name: a stable file
+     * name, so `basename(filePath)` in the rendered snapshot does not churn
+     * when other fixtures are added, with a read first so the tool's file
+     * cache is warm.
+     */
+    async function prepareNamedFixture(
+      directoryPath: string,
+      fileName: string
+    ): Promise<string> {
+      const filePath = path.join(directoryPath, fileName);
+      fakeFs.files.set(filePath, FIXTURE_CONTENT);
+      expectOk(
+        await readFile.handle({ input: { filePath }, channel, signal, agent })
+      );
+      return filePath;
+    }
+
+    it('attaches the diff as a part and renders it beside the headline', async () => {
+      await withoutFormatting(async () => {
+        const filePath = await prepareNamedFixture(tmpDir, 'render-diff.txt');
+
+        const result = expectOk(
+          await replaceInFile.handle({
+            input: { filePath, oldString: 'line 5', newString: 'REPLACED' },
+            channel,
+            signal,
+            agent,
+          })
+        );
+
+        const report = replaceInFile.outputToString({
+          output: result.data.data,
+          channel,
+          context: result.data.context!,
+          agent,
+        });
+        expect(report).toBe('Edited `render-diff.txt`');
+
+        const parts = replaceInFile.outputToParts!({
+          output: result.data.data,
+          channel,
+          context: result.data.context!,
+          agent,
+        });
+        const diffPart = parts?.find(
+          (part): part is DiffMessagePart => part.type === MessagePartType.DIFF
+        );
+        expect(diffPart?.type).toBe(MessagePartType.DIFF);
+        expect(diffPart?.rows.length).toBeGreaterThan(0);
+
+        expect(renderMessageLines(report, parts, 120)).toMatchSnapshot();
+      });
+    });
+
+    it('notes when the whitespace-lenient fallback was used', async () => {
+      await withoutFormatting(async () => {
+        // Tab-indented on disk so only the whole-line fallback can apply; the
+        // stable file name keeps the rendered snapshot from churning.
+        const filePath = path.join(tmpDir, 'render-whitespace.txt');
+        fakeFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
+
+        const result = expectOk(
+          await replaceInFile.handle({
+            input: {
+              filePath,
+              oldString: '  return 1;',
+              newString: '  return 2;',
+            },
+            channel,
+            signal,
+            agent,
+          })
+        );
+
+        const report = replaceInFile.outputToString({
+          output: result.data.data,
+          channel,
+          context: result.data.context!,
+          agent,
+        });
+        expect(report).toContain(
+          'Matched ignoring per-line indentation; whole lines were replaced and re-indented.'
+        );
+        expect(report).not.toContain('```');
+
+        const parts = replaceInFile.outputToParts!({
+          output: result.data.data,
+          channel,
+          context: result.data.context!,
+          agent,
+        });
+
+        expect(renderMessageLines(report, parts, 120)).toMatchSnapshot();
+      });
     });
   });
 });
