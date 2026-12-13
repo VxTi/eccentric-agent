@@ -136,7 +136,7 @@ function parseServerConfig(
       sourcePath,
     };
   } catch (err) {
-    failed.push({ name, reason: failureReason(err), sourcePath });
+    failed.push({ name, reason: makeErrorMessage(err), sourcePath });
     return undefined;
   }
 }
@@ -216,14 +216,14 @@ const FAILURE_HINTS: Array<{ pattern: RegExp; hint: string }> = [
   },
 ];
 
-export function failureReason(err: unknown): string {
-  const message = causeChainMessage(err);
+export function makeErrorMessage(err: unknown): string {
+  const message = composeErrorStack(err);
   const hint = FAILURE_HINTS.find(({ pattern }) => pattern.test(message))?.hint;
 
   return isNil(hint) ? message : `${message} (${hint})`;
 }
 
-function causeChainMessage(err: unknown): string {
+function composeErrorStack(err: unknown): string {
   const messages: string[] = [];
   const seen = new Set<unknown>();
   let current: unknown = err;

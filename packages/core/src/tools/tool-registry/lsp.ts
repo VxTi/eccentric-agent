@@ -17,7 +17,6 @@ import {
   type codeActionSchema,
   type completionItemSchema,
   type completionListSchema,
-  failureReason,
   type hoverSchema,
   isMethodNotFound,
   type locationLinkSchema,
@@ -33,6 +32,7 @@ import {
   type LanguageServer,
 } from '../../lsp';
 import { createTool } from '../tool-definition';
+import { makeErrorMessage } from '../../mcp';
 import {
   applyTextEdits,
   applyWorkspaceEdit,
@@ -78,7 +78,7 @@ export const lsp = createTool({
         await agent.activateLspServer(TYPESCRIPT_SERVER_NAME);
         server = agent.lspRegistry.activeServer(TYPESCRIPT_SERVER_NAME);
       } catch (err) {
-        return Result.Error(failureReason(err));
+        return Result.Error(makeErrorMessage(err));
       }
     }
     if (!server.hasValue()) {
@@ -282,7 +282,7 @@ export const lsp = createTool({
         }
       }
     } catch (err) {
-      return Result.Error(failureReason(err));
+      return Result.Error(makeErrorMessage(err));
     }
   },
 

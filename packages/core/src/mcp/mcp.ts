@@ -1,5 +1,9 @@
 import type { mcp } from './types';
-import type { PromiseResult } from '@eccentric-agent/utils';
+import {
+  getErrorMessage,
+  type PromiseResult,
+  Result,
+} from '@eccentric-agent/utils';
 import {
   applyMiddlewares,
   Client,
@@ -13,12 +17,10 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { isNil } from '@vxti/typed';
 import { first } from 'lodash-es';
 import { EventEmitter } from 'node:events';
-import { debug } from '../events/emitters/messaging';
-import { Result } from '@eccentric-agent/utils';
+import { debug } from '../events';
 import {
   discoverMcpConfigs,
   emitFailedConfigs,
-  failureReason,
   type DisabledMcpConfig,
   type McpInitFailure,
 } from './discovery';
@@ -50,7 +52,7 @@ export async function loadMcpConfig(
     } else {
       failures.push({
         name,
-        reason: failureReason(mcpResult.error),
+        reason: getErrorMessage(mcpResult.error),
         sourcePath,
       });
     }

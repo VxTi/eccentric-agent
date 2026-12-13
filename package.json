@@ -7,11 +7,11 @@
     "lint": "eslint --fix \"./packages/**/src/**/*.{ts,tsx}\" --cache",
     "lint:ci": "eslint \"./packages/**/src/**/*.{ts,tsx}\" --cache --max-warnings 0",
     "test": "pnpm -r --parallel --workspace-concurrency=3 test",
-    "check:types": "pnpm -r check:types && pnpm run clean",
+    "check:types": "pnpm -r check:types",
     "clean": "pnpm -r run --parallel clean",
     "start": "pnpm --filter @eccentric-agent/tui start",
     "check:circular": "pnpm -r --parallel check:circular",
-    "sanity": "pnpm run lint && pnpm run check:types && pnpm run check:circular && pnpm run test",
+    "sanity": "pnpm run lint && pnpm run check:types && pnpm run check:circular && pnpm run test && npm run clean",
     "build": "tsx build.ts"
   },
   "devDependencies": {

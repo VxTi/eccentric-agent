@@ -1,6 +1,5 @@
 export {
   discoverLspServers,
-  failureReason,
   isServerAvailable,
   resolveCommandPath,
   TYPESCRIPT_SERVER_NAME,

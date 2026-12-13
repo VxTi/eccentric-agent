@@ -37,7 +37,7 @@ vi.mock('node:fs/promises', async importOriginal => {
   return fakeNodeFsPromisesModule(actual);
 });
 
-import { discoverMcpConfigs, failureReason } from './discovery';
+import { discoverMcpConfigs, makeErrorMessage } from './discovery';
 
 function writeMcpConfig(servers: Record<string, unknown>): void {
   fakeFs.files.set(mcpFilePath, JSON.stringify({ mcpServers: servers }));
@@ -60,7 +60,7 @@ describe('failureReason', () => {
     const cause = new Error('connect ECONNREFUSED 127.0.0.1:8080');
     const err = new TypeError('fetch failed', { cause });
 
-    expect(failureReason(err)).toBe(
+    expect(makeErrorMessage(err)).toBe(
       'fetch failed: connect ECONNREFUSED 127.0.0.1:8080 (the server may not be running or the port may be wrong)'
     );
   });
@@ -70,7 +70,7 @@ describe('failureReason', () => {
     const middle = new Error('request failed', { cause: root });
     const err = new TypeError('fetch failed', { cause: middle });
 
-    expect(failureReason(err)).toBe(
+    expect(makeErrorMessage(err)).toBe(
       'fetch failed: request failed: getaddrinfo ENOTFOUND api.example.com (host not found — check the URL and DNS)'
     );
   });
@@ -79,7 +79,7 @@ describe('failureReason', () => {
     const cause = new Error('unable to verify the first certificate');
     const err = new TypeError('fetch failed', { cause });
 
-    expect(failureReason(err)).toBe(
+    expect(makeErrorMessage(err)).toBe(
       'fetch failed: unable to verify the first certificate (TLS certificate could not be verified)'
     );
   });
@@ -87,7 +87,7 @@ describe('failureReason', () => {
   it('hints at PATH issues for missing stdio commands', () => {
     const err = new Error('spawn some-server ENOENT');
 
-    expect(failureReason(err)).toBe(
+    expect(makeErrorMessage(err)).toBe(
       'spawn some-server ENOENT (command not found — check it is installed and on your PATH)'
     );
   });
@@ -95,19 +95,19 @@ describe('failureReason', () => {
   it('hints at authentication problems for 401 responses', () => {
     const err = new Error('HTTP 401 Unauthorized');
 
-    expect(failureReason(err)).toBe(
+    expect(makeErrorMessage(err)).toBe(
       'HTTP 401 Unauthorized (authentication failed — check headers or OAuth configuration)'
     );
   });
 
   it('returns plain messages without a hint unchanged', () => {
     expect(
-      failureReason(new Error('MCP server did not connect within 30s'))
+      makeErrorMessage(new Error('MCP server did not connect within 30s'))
     ).toBe('MCP server did not connect within 30s');
   });
 
   it('stringifies non-Error values', () => {
-    expect(failureReason('boom')).toBe('boom');
+    expect(makeErrorMessage('boom')).toBe('boom');
   });
 });
 

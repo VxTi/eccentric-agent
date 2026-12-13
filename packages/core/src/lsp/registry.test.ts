@@ -14,8 +14,6 @@ vi.mock('./discovery', () => ({
   discoverLspServers: discoverMock,
   isServerAvailable: availableMock,
   resolveCommandPath: resolveMock,
-  failureReason: (err: unknown) =>
-    err instanceof Error ? err.message : String(err),
 }));
 
 vi.mock('./server', () => ({

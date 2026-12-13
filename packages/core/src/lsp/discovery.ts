@@ -1,3 +1,4 @@
+import { getErrorMessage } from '@eccentric-agent/utils';
 import { isNil, isNotNil } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -64,7 +65,7 @@ export async function discoverLspServers(
       // inside it cannot be trusted.
       failures.push({
         name: file.filePath,
-        reason: failureReason(file.error),
+        reason: getErrorMessage(file.error),
         sourcePath: file.filePath,
       });
       return;
@@ -214,8 +215,4 @@ export function isServerAvailable(
   cwd: string
 ): boolean {
   return isNotNil(resolveCommandPath(definition.command, cwd));
-}
-
-export function failureReason(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

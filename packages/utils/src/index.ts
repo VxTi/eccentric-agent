@@ -15,3 +15,4 @@ export * from './colors';
 export * from './env';
 export * from './message-utils';
 export * from './optional';
+export * from './error';

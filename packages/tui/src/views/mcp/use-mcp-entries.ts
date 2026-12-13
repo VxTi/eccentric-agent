@@ -1,7 +1,7 @@
 import { useEffect, useState, useTransition } from 'react';
 import {
   AgentEvents,
-  failureReason,
+  makeErrorMessage,
   type DisabledMcpConfig,
   type McpInitFailure,
   type MCP,
@@ -46,7 +46,7 @@ export async function buildMcpEntries(
           name: mcp.params.name,
           status: 'failed',
           tools: [],
-          failure: failureReason(err),
+          failure: makeErrorMessage(err),
           sourcePath: mcp.params.sourcePath,
         };
       }

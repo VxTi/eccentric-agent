@@ -1,8 +1,11 @@
 import { isNil, isNotNil } from '@vxti/typed';
-import { optional, type Optional } from '@eccentric-agent/utils';
+import {
+  getErrorMessage,
+  optional,
+  type Optional,
+} from '@eccentric-agent/utils';
 import {
   discoverLspServers,
-  failureReason,
   isServerAvailable,
   resolveCommandPath,
 } from './discovery';
@@ -135,8 +138,11 @@ export class LspRegistry {
       this._states.set(name, { status: 'active' });
       this._onStateChange?.();
     } catch (err) {
-      this._states.set(name, { status: 'failed', failure: failureReason(err) });
-      throw err instanceof Error ? err : new Error(failureReason(err));
+      this._states.set(name, {
+        status: 'failed',
+        failure: getErrorMessage(err),
+      });
+      throw err instanceof Error ? err : new Error(getErrorMessage(err));
     } finally {
       this._inFlight.delete(name);
     }
@@ -145,7 +151,7 @@ export class LspRegistry {
   private _onServerFailed(name: string, err: unknown): void {
     if (this._closing) return;
     this._servers.delete(name);
-    this._states.set(name, { status: 'failed', failure: failureReason(err) });
+    this._states.set(name, { status: 'failed', failure: getErrorMessage(err) });
     this._onStateChange?.();
   }
 
