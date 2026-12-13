@@ -221,6 +221,9 @@ importers:
       '@types/react':
         specifier: ^19.3.1
         version: 19.3.3
+      '@vitejs/plugin-react':
+        specifier: ^6.0.2
+        version: 6.0.2(vite@8.0.14(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       '@vxti/typed':
         specifier: ^1.1.0
         version: 1.1.0

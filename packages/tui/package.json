@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "vite-node src/main.tsx",
     "check:types": "tsc -p tsconfig.json --noEmit",
     "check:circular": "madge --ts-config tsconfig.json --circular --extensions ts --exclude '(\\.\\.test\\.ts|\\.gen\\.ts)' src/index.ts src/main.tsx src/__testutils__/index.ts",
     "test": "vitest run -u"

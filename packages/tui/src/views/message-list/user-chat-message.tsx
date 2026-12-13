@@ -13,6 +13,7 @@ export function UserChatMessage({ message }: BaseProps<UserMessage>) {
       flexDirection="row"
       flexShrink={0}
       marginBottom={1}
+      paddingY={1}
       paddingLeft={1}
       paddingRight={1}
       backgroundColor={Color.HOVER_BG}

@@ -8,7 +8,7 @@
     "lint:ci": "eslint --fix \"./packages/**/src/**/*.{ts,tsx}\" --cache --max-warnings 0",
     "test": "pnpm -r --parallel --workspace-concurrency=3 test",
     "check:types": "pnpm -r --parallel check:types",
-    "start": "vite-node packages/tui/src/main.tsx",
+    "start": "pnpm --filter @eccentric-agent/tui start",
     "check:circular": "pnpm -r --parallel check:circular",
     "sanity": "pnpm run lint && pnpm run check:types && pnpm run check:circular && pnpm run test",
     "build": "tsx build.ts"
@@ -19,6 +19,7 @@
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.1",
+    "@vitejs/plugin-react": "^6.0.2",
     "@vxti/typed": "^1.1.0",
     "ai": "^7.1.1",
     "esbuild": "^0.28.2",
