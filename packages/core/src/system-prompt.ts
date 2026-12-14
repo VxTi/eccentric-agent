@@ -14,6 +14,7 @@ import {
 } from '@vxti/typed';
 import { first, compact } from 'lodash-es';
 import fs from 'node:fs';
+import { resolve } from 'node:path';
 import { CONSTANT_SYSTEM_PROMPT, DEFAULT_SYSTEM_PROMPT } from './constants';
 import { isJetbrainsHostEditor } from '@eccentric-agent/utils';
 
@@ -273,5 +274,7 @@ async function loadAgentFile({
   const firstFile = first(agentFile);
   if (isNil(firstFile)) return DEFAULT_SYSTEM_PROMPT;
 
-  return fs.readFileSync(firstFile, 'utf-8');
+  // glob reports paths relative to `cwd`; reading must resolve against the same
+  // base, not the process cwd, which differs under embedded hosts (ACP, IDEs).
+  return fs.readFileSync(resolve(cwd, firstFile), 'utf-8');
 }
