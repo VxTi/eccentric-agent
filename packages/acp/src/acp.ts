@@ -15,6 +15,7 @@ import {
   type SessionUpdate,
   type Stream,
   type ToolCallStatus,
+  type ToolKind,
 } from '@agentclientprotocol/sdk';
 import {
   Agent,
@@ -35,7 +36,7 @@ import {
   MessageType,
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
-import { isNil, isNotNil, type NonEmptyArray } from '@vxti/typed';
+import { isNil, isNotNil, isNonEmptyString, type NonEmptyArray } from '@vxti/typed';
 import { log } from './logger';
 import { AcpStopReason, type AcpAgentFactory } from './types';
 
@@ -51,7 +52,10 @@ export interface AcpParams {
 
 interface AcpSession {
   agent: Agent;
+  /** Aborted only when the client connection drops, never by a turn cancel. */
   controller: AbortController;
+  /** Live turn controllers; a cancel interrupts all of them at once. */
+  pending: Set<AbortController>;
   /** Tail of the per-session turn chain: concurrent prompts never interleave. */
   turns: Promise<unknown>;
 }
@@ -123,6 +127,7 @@ export class ACP {
       this.sessions.set(instance.sessionId, {
         agent: instance,
         controller,
+        pending: new Set(),
         turns: Promise.resolve(),
       });
       log(
@@ -140,7 +145,10 @@ export class ACP {
     this.app.onNotification('session/cancel', ctx => {
       log('session/cancel', 'sessionId', ctx.params.sessionId);
       const session = this.sessions.get(ctx.params.sessionId);
-      if (isNotNil(session)) session.controller.abort();
+      if (isNil(session)) return;
+      // Every live turn is interrupted, queued ones included; a prompt sent
+      // after the cancel ran is untouched and starts a fresh turn.
+      session.pending.forEach(turn => turn.abort());
     });
   }
 
@@ -166,20 +174,25 @@ export class ACP {
       ctx.params.prompt.length
     );
 
+    const turn = new AbortController();
+    session.pending.add(turn);
     const previous = session.turns;
-    const turn = previous.then(() => this.runTurn(session, ctx));
+    const run = previous.then(() => this.runTurn(session, ctx, turn));
     // Keep the chain alive even when a turn fails, so later prompts still run.
-    session.turns = turn.catch(() => undefined);
-    return turn;
+    session.turns = run
+      .catch(() => undefined)
+      .finally(() => session.pending.delete(turn));
+    return run;
   }
 
   private async runTurn(
     session: AcpSession,
-    ctx: AgentRequestContext<PromptRequest>
+    ctx: AgentRequestContext<PromptRequest>,
+    turn: AbortController
   ): Promise<PromptResponse> {
-    // The turn may have been queued behind another one when the session was
-    // cancelled; never start a turn for an aborted session.
-    if (session.controller.signal.aborted) {
+    // The turn may have been queued when the session was cancelled; never
+    // start a turn that was cancelled before it began.
+    if (turn.signal.aborted) {
       log(
         'session/prompt',
         'sessionId',
@@ -191,6 +204,11 @@ export class ACP {
     }
 
     const instance = session.agent;
+    // Core's agent discards the interrupted turn and returns to idle, so the
+    // session accepts prompts again after a cancel.
+    const onInterruptRequest = (): void => instance.cancelStreaming();
+    turn.signal.addEventListener('abort', onInterruptRequest, { once: true });
+
     const forwarded = new Map<string, number>();
     const announcedToolCalls = new Set<string>();
     const pendingNotifications = new Set<Promise<void>>();
@@ -237,7 +255,9 @@ export class ACP {
       if (delta.length === 0) return;
 
       forwarded.set(message.id, forwardedLength + delta.length);
-      track(this.notifyChunk(ctx.client, instance.sessionId, delta));
+      track(
+        this.notifyChunk(ctx.client, instance.sessionId, message.id, delta)
+      );
     };
     const onInterrupted = (): void => {
       stopReason = AcpStopReason.CANCELLED;
@@ -269,6 +289,7 @@ export class ACP {
       // reach the client in emission order.
       await Promise.allSettled([...pendingNotifications]);
     } finally {
+      turn.signal.removeEventListener('abort', onInterruptRequest);
       instance.off(AgentEvents.MESSAGE, forwardMessage);
       offGlobalMessages();
       offInputRequests();
@@ -288,12 +309,14 @@ export class ACP {
   private async notifyChunk(
     client: AgentContext,
     sessionId: string,
+    messageId: string,
     text: string
   ): Promise<void> {
     await client.notify('session/update', {
       sessionId,
       update: {
         sessionUpdate: 'agent_message_chunk',
+        messageId,
         content: { type: 'text', text },
       },
     });
@@ -372,6 +395,7 @@ export class ACP {
           sessionUpdate: 'tool_call',
           toolCallId: message.id,
           name: message.toolCallId,
+          kind: toolKind(message.toolCallId),
           title: message.content,
           status,
         };
@@ -399,9 +423,22 @@ function isForwardable(
 
 function userText(prompt: ContentBlock[]): string {
   return prompt
-    .filter(block => block.type === 'text')
-    .map(block => block.text)
+    .map(blockToText)
+    .filter(text => isNonEmptyString(text))
     .join('\n');
+}
+
+function blockToText(block: ContentBlock): string | undefined {
+  switch (block.type) {
+    case 'text':
+      return block.text;
+    case 'resource_link':
+      // Baseline agents MUST accept resource_link blocks; the referenced file
+      // is readable by the agent itself, so a link line preserves the intent.
+      return `- [${block.title ?? block.name}](${block.uri})`;
+    default:
+      return undefined;
+  }
 }
 
 type InputResponseOptions =
@@ -429,4 +466,23 @@ function toPermissionOption(
 function toolCallStatus(message: ToolCallMessage): ToolCallStatus {
   if (message.loading === true) return 'in_progress';
   return message.failure ? 'failed' : 'completed';
+}
+
+/** Core tools carry no category metadata, so the coarse ACP kind is derived
+ *  from the internal name; anything unmapped renders as `other`. */
+const TOOL_KINDS: Record<string, ToolKind> = {
+  create_file: 'edit',
+  replace_in_file: 'edit',
+  read_file: 'read',
+  screen_capture: 'read',
+  grep: 'search',
+  find_file: 'search',
+  find_in_file: 'search',
+  web_search: 'search',
+  shell: 'execute',
+  web_fetch: 'fetch',
+};
+
+function toolKind(internalName: string): ToolKind {
+  return TOOL_KINDS[internalName] ?? 'other';
 }

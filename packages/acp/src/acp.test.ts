@@ -52,7 +52,7 @@ class FakeAgent extends EventEmitter {
   private readonly _script: string[];
   private readonly _noise: Message[];
   private readonly _tools: Message[];
-  private readonly _hold: boolean;
+  private _hold: boolean;
   private readonly _inputRequest?: FakeAgentProps['inputRequest'];
   private _release?: () => void;
 
@@ -103,6 +103,8 @@ class FakeAgent extends EventEmitter {
       });
     }
     if (this._hold) {
+      // Hold is one-shot: a later prompt on the same fake must complete.
+      this._hold = false;
       await new Promise<void>(resolve => {
         this._release = resolve;
       });
@@ -113,6 +115,10 @@ class FakeAgent extends EventEmitter {
   interrupt(): void {
     this.emit(AgentEvents.TURN_INTERRUPTED);
     this._release?.();
+  }
+
+  cancelStreaming(): void {
+    this.interrupt();
   }
 }
 
@@ -254,11 +260,12 @@ function toolCallMessage(props: {
   content: string;
   loading: boolean;
   failure?: boolean;
+  toolCallId?: string;
 }): Message {
   return {
     type: MessageType.TOOL_CALL,
     id: props.id,
-    toolCallId: 'read_file',
+    toolCallId: props.toolCallId ?? 'read_file',
     content: props.content,
     loading: props.loading,
     failure: props.failure,
@@ -386,6 +393,75 @@ describe('ACP.session/prompt', () => {
     close();
   });
 
+  it('includes resource_link blocks as link lines in the submitted message', async () => {
+    const { agent, fakes, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [
+        { type: 'text', text: 'look at this' },
+        {
+          type: 'resource_link',
+          uri: 'file:///tmp/notes.md',
+          name: 'notes.md',
+          title: 'Notes',
+        },
+      ],
+    });
+
+    expect(requireFake(fakes).received).toEqual([
+      'look at this\n- [Notes](file:///tmp/notes.md)',
+    ]);
+    close();
+  });
+
+  it('falls back to the name when a resource_link carries no title', async () => {
+    const { agent, fakes, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [
+        {
+          type: 'resource_link',
+          uri: 'file:///tmp/notes.md',
+          name: 'notes.md',
+        },
+      ],
+    });
+
+    expect(requireFake(fakes).received).toEqual([
+      '- [notes.md](file:///tmp/notes.md)',
+    ]);
+    close();
+  });
+
+  it('labels the chunks of one assistant message with a shared messageId', async () => {
+    const { agent, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    const messageIds = new Set(
+      updates
+        .map(update => update.update)
+        .filter(
+          update => update.sessionUpdate === 'agent_message_chunk'
+        )
+        .map(update => update.messageId)
+    );
+    expect(messageIds.size).toBe(1);
+    expect([...messageIds][0]).toBeTruthy();
+    close();
+  });
+
   it.each`
     type                         | id          | content
     ${MessageType.USER}          | ${'user-1'} | ${'echoed user text'}
@@ -443,6 +519,7 @@ describe('ACP.session/prompt', () => {
         sessionUpdate: 'tool_call',
         toolCallId: 'call-1',
         name: 'read_file',
+        kind: 'read',
         title: 'read AGENTS.md',
         status: 'in_progress',
       },
@@ -458,6 +535,35 @@ describe('ACP.session/prompt', () => {
         ],
       },
     ]);
+    close();
+  });
+
+  it('reports an unmapped tool with the other kind', async () => {
+    const { agent, updates, close } = makeHarness(fake => ({
+      ...fake,
+      script: [],
+      tools: [
+        toolCallMessage({
+          id: 'call-1',
+          toolCallId: 'save_memory',
+          content: 'saving memory',
+          loading: true,
+        }),
+      ],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    expect(toolUpdatesOf(updates)[0]).toMatchObject({
+      sessionUpdate: 'tool_call',
+      name: 'save_memory',
+      kind: 'other',
+    });
     close();
   });
 
@@ -636,26 +742,34 @@ describe('ACP.session/prompt', () => {
     close();
   });
 
-  it('aborts the session controller on session/cancel and resolves cancelled', async () => {
-    const { agent, props, close } = makeHarness(fake => ({
+  it('interrupts the running turn on session/cancel and keeps the session usable', async () => {
+    const { agent, fakes, props, close } = makeHarness(fake => ({
       ...fake,
       hold: true,
     }));
     await initialize(agent);
     const sessionId = await newSession(agent);
+    const fake = requireFake(fakes);
     expect(props).toHaveLength(1);
-    const signal = props[0]!.signal;
+    const lifetimeSignal = props[0]!.signal;
 
-    const turn = agent.request('session/prompt', {
+    const first = agent.request('session/prompt', {
       sessionId,
-      prompt: [{ type: 'text', text: 'hi' }],
+      prompt: [{ type: 'text', text: 'first' }],
     });
+    await vi.waitFor(() => expect(fake.streaming).toBe(true));
     await agent.notify('session/cancel', { sessionId });
-    await vi.waitFor(() => expect(signal.aborted).toBe(true));
 
-    const response = await turn;
+    expect((await first).stopReason).toBe('cancelled');
+    expect(lifetimeSignal.aborted).toBe(false);
 
-    expect(response.stopReason).toBe('cancelled');
+    const second = await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'second' }],
+    });
+
+    expect(second.stopReason).toBe('end_turn');
+    expect(fake.received).toEqual(['first', 'second']);
     close();
   });
 
@@ -681,32 +795,6 @@ describe('ACP.session/prompt', () => {
 
     expect((await first).stopReason).toBe('cancelled');
     expect((await second).stopReason).toBe('cancelled');
-    close();
-  });
-
-  it('resolves cancelled for a prompt on an already-cancelled session without submitting', async () => {
-    const { agent, fakes, close } = makeHarness(fake => ({
-      ...fake,
-      hold: true,
-    }));
-    await initialize(agent);
-    const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
-
-    const first = agent.request('session/prompt', {
-      sessionId,
-      prompt: [{ type: 'text', text: 'first' }],
-    });
-    await vi.waitFor(() => expect(fake.streaming).toBe(true));
-    await agent.notify('session/cancel', { sessionId });
-    await first;
-
-    const response = await agent.request('session/prompt', {
-      sessionId,
-      prompt: [{ type: 'text', text: 'second' }],
-    });
-
-    expect(response.stopReason).toBe('cancelled');
     expect(fake.received).toEqual(['first']);
     close();
   });
