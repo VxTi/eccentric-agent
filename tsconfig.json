@@ -3,6 +3,7 @@
   "references": [
     { "path": "./packages/utils" },
     { "path": "./packages/core" },
+    { "path": "./packages/acp" },
     { "path": "./packages/tui" }
   ]
 }
