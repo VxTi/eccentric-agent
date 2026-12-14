@@ -239,24 +239,46 @@ pnpm run check:circular # madge, circular import check
 ### Layout
 
 ```
-src/
-  main.tsx                    entry point: load env, mount the Ink app
-  lib/
-    agent/                    the agent itself
-      agent.ts                one turn: stream, tools, interrupt, compaction
-      agent-base.ts           config, skills, MCP registration, status flags
-      inference.ts            model catalog, complexity tiers, structured output
-      system-prompt.ts        assembles the prompt from AGENTS.md + fragments
-      context-store.ts        conversation history and elision of stale reads
-      sub-agent.ts            delegated task agents
-      mcp/                    MCP client, transports, OAuth provider
-      skills/                 discovery, front-matter parsing, activation state
-      tools/                  tool registry (filesystem, shell, web, tasks, MCP)
-    events/                   cross-cutting pub/sub (tokens, messages, input)
-    state/                    Redux Toolkit store and slices
-    input/                    `@file` and `/command` suggestion engine
-  rendering/                  Ink components: bars, message list, markdown, mouse
+packages/
+  core/                    Agent core — no rendering
+    src/
+      agent.ts, agent-base.ts, sub-agent.ts
+      tools/               Tool registry (core.ts, delegate-task, file-system/, mcp/, lsp.ts, ...)
+      mcp/                 MCP client, discovery, oauth-provider
+      lsp/                 LSP server registry and discovery
+      skills/              Skill discovery, parser, activation
+      models/              Model catalogue and providers (tensorx, local)
+      rag/                 Retrieval-augmented generation (file-retrieval)
+      config/              Config discovery
+      memory, context-store, context-compaction, system-prompt, inference
+      events/              Event bus, notifiers and emitters
+      screen-capture/      Screen capturers (darwin, linux, windows)
+      constants.ts         System prompts and core constants
+      index.ts             Public barrel (@eccentric-agent/core)
+    __testutils__/         Core test fixtures (agent-fixtures, message-fixtures, ...)
+  tui/                     Ink UI layer (@eccentric-agent/tui)
+    src/
+      main.tsx             Entry point
+      components/primitives/ button, text-input, scroll-list, ...
+      views/               diff, mcp, lsp, message-list, option-dialog
+      hooks/               use-git-diff, use-git-info, use-wheel-scroll, ...
+      context/             React contexts (agent, user-input, input-event, git-info)
+      input/               Keyboard input handling (handle-input.ts), suggestions
+      state/               Redux store and slices (app.ts, message-history-slice.ts)
+      terminal-markdown-renderer/
+      diff-renderer.ts
+      constants.ts         UI symbols and key combos
+      __testutils__/       Rendering fixtures, mouse helpers
+  utils/                   Pure helpers (@eccentric-agent/utils)
+    src/
+      fs, git, diff-utils, unified-diff, string-utils, bitset, message-utils,
+      async-util, editor-utils, optional.ts, result.ts, env.ts, colors.ts
+      types/               Shared types (messages.ts, status-codes.ts, common.ts)
+      __testutils__/       Shared test utilities (fake-fs.ts, numbered-text.ts)
 ```
+
+Dependencies only flow `tui → core → utils`, never in reverse. Cross-package
+imports go through the `@eccentric-agent/<pkg>` package exports.
 
 The UI is React rendered to the terminal by [Ink](https://github.com/vadimdemedes/ink), and inference runs through the
 [AI SDK](https://ai-sdk.dev) with streaming, tool calls, and reasoning tokens.

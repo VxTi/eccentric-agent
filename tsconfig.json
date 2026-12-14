@@ -1,32 +1,8 @@
 {
-  "extends": ["@vxti/typed/tsconfig.strict.json"],
-  "compilerOptions": {
-    "target": "esnext",
-    "useDefineForClassFields": true,
-    "module": "ESNext",
-    "lib": ["ESNext", "DOM", "DOM.Iterable"],
-    "jsx": "react-jsx",
-    "skipLibCheck": true,
-
-    /* Bundler mode */
-    "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noEmit": true,
-
-    /* Linting */
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "types": ["node"],
-    "paths": {
-      "@/utils": ["./src/lib/utils"],
-      "@/utils/*": ["./src/lib/utils/*"],
-      "@__testutils__/*": ["./src/__testutils__/*"],
-      "@__testutils__": ["./src/__testutils__"]
-    }
-  },
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "files": [],
+  "references": [
+    { "path": "./packages/utils" },
+    { "path": "./packages/core" },
+    { "path": "./packages/tui" }
+  ]
 }

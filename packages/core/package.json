@@ -1,0 +1,37 @@
+{
+  "name": "@eccentric-agent/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:types": "tsc -b",
+    "check:circular": "madge --ts-config tsconfig.json --circular --extensions ts --exclude '(\\.\\.test\\.ts|\\.gen\\.ts)' src/index.ts src/__testutils__/index.ts",
+    "test": "vitest run -u",
+    "clean": "rm -rf dist"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./__testutils__": "./src/__testutils__/index.ts",
+    "./__testutils__/*": "./src/__testutils__/*.ts"
+  },
+  "dependencies": {
+    "@eccentric-agent/utils": "workspace:*",
+    "ai": "catalog:",
+    "@ai-sdk/openai-compatible": "^3.0.100",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@tavily/core": "1.0.0",
+    "@vxti/typed": "catalog:",
+    "chalk": "catalog:",
+    "lodash-es": "catalog:",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-frontmatter": "^2.0.1",
+    "micromark-extension-frontmatter": "^2.0.0",
+    "minisearch": "^7.2.0",
+    "uuid": "catalog:",
+    "yaml": "^2.9.1",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/lodash-es": "catalog:"
+  }
+}

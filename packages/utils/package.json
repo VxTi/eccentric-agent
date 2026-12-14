@@ -1,0 +1,28 @@
+{
+  "name": "@eccentric-agent/utils",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:types": "tsc -b",
+    "check:circular": "madge --ts-config tsconfig.json --circular --extensions ts --exclude '(\\.\\.test\\.ts|\\.gen\\.ts)' src/index.ts src/__testutils__/index.ts",
+    "test": "vitest run -u",
+    "clean": "rm -rf dist"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./__testutils__": "./src/__testutils__/index.ts",
+    "./__testutils__/*": "./src/__testutils__/*.ts"
+  },
+  "dependencies": {
+    "@vxti/typed": "catalog:",
+    "chalk": "catalog:",
+    "cli-highlight": "catalog:",
+    "diff": "^9.0.0",
+    "lodash-es": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/lodash-es": "catalog:"
+  }
+}

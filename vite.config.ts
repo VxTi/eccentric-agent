@@ -7,6 +7,7 @@ export default defineConfig({
     tsconfigPaths: true
   },
   test: {
+    include: ['packages/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
     pool: 'forks',
     environment: 'node',
     isolate: true,

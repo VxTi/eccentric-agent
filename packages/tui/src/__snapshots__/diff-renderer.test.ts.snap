@@ -1,0 +1,33 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`DiffRenderer > renderDiff > should render a side-by-side diff correctly 1`] = `
+"1   line 1                             │ 1   line 1                            
+2 - line 2                             │ 2 + line A                            
+3   line 3                             │ 3   line 3                            
+                                       │ 4 + line 4                            "
+`;
+
+exports[`DiffRenderer > replace_in_file output rendering > attaches the diff as a part and renders it beside the headline 1`] = `
+[
+  "Edited render-diff.txt",
+  " ",
+  "   ——————————————————————————————————————————————————————— │    ———————————————————————————————————————————————————————",
+  " 3   line 3                                                │  3   line 3                                               ",
+  " 4   line 4                                                │  4   line 4                                               ",
+  " 5 - line 5                                                │  5 + REPLACED                                             ",
+  " 6   line 6                                                │  6   line 6                                               ",
+  " 7   line 7                                                │  7   line 7                                               ",
+  "   ——————————————————————————————————————————————————————— │    ———————————————————————————————————————————————————————",
+]
+`;
+
+exports[`DiffRenderer > replace_in_file output rendering > notes when the whitespace-lenient fallback was used 1`] = `
+[
+  "Edited render-whitespace.txt",
+  " Matched ignoring per-line indentation; whole lines were replaced and re-indented.",
+  " ",
+  "1   function f() {                                         │ 1   function f() {                                        ",
+  "2 - 	return 1;                                             │ 2 + 	return 2;                                            ",
+  "3   }                                                      │ 3   }                                                     ",
+]
+`;
