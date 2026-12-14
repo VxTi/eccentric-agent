@@ -7,7 +7,7 @@ import {
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
 import type { Agent } from '@eccentric-agent/core';
-import { AgentEvents } from '@eccentric-agent/core';
+import { AgentEvents, emitEvent, EventName } from '@eccentric-agent/core';
 import {
   type Message,
   MessageType,
@@ -26,6 +26,8 @@ interface FakeAgentProps {
   script?: string[];
   /** Messages emitted before the scripted deltas, to exercise filtering. */
   noise?: Message[];
+  /** Tool-call lifecycle messages emitted after the noise, before the text. */
+  tools?: Message[];
   /** Keeps `submitMessage` pending until `interrupt` resolves it. */
   hold?: boolean;
 }
@@ -36,6 +38,7 @@ class FakeAgent extends EventEmitter {
   private _streaming = false;
   private readonly _script: string[];
   private readonly _noise: Message[];
+  private readonly _tools: Message[];
   private readonly _hold: boolean;
   private _release?: () => void;
 
@@ -44,12 +47,14 @@ class FakeAgent extends EventEmitter {
     sessionId,
     script = [],
     noise = [],
+    tools = [],
     hold = false,
   }: FakeAgentProps) {
     super();
     this.sessionId = sessionId ?? crypto.randomUUID();
     this._script = script;
     this._noise = noise;
+    this._tools = tools;
     this._hold = hold;
     signal.addEventListener('abort', () => this.interrupt(), { once: true });
   }
@@ -62,6 +67,9 @@ class FakeAgent extends EventEmitter {
     this.received.push(message);
     this._streaming = true;
     this._noise.forEach(noise => this.emit(AgentEvents.MESSAGE, noise));
+    // Tool channels emit on the process-wide bus, not the agent instance, so
+    // the fakes mirror that split.
+    this._tools.forEach(tool => emitEvent(EventName.AGENT_MESSAGE, tool));
     let content = '';
     const id = crypto.randomUUID();
     for (const delta of this._script) {
@@ -192,6 +200,33 @@ function textChunksOf(updates: SessionNotification[]): string[] {
     const content = update.update.content;
     return content.type === 'text' ? [content.text] : [];
   });
+}
+
+function toolUpdatesOf(updates: SessionNotification[]) {
+  return updates
+    .map(update => update.update)
+    .filter(
+      (update): update is Extract<typeof update, { toolCallId: string }> =>
+        'toolCallId' in update
+    );
+}
+
+/** A tool-call lifecycle message as core emits it: start (`loading: true`)
+ *  followed by completion, both sharing one per-call id. */
+function toolCallMessage(props: {
+  id: string;
+  content: string;
+  loading: boolean;
+  failure?: boolean;
+}): Message {
+  return {
+    type: MessageType.TOOL_CALL,
+    id: props.id,
+    toolCallId: 'read_file',
+    content: props.content,
+    loading: props.loading,
+    failure: props.failure,
+  };
 }
 
 function requireFake(fakes: FakeAgent[]): FakeAgent {
@@ -326,6 +361,87 @@ describe('ACP.session/prompt', () => {
       close();
     }
   );
+
+  it('forwards tool-call messages as tool_call and tool_call_update notifications', async () => {
+    const { agent, updates, close } = makeHarness(fake => ({
+      ...fake,
+      script: ['done'],
+      tools: [
+        toolCallMessage({
+          id: 'call-1',
+          content: 'read AGENTS.md',
+          loading: true,
+        }),
+        toolCallMessage({
+          id: 'call-1',
+          content: 'read AGENTS.md',
+          loading: false,
+        }),
+      ],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    const response = await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    expect(response.stopReason).toBe('end_turn');
+    expect(toolUpdatesOf(updates)).toEqual([
+      {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'call-1',
+        name: 'read_file',
+        title: 'read AGENTS.md',
+        status: 'in_progress',
+      },
+      {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'call-1',
+        name: 'read_file',
+        title: 'read AGENTS.md',
+        status: 'completed',
+      },
+    ]);
+    close();
+  });
+
+  it('reports a failed tool call with the failed status', async () => {
+    const { agent, updates, close } = makeHarness(fake => ({
+      ...fake,
+      script: ['answer'],
+      tools: [
+        toolCallMessage({
+          id: 'call-1',
+          content: 'read AGENTS.md',
+          loading: true,
+        }),
+        toolCallMessage({
+          id: 'call-1',
+          content: 'permission denied',
+          loading: false,
+          failure: true,
+        }),
+      ],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    const updates1 = toolUpdatesOf(updates);
+    expect(updates1.at(-1)).toMatchObject({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'call-1',
+      status: 'failed',
+      title: 'permission denied',
+    });
+    close();
+  });
 
   it('forwards a generic notice only once even when re-emitted', async () => {
     const notice: Message = {
@@ -533,6 +649,34 @@ describe('ACP stderr logging', () => {
     expect(output).toContain(` session/prompt sessionId=${sessionId} blocks=1`);
     expect(output).toContain(
       ` session/prompt sessionId=${sessionId} stopReason=end_turn`
+    );
+    close();
+  });
+
+  it('logs forwarded tool calls with the tool call id and status', async () => {
+    stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const { agent, close } = makeHarness(fake => ({
+      ...fake,
+      script: [],
+      tools: [
+        toolCallMessage({
+          id: 'call-1',
+          content: 'read AGENTS.md',
+          loading: true,
+        }),
+      ],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    const output = stderrOutput();
+    expect(output).toContain(
+      ` session/update sessionId=${sessionId} toolCallId=call-1 status=in_progress`
     );
     close();
   });

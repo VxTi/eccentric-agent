@@ -10,14 +10,17 @@ import {
   type ContentBlock,
   type PromptRequest,
   type PromptResponse,
+  type SessionUpdate,
   type Stream,
+  type ToolCallStatus,
 } from '@agentclientprotocol/sdk';
-import { Agent, AgentEvents } from '@eccentric-agent/core';
+import { Agent, AgentEvents, EventName, eventOn } from '@eccentric-agent/core';
 import {
   type AssistantMessage,
   type GenericMessage,
   type Message,
   MessageType,
+  type ToolCallMessage,
 } from '@eccentric-agent/utils';
 import { isNil, isNotNil } from '@vxti/typed';
 import { log } from './logger';
@@ -176,28 +179,14 @@ export class ACP {
 
     const instance = session.agent;
     const forwarded = new Map<string, number>();
+    const announcedToolCalls = new Set<string>();
     const pendingNotifications = new Set<Promise<void>>();
     let stopReason = AcpStopReason.END_TURN;
 
-    const onMessage = (message: Message): void => {
-      if (!isForwardable(message)) return;
-
-      // ASSISTANT deltas repeat the full accumulated content under one id, so
-      // only the unseen suffix is forwarded; a GENERIC notice arrives complete
-      // and the same logic forwards it exactly once per id.
-      const forwardedLength = forwarded.get(message.id) ?? 0;
-      const delta = message.content.slice(forwardedLength);
-      if (delta.length === 0) return;
-
-      forwarded.set(message.id, forwardedLength + delta.length);
-      const notification = this.notifyChunk(
-        ctx.client,
-        instance.sessionId,
-        delta
-      );
+    // A dropped client must not break the running turn, but the failure
+    // should stay observable.
+    const track = (notification: Promise<void>): void => {
       pendingNotifications.add(notification);
-      // A dropped client must not break the running turn, but the failure
-      // should stay observable.
       void notification
         .catch(error =>
           log(
@@ -210,19 +199,53 @@ export class ACP {
         )
         .finally(() => pendingNotifications.delete(notification));
     };
+
+    const forwardMessage = (message: Message): void => {
+      if (message.type === MessageType.TOOL_CALL) {
+        const announced = announcedToolCalls.has(message.id);
+        announcedToolCalls.add(message.id);
+        track(
+          this.notifyToolCall(
+            ctx.client,
+            instance.sessionId,
+            message,
+            announced
+          )
+        );
+        return;
+      }
+      if (!isForwardable(message)) return;
+
+      // ASSISTANT deltas repeat the full accumulated content under one id, so
+      // only the unseen suffix is forwarded; a GENERIC notice arrives complete
+      // and the same logic forwards it exactly once per id.
+      const forwardedLength = forwarded.get(message.id) ?? 0;
+      const delta = message.content.slice(forwardedLength);
+      if (delta.length === 0) return;
+
+      forwarded.set(message.id, forwardedLength + delta.length);
+      track(this.notifyChunk(ctx.client, instance.sessionId, delta));
+    };
     const onInterrupted = (): void => {
       stopReason = AcpStopReason.CANCELLED;
     };
 
-    instance.on(AgentEvents.MESSAGE, onMessage);
+    instance.on(AgentEvents.MESSAGE, forwardMessage);
     instance.on(AgentEvents.TURN_INTERRUPTED, onInterrupted);
+    // Tool channels emit on the process-wide bus, which carries no session
+    // identity: tool calls (including sub-agent ones) are attributed to
+    // whichever turn is running when they arrive.
+    const offGlobalMessages = eventOn(EventName.AGENT_MESSAGE, event =>
+      forwardMessage(event.detail)
+    );
     try {
       await instance.submitMessage(userText(ctx.params.prompt));
       // Await in-flight updates so they are written before the response and
       // reach the client in emission order.
       await Promise.allSettled([...pendingNotifications]);
     } finally {
-      instance.off(AgentEvents.MESSAGE, onMessage);
+      instance.off(AgentEvents.MESSAGE, forwardMessage);
+      offGlobalMessages();
       instance.off(AgentEvents.TURN_INTERRUPTED, onInterrupted);
     }
 
@@ -249,6 +272,36 @@ export class ACP {
       },
     });
   }
+
+  /** Maps core's per-call tool messages onto ACP's tool-call lifecycle: the
+   *  first message for a call announces it, later ones update it. */
+  private async notifyToolCall(
+    client: AgentContext,
+    sessionId: string,
+    message: ToolCallMessage,
+    announced: boolean
+  ): Promise<void> {
+    const status = toolCallStatus(message);
+    const update: SessionUpdate = {
+      ...(announced
+        ? { sessionUpdate: 'tool_call_update' as const }
+        : { sessionUpdate: 'tool_call' as const }),
+      toolCallId: message.id,
+      name: message.toolCallId,
+      title: message.content,
+      status,
+    };
+    log(
+      'session/update',
+      'sessionId',
+      sessionId,
+      'toolCallId',
+      message.id,
+      'status',
+      status
+    );
+    await client.notify('session/update', { sessionId, update });
+  }
 }
 
 function isForwardable(
@@ -265,4 +318,9 @@ function userText(prompt: ContentBlock[]): string {
     .filter(block => block.type === 'text')
     .map(block => block.text)
     .join('\n');
+}
+
+function toolCallStatus(message: ToolCallMessage): ToolCallStatus {
+  if (message.loading === true) return 'in_progress';
+  return message.failure ? 'failed' : 'completed';
 }
