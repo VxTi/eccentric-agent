@@ -56,6 +56,8 @@ export interface UserInputRequest<T = string> {
   /** When true, the dialog shows a search field that filters the options as the user types. */
   search?: boolean;
   channelId: string;
+  /** Set when the request gates a tool call: the id its messages carry. */
+  toolCallId?: string;
   options: InputOption<T>[];
   cancellable?: boolean;
 }

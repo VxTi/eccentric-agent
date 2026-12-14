@@ -8,13 +8,26 @@ import {
   type AgentRequestContext,
   ClientApp,
   type ContentBlock,
+  type PermissionOption,
+  type PermissionOptionKind,
   type PromptRequest,
   type PromptResponse,
   type SessionUpdate,
   type Stream,
   type ToolCallStatus,
 } from '@agentclientprotocol/sdk';
-import { Agent, AgentEvents, EventName, eventOn } from '@eccentric-agent/core';
+import {
+  Agent,
+  AgentEvents,
+  type CancelledOptionResult,
+  emitEvent,
+  EventName,
+  eventOn,
+  type InputOption,
+  type SelectedInputOptionResult,
+  ToolSelectionOption,
+  type UserInputRequest,
+} from '@eccentric-agent/core';
 import {
   type AssistantMessage,
   type GenericMessage,
@@ -22,7 +35,7 @@ import {
   MessageType,
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
-import { isNil, isNotNil } from '@vxti/typed';
+import { isNil, isNotNil, type NonEmptyArray } from '@vxti/typed';
 import { log } from './logger';
 import { AcpStopReason, type AcpAgentFactory } from './types';
 
@@ -238,6 +251,18 @@ export class ACP {
     const offGlobalMessages = eventOn(EventName.AGENT_MESSAGE, event =>
       forwardMessage(event.detail)
     );
+    // No TUI answers input requests in this process: unanswered, an approval
+    // would block the turn forever.
+    const offInputRequests = eventOn(EventName.REQUEST_INPUT, event => {
+      const request = event.detail;
+      void this.answerInputRequest(
+        ctx.client,
+        instance.sessionId,
+        request
+      ).then(options =>
+        emitEvent(EventName.INPUT_RESPONSE, options, request.channelId)
+      );
+    });
     try {
       await instance.submitMessage(userText(ctx.params.prompt));
       // Await in-flight updates so they are written before the response and
@@ -246,6 +271,7 @@ export class ACP {
     } finally {
       instance.off(AgentEvents.MESSAGE, forwardMessage);
       offGlobalMessages();
+      offInputRequests();
       instance.off(AgentEvents.TURN_INTERRUPTED, onInterrupted);
     }
 
@@ -273,8 +299,56 @@ export class ACP {
     });
   }
 
+  /** Asks the client for permission on a tool call. Anything that cannot be
+   *  answered that way is reported as cancelled, which core treats as a
+   *  denial, so the turn always continues. */
+  private async answerInputRequest(
+    client: AgentContext,
+    sessionId: string,
+    request: UserInputRequest<ToolSelectionOption>
+  ): Promise<InputResponseOptions> {
+    const { toolCallId, options } = request;
+    if (isNil(toolCallId)) {
+      log('input request not supported over ACP', 'sessionId', sessionId);
+      return CANCELLED_INPUT;
+    }
+    try {
+      const { outcome } = await client.request('session/request_permission', {
+        sessionId,
+        toolCall: { toolCallId },
+        options: options.map(toPermissionOption),
+      });
+      log(
+        'session/request_permission',
+        'sessionId',
+        sessionId,
+        'toolCallId',
+        toolCallId,
+        'outcome',
+        outcome.outcome === 'selected' ? outcome.optionId : outcome.outcome
+      );
+      if (outcome.outcome === 'cancelled') return CANCELLED_INPUT;
+      const selected = options.find(
+        option => option.value === outcome.optionId
+      );
+      return isNil(selected) ? CANCELLED_INPUT : [selected];
+    } catch (error) {
+      log(
+        'session/request_permission failed',
+        'sessionId',
+        sessionId,
+        'toolCallId',
+        toolCallId,
+        'error',
+        error
+      );
+      return CANCELLED_INPUT;
+    }
+  }
+
   /** Maps core's per-call tool messages onto ACP's tool-call lifecycle: the
-   *  first message for a call announces it, later ones update it. */
+   *  first message announces the call with its description as the title,
+   *  later ones carry the tool's output as content. */
   private async notifyToolCall(
     client: AgentContext,
     sessionId: string,
@@ -282,15 +356,25 @@ export class ACP {
     announced: boolean
   ): Promise<void> {
     const status = toolCallStatus(message);
-    const update: SessionUpdate = {
-      ...(announced
-        ? { sessionUpdate: 'tool_call_update' as const }
-        : { sessionUpdate: 'tool_call' as const }),
-      toolCallId: message.id,
-      name: message.toolCallId,
-      title: message.content,
-      status,
-    };
+    const update: SessionUpdate = announced
+      ? {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: message.id,
+          status,
+          content: [
+            {
+              type: 'content',
+              content: { type: 'text', text: message.content },
+            },
+          ],
+        }
+      : {
+          sessionUpdate: 'tool_call',
+          toolCallId: message.id,
+          name: message.toolCallId,
+          title: message.content,
+          status,
+        };
     log(
       'session/update',
       'sessionId',
@@ -318,6 +402,28 @@ function userText(prompt: ContentBlock[]): string {
     .filter(block => block.type === 'text')
     .map(block => block.text)
     .join('\n');
+}
+
+type InputResponseOptions =
+  | NonEmptyArray<SelectedInputOptionResult>
+  | [CancelledOptionResult];
+
+const CANCELLED_INPUT: [CancelledOptionResult] = [{ cancelled: true }];
+
+const PERMISSION_KINDS: Record<ToolSelectionOption, PermissionOptionKind> = {
+  [ToolSelectionOption.ALLOW]: 'allow_once',
+  [ToolSelectionOption.ALWAYS_ALLOW]: 'allow_always',
+  [ToolSelectionOption.DENY]: 'reject_once',
+};
+
+function toPermissionOption(
+  option: InputOption<ToolSelectionOption>
+): PermissionOption {
+  return {
+    optionId: option.value,
+    name: option.label,
+    kind: PERMISSION_KINDS[option.value],
+  };
 }
 
 function toolCallStatus(message: ToolCallMessage): ToolCallStatus {
