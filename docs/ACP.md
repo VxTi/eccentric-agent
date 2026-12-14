@@ -67,16 +67,16 @@ What the agent implements today:
 | --- | --- |
 | `initialize` | Returns `protocolVersion: 1`, `agentInfo: { name: "eccentric-agent", title: "Eccentric Agent", version: "1.0.0" }`, `agentCapabilities: { promptCapabilities: {} }` (text and `resource_link` content blocks only), `authMethods: []`. |
 | `session/new` | Accepts `cwd` (passed to the agent); `mcpServers` is accepted but ignored. Returns `sessionId`. |
-| `session/prompt` | `text` content blocks are joined with newlines and submitted as a single user message. Assistant output is streamed back as `session/update` notifications with `sessionUpdate: "agent_message_chunk"`. Each tool call is announced with `sessionUpdate: "tool_call"` (its description as `title`, status `in_progress`) and followed by `"tool_call_update"` notifications carrying the tool's output as text `content` and status `completed` or `failed`. Responds with `stopReason: "end_turn"` (turn completed) or `"cancelled"` (turn aborted). |
+| `session/prompt` | `text` content blocks are joined with newlines and submitted as a single user message; `resource_link` blocks (the other baseline-required type) are appended as markdown link lines. Assistant output is streamed back as `session/update` notifications with `sessionUpdate: "agent_message_chunk"`, labelled with the `messageId` of the assistant message they belong to. Each tool call is announced with `sessionUpdate: "tool_call"` (its description as `title`, a coarse `kind` derived from the tool name, status `in_progress`) and followed by `"tool_call_update"` notifications carrying the tool's output as text `content` and status `completed` or `failed`. Responds with `stopReason: "end_turn"` (turn completed) or `"cancelled"` (turn aborted). |
 | `session/request_permission` (agent → client) | Sent when a tool call needs approval, referencing the announced `toolCallId`. Options map to `allow_once`, `allow_always` and `reject_once`. A `cancelled` outcome or a failed request denies the tool call. |
-| `session/cancel` | Aborts the currently running turn (or a turn queued behind another one, which then returns `stopReason: "cancelled"`). |
+| `session/cancel` | Interrupts the currently running turn (and any turn queued behind another one, which then returns `stopReason: "cancelled"`). The session stays usable: a prompt sent after the cancel completes starts a fresh turn. |
 
 **Not implemented yet** — the agent rejects or ignores these:
 
 - `authenticate` / auth methods (`authMethods` is empty).
 - `session/load`, `session/list`, `session/resume`, `session/close`, `session/delete`.
 - `session/set_mode`, `session/set_title`.
-- Plans, and tool call `kind`, `locations` and `rawInput`/`rawOutput`.
+- Plans, and tool call `locations` and `rawInput`/`rawOutput`.
 - Input requests that do not gate a tool call (the `prompt_user_options` tool): they are answered as cancelled.
 - Client-side `fs/*`, `terminal/*`, and `elicitation` methods.
 
