@@ -62,6 +62,7 @@ export async function approveToolUse({
     })),
     allowMultiple: false,
     cancellable: true,
+    toolCallId: channel.channelId,
     signal,
     timeoutMs,
   })

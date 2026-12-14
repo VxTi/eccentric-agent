@@ -4,10 +4,20 @@ import {
   type AnyMessage,
   type ClientApp,
   type ClientContext,
+  type RequestPermissionRequest,
+  type RequestPermissionResponse,
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
 import type { Agent } from '@eccentric-agent/core';
-import { AgentEvents, emitEvent, EventName } from '@eccentric-agent/core';
+import {
+  AgentEvents,
+  emitEvent,
+  EventName,
+  requestUserInput,
+  type SelectedInputOption,
+  ToolSelectionOption,
+  type UserInputRequest,
+} from '@eccentric-agent/core';
 import {
   type Message,
   MessageType,
@@ -30,16 +40,20 @@ interface FakeAgentProps {
   tools?: Message[];
   /** Keeps `submitMessage` pending until `interrupt` resolves it. */
   hold?: boolean;
+  /** An input request issued after the tool messages, as approvals do. */
+  inputRequest?: Omit<UserInputRequest<ToolSelectionOption>, 'channelId'>;
 }
 
 class FakeAgent extends EventEmitter {
   readonly sessionId: string;
   readonly received: string[] = [];
+  inputAnswer?: SelectedInputOption<ToolSelectionOption>[];
   private _streaming = false;
   private readonly _script: string[];
   private readonly _noise: Message[];
   private readonly _tools: Message[];
   private readonly _hold: boolean;
+  private readonly _inputRequest?: FakeAgentProps['inputRequest'];
   private _release?: () => void;
 
   constructor({
@@ -49,6 +63,7 @@ class FakeAgent extends EventEmitter {
     noise = [],
     tools = [],
     hold = false,
+    inputRequest,
   }: FakeAgentProps) {
     super();
     this.sessionId = sessionId ?? crypto.randomUUID();
@@ -56,6 +71,7 @@ class FakeAgent extends EventEmitter {
     this._noise = noise;
     this._tools = tools;
     this._hold = hold;
+    this._inputRequest = inputRequest;
     signal.addEventListener('abort', () => this.interrupt(), { once: true });
   }
 
@@ -70,6 +86,12 @@ class FakeAgent extends EventEmitter {
     // Tool channels emit on the process-wide bus, not the agent instance, so
     // the fakes mirror that split.
     this._tools.forEach(tool => emitEvent(EventName.AGENT_MESSAGE, tool));
+    if (this._inputRequest) {
+      this.inputAnswer = await requestUserInput({
+        ...this._inputRequest,
+        cancellable: true,
+      });
+    }
     let content = '';
     const id = crypto.randomUUID();
     for (const delta of this._script) {
@@ -98,6 +120,7 @@ interface Harness {
   acp: ACP;
   agent: ClientContext;
   updates: SessionNotification[];
+  permissionRequests: RequestPermissionRequest[];
   fakes: FakeAgent[];
   props: Array<{ cwd: string; signal: AbortSignal }>;
   close: () => void;
@@ -143,11 +166,18 @@ function connectOverPipe(
   };
 }
 
+const CANCELLED_PERMISSION: RequestPermissionResponse = {
+  outcome: { outcome: 'cancelled' },
+};
+
 function makeHarness(
   configureFake: (props: FakeAgentProps) => FakeAgentProps = fake => ({
     ...fake,
     script: ['Hello', ', ', 'world'],
-  })
+  }),
+  answerPermission: (
+    request: RequestPermissionRequest
+  ) => RequestPermissionResponse = () => CANCELLED_PERMISSION
 ): Harness {
   const fakes: FakeAgent[] = [];
   const props: Array<{ cwd: string; signal: AbortSignal }> = [];
@@ -165,6 +195,11 @@ function makeHarness(
   clientApp.onNotification('session/update', ctx => {
     updates.push(ctx.params);
   });
+  const permissionRequests: RequestPermissionRequest[] = [];
+  clientApp.onRequest('session/request_permission', ctx => {
+    permissionRequests.push(ctx.params);
+    return answerPermission(ctx.params);
+  });
 
   const pipe = connectOverPipe(acp, clientApp);
 
@@ -172,6 +207,7 @@ function makeHarness(
     acp,
     agent: pipe.agent,
     updates,
+    permissionRequests,
     fakes,
     props,
     close: pipe.close,
@@ -226,6 +262,20 @@ function toolCallMessage(props: {
     content: props.content,
     loading: props.loading,
     failure: props.failure,
+  };
+}
+
+function approvalRequest(
+  toolCallId: string
+): NonNullable<FakeAgentProps['inputRequest']> {
+  return {
+    title: 'Approval required',
+    toolCallId,
+    options: [
+      { label: 'Approve', value: ToolSelectionOption.ALLOW },
+      { label: 'Always approve', value: ToolSelectionOption.ALWAYS_ALLOW },
+      { label: 'Deny', value: ToolSelectionOption.DENY },
+    ],
   };
 }
 
@@ -374,7 +424,7 @@ describe('ACP.session/prompt', () => {
         }),
         toolCallMessage({
           id: 'call-1',
-          content: 'read AGENTS.md',
+          content: '1 line read',
           loading: false,
         }),
       ],
@@ -399,9 +449,13 @@ describe('ACP.session/prompt', () => {
       {
         sessionUpdate: 'tool_call_update',
         toolCallId: 'call-1',
-        name: 'read_file',
-        title: 'read AGENTS.md',
         status: 'completed',
+        content: [
+          {
+            type: 'content',
+            content: { type: 'text', text: '1 line read' },
+          },
+        ],
       },
     ]);
     close();
@@ -438,8 +492,88 @@ describe('ACP.session/prompt', () => {
       sessionUpdate: 'tool_call_update',
       toolCallId: 'call-1',
       status: 'failed',
-      title: 'permission denied',
+      content: [
+        {
+          type: 'content',
+          content: { type: 'text', text: 'permission denied' },
+        },
+      ],
     });
+    close();
+  });
+
+  it('asks the client for permission on a gated tool call and relays the chosen option', async () => {
+    const { agent, fakes, permissionRequests, close } = makeHarness(
+      fake => ({
+        ...fake,
+        tools: [
+          toolCallMessage({ id: 'call-1', content: 'run ls', loading: true }),
+        ],
+        inputRequest: approvalRequest('call-1'),
+      }),
+      () => ({ outcome: { outcome: 'selected', optionId: 'always-allow' } })
+    );
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    expect(permissionRequests).toEqual([
+      {
+        sessionId,
+        toolCall: { toolCallId: 'call-1' },
+        options: [
+          { optionId: 'allow', name: 'Approve', kind: 'allow_once' },
+          {
+            optionId: 'always-allow',
+            name: 'Always approve',
+            kind: 'allow_always',
+          },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
+    ]);
+    expect(requireFake(fakes).inputAnswer).toEqual([
+      { label: 'Always approve', value: ToolSelectionOption.ALWAYS_ALLOW },
+    ]);
+    close();
+  });
+
+  it('answers a cancelled permission outcome as a cancelled input', async () => {
+    const { agent, fakes, close } = makeHarness(fake => ({
+      ...fake,
+      inputRequest: approvalRequest('call-1'),
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    expect(requireFake(fakes).inputAnswer).toEqual([{ cancelled: true }]);
+    close();
+  });
+
+  it('cancels an input request that gates no tool call without asking the client', async () => {
+    const { agent, fakes, permissionRequests, close } = makeHarness(fake => ({
+      ...fake,
+      inputRequest: { ...approvalRequest('call-1'), toolCallId: undefined },
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    expect(permissionRequests).toEqual([]);
+    expect(requireFake(fakes).inputAnswer).toEqual([{ cancelled: true }]);
     close();
   });
 
