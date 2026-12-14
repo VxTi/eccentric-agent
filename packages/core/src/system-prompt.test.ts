@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolve } from 'node:path';
 import { makeSkill } from './__testutils__/agent-fixtures';
 import { SkillInclusion } from './skills/model';
 import type { MCP } from './mcp/mcp';
@@ -86,6 +87,23 @@ describe('constructSystemPrompt', () => {
       expect.objectContaining({ cwd: fakeCwd })
     );
     expect(prompt).toContain('# Project instructions');
+  });
+
+  it('reads the discovered agent file relative to the agent cwd, not the process cwd', async () => {
+    fsMock.glob.mockReturnValue(['AGENTS.md']);
+    fsMock.readFileSync.mockReturnValue('# Project instructions');
+
+    await constructSystemPrompt({
+      mcpServers: [],
+      cwd: fakeCwd,
+      gitIgnore: new Set(),
+      skills: [],
+    });
+
+    expect(fsMock.readFileSync).toHaveBeenCalledWith(
+      resolve(fakeCwd, 'AGENTS.md'),
+      'utf-8'
+    );
   });
 });
 
