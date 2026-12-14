@@ -6,12 +6,11 @@
   "scripts": {
     "start": "vite-node src/main.tsx",
     "check:types": "tsc -b",
-    "check:circular": "madge --ts-config tsconfig.json --circular --extensions ts --exclude '(\\.\\.test\\.ts|\\.gen\\.ts)' src/index.ts src/main.tsx src/__testutils__/index.ts",
+    "check:circular": "madge --ts-config tsconfig.json --circular --extensions ts --exclude '(\\.\\.test\\.ts|\\.gen\\.ts)' src/main.tsx src/__testutils__/index.ts",
     "test": "vitest run -u",
     "clean": "rm -rf dist"
   },
   "exports": {
-    ".": "./src/index.ts",
     "./__testutils__": "./src/__testutils__/index.ts",
     "./__testutils__/*": "./src/__testutils__/*.ts"
   },
