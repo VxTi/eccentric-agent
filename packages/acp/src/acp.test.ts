@@ -1,0 +1,539 @@
+import { EventEmitter } from 'node:events';
+import {
+  client,
+  type AnyMessage,
+  type ClientApp,
+  type ClientContext,
+  type SessionNotification,
+} from '@agentclientprotocol/sdk';
+import type { Agent } from '@eccentric-agent/core';
+import { AgentEvents } from '@eccentric-agent/core';
+import {
+  type Message,
+  MessageType,
+  DeferredTaskStatus,
+} from '@eccentric-agent/utils';
+import { type MockInstance, afterEach, describe, expect, it, vi } from 'vitest';
+import { ACP } from './acp';
+
+const TEST_CWD = '/tmp/acp-test-cwd';
+
+interface FakeAgentProps {
+  signal: AbortSignal;
+  cwd: string;
+  sessionId?: string;
+  /** Deltas emitted as cumulative ASSISTANT messages under one id. */
+  script?: string[];
+  /** Messages emitted before the scripted deltas, to exercise filtering. */
+  noise?: Message[];
+  /** Keeps `submitMessage` pending until `interrupt` resolves it. */
+  hold?: boolean;
+}
+
+class FakeAgent extends EventEmitter {
+  readonly sessionId: string;
+  readonly received: string[] = [];
+  private _streaming = false;
+  private readonly _script: string[];
+  private readonly _noise: Message[];
+  private readonly _hold: boolean;
+  private _release?: () => void;
+
+  constructor({
+    signal,
+    sessionId,
+    script = [],
+    noise = [],
+    hold = false,
+  }: FakeAgentProps) {
+    super();
+    this.sessionId = sessionId ?? crypto.randomUUID();
+    this._script = script;
+    this._noise = noise;
+    this._hold = hold;
+    signal.addEventListener('abort', () => this.interrupt(), { once: true });
+  }
+
+  get streaming(): boolean {
+    return this._streaming;
+  }
+
+  async submitMessage(message: string): Promise<void> {
+    this.received.push(message);
+    this._streaming = true;
+    this._noise.forEach(noise => this.emit(AgentEvents.MESSAGE, noise));
+    let content = '';
+    const id = crypto.randomUUID();
+    for (const delta of this._script) {
+      content += delta;
+      this.emit(AgentEvents.MESSAGE, {
+        type: MessageType.ASSISTANT,
+        id,
+        content,
+      });
+    }
+    if (this._hold) {
+      await new Promise<void>(resolve => {
+        this._release = resolve;
+      });
+    }
+    this._streaming = false;
+  }
+
+  interrupt(): void {
+    this.emit(AgentEvents.TURN_INTERRUPTED);
+    this._release?.();
+  }
+}
+
+interface Harness {
+  acp: ACP;
+  agent: ClientContext;
+  updates: SessionNotification[];
+  fakes: FakeAgent[];
+  props: Array<{ cwd: string; signal: AbortSignal }>;
+  close: () => void;
+}
+
+// Manually pumped pipe instead of two TransformStreams: a TransformStream
+// side stays open when the peer connection closes, so a dropped client could
+// never be simulated. Ending the agent's incoming stream is what a real
+// transport does when the client disconnects.
+function connectOverPipe(
+  acp: ACP,
+  clientApp: ClientApp
+): { agent: ClientContext; close: () => void } {
+  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
+  const agentInput = new ReadableStream<AnyMessage>({
+    start: controller => {
+      agentInputController = controller;
+    },
+  });
+  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
+  const clientInputWriter = clientInput.writable.getWriter();
+  const agentOutput = new WritableStream<AnyMessage>({
+    write: chunk => clientInputWriter.write(chunk),
+  });
+  const clientOutput = new WritableStream<AnyMessage>({
+    write: chunk => agentInputController.enqueue(chunk),
+  });
+  acp.connect({ writable: agentOutput, readable: agentInput });
+  const connection = clientApp.connect({
+    writable: clientOutput,
+    readable: clientInput.readable,
+  });
+  return {
+    agent: connection.agent,
+    close: () => {
+      try {
+        agentInputController.close();
+      } catch {
+        // The agent may already have torn this pipe down (e.g. the
+        // single-client refusal closes the connection at connect time).
+      }
+    },
+  };
+}
+
+function makeHarness(
+  configureFake: (props: FakeAgentProps) => FakeAgentProps = fake => ({
+    ...fake,
+    script: ['Hello', ', ', 'world'],
+  })
+): Harness {
+  const fakes: FakeAgent[] = [];
+  const props: Array<{ cwd: string; signal: AbortSignal }> = [];
+  const acp = new ACP({
+    agentFactory: factoryProps => {
+      const fake = new FakeAgent(configureFake(factoryProps));
+      fakes.push(fake);
+      props.push({ cwd: factoryProps.cwd, signal: factoryProps.signal });
+      return fake as unknown as Agent;
+    },
+  });
+
+  const updates: SessionNotification[] = [];
+  const clientApp = client({ name: 'test-client' });
+  clientApp.onNotification('session/update', ctx => {
+    updates.push(ctx.params);
+  });
+
+  const pipe = connectOverPipe(acp, clientApp);
+
+  return {
+    acp,
+    agent: pipe.agent,
+    updates,
+    fakes,
+    props,
+    close: pipe.close,
+  };
+}
+
+async function initialize(agent: ClientContext): Promise<void> {
+  await agent.request('initialize', {
+    protocolVersion: 1,
+    clientInfo: { name: 'test-client', version: '1.0.0' },
+  });
+}
+
+async function newSession(agent: ClientContext): Promise<string> {
+  const response = await agent.request('session/new', {
+    cwd: TEST_CWD,
+    mcpServers: [],
+  });
+  return response.sessionId;
+}
+
+function textChunksOf(updates: SessionNotification[]): string[] {
+  return updates.flatMap(update => {
+    if (update.update.sessionUpdate !== 'agent_message_chunk') return [];
+
+    const content = update.update.content;
+    return content.type === 'text' ? [content.text] : [];
+  });
+}
+
+function requireFake(fakes: FakeAgent[]): FakeAgent {
+  const fake = fakes[0];
+  if (!fake) throw new Error('fake agent was not created');
+  return fake;
+}
+
+/** Builds a non-forwardable message of the given type; only TOOL_CALL and
+ *  DEFERRED_TASK carry extra required fields, so they are filled in here. */
+function noiseMessage(
+  type: MessageType,
+  id: string,
+  content: string | undefined
+): Message {
+  if (type === MessageType.TOOL_CALL)
+    return { type, id, content: content ?? '', toolCallId: 'read_file' };
+  if (type === MessageType.DEFERRED_TASK)
+    return {
+      type,
+      id,
+      deferredTasks: {
+        read_file: {
+          goal: 'read the file',
+          status: DeferredTaskStatus.RUNNING,
+        },
+      },
+    };
+  return { type, id, content: content ?? '' };
+}
+
+describe('ACP.initialize', () => {
+  it('responds with the protocol version, agent info and no auth methods', async () => {
+    const { agent, close } = makeHarness();
+
+    const response = await agent.request('initialize', {
+      protocolVersion: 1,
+      clientInfo: { name: 'test-client', version: '1.0.0' },
+    });
+
+    expect(response.protocolVersion).toBe(1);
+    expect(response.agentInfo?.name).toBe('eccentric-agent');
+    expect(response.agentInfo?.title).toBe('Eccentric Agent');
+    expect(response.agentCapabilities?.promptCapabilities).toEqual({});
+    expect(response.authMethods).toEqual([]);
+    close();
+  });
+
+  it('rejects other requests until initialize succeeds', async () => {
+    const { agent, close } = makeHarness();
+
+    await expect(
+      agent.request('session/new', { cwd: TEST_CWD, mcpServers: [] })
+    ).rejects.toMatchObject({ code: -32600 });
+
+    close();
+  });
+});
+
+describe('ACP.session/new', () => {
+  it('returns the fake agent sessionId and creates it with the requested cwd', async () => {
+    const { agent, fakes, props, close } = makeHarness();
+    await initialize(agent);
+
+    const sessionId = await newSession(agent);
+
+    expect(sessionId).toBe(requireFake(fakes).sessionId);
+    expect(props).toHaveLength(1);
+    expect(props[0]?.cwd).toBe(TEST_CWD);
+    expect(props[0]?.signal).toBeInstanceOf(AbortSignal);
+    expect(props[0]?.signal.aborted).toBe(false);
+    close();
+  });
+});
+
+describe('ACP.session/prompt', () => {
+  it('returns end_turn and streams assistant output as diffs, not cumulative content', async () => {
+    const { agent, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    const response = await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    expect(response.stopReason).toBe('end_turn');
+    expect(textChunksOf(updates)).toEqual(['Hello', ', ', 'world']);
+    expect(textChunksOf(updates).join('')).toBe('Hello, world');
+    close();
+  });
+
+  it('joins the text blocks of a prompt into the submitted message', async () => {
+    const { agent, fakes, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [
+        { type: 'text', text: 'first part' },
+        { type: 'text', text: 'second part' },
+      ],
+    });
+
+    expect(requireFake(fakes).received).toEqual(['first part\nsecond part']);
+    close();
+  });
+
+  it.each`
+    type                         | id          | content
+    ${MessageType.USER}          | ${'user-1'} | ${'echoed user text'}
+    ${MessageType.TOOL_CALL}     | ${'tool-1'} | ${'reading file'}
+    ${MessageType.DEFERRED_TASK} | ${'task-1'} | ${undefined}
+  `(
+    'ignores a $type message and forwards only agent text',
+    async ({ type, id, content }) => {
+      const { agent, updates, close } = makeHarness(fake => ({
+        ...fake,
+        script: ['answer'],
+        noise: [noiseMessage(type, id, content)],
+      }));
+      await initialize(agent);
+      const sessionId = await newSession(agent);
+
+      await agent.request('session/prompt', {
+        sessionId,
+        prompt: [{ type: 'text', text: 'hi' }],
+      });
+
+      expect(textChunksOf(updates)).toEqual(['answer']);
+      close();
+    }
+  );
+
+  it('forwards a generic notice only once even when re-emitted', async () => {
+    const notice: Message = {
+      type: MessageType.GENERIC,
+      id: 'notice-1',
+      content: 'mind the gap',
+    };
+    const { agent, updates, close } = makeHarness(fake => ({
+      ...fake,
+      script: [],
+      noise: [notice, notice],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    expect(textChunksOf(updates)).toEqual(['mind the gap']);
+    close();
+  });
+
+  it('rejects for an unknown session', async () => {
+    const { agent, close } = makeHarness();
+    await initialize(agent);
+
+    await expect(
+      agent.request('session/prompt', {
+        sessionId: 'missing-session',
+        prompt: [{ type: 'text', text: 'hi' }],
+      })
+    ).rejects.toMatchObject({ code: -32002 });
+
+    close();
+  });
+
+  it('reports cancelled when the turn is interrupted mid-turn', async () => {
+    const { agent, fakes, close } = makeHarness(fake => ({
+      ...fake,
+      hold: true,
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    const fake = requireFake(fakes);
+
+    const turn = agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    fake.interrupt();
+
+    const response = await turn;
+
+    expect(response.stopReason).toBe('cancelled');
+    close();
+  });
+
+  it('aborts the session controller on session/cancel and resolves cancelled', async () => {
+    const { agent, props, close } = makeHarness(fake => ({
+      ...fake,
+      hold: true,
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    expect(props).toHaveLength(1);
+    const signal = props[0]!.signal;
+
+    const turn = agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+    await agent.notify('session/cancel', { sessionId });
+    await vi.waitFor(() => expect(signal.aborted).toBe(true));
+
+    const response = await turn;
+
+    expect(response.stopReason).toBe('cancelled');
+    close();
+  });
+
+  it('cancels a prompt queued behind a held turn when the session is cancelled', async () => {
+    const { agent, fakes, close } = makeHarness(fake => ({
+      ...fake,
+      hold: true,
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    const fake = requireFake(fakes);
+
+    const first = agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'first' }],
+    });
+    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    const second = agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'second' }],
+    });
+    await agent.notify('session/cancel', { sessionId });
+
+    expect((await first).stopReason).toBe('cancelled');
+    expect((await second).stopReason).toBe('cancelled');
+    close();
+  });
+
+  it('resolves cancelled for a prompt on an already-cancelled session without submitting', async () => {
+    const { agent, fakes, close } = makeHarness(fake => ({
+      ...fake,
+      hold: true,
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    const fake = requireFake(fakes);
+
+    const first = agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'first' }],
+    });
+    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    await agent.notify('session/cancel', { sessionId });
+    await first;
+
+    const response = await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'second' }],
+    });
+
+    expect(response.stopReason).toBe('cancelled');
+    expect(fake.received).toEqual(['first']);
+    close();
+  });
+});
+
+describe('ACP connection teardown', () => {
+  it('aborts session controllers when the client connection drops', async () => {
+    const { agent, props, close } = makeHarness();
+    await initialize(agent);
+    await newSession(agent);
+    expect(props).toHaveLength(1);
+    const signal = props[0]!.signal;
+
+    close();
+
+    await vi.waitFor(() => expect(signal.aborted).toBe(true));
+  });
+
+  it('rejects a second client while the first connection is alive', async () => {
+    const { acp, close } = makeHarness();
+    const secondClient = client({ name: 'second-client' });
+    const secondPipe = connectOverPipe(acp, secondClient);
+
+    await expect(
+      secondPipe.agent.request('initialize', {
+        protocolVersion: 1,
+        clientInfo: { name: 'second-client', version: '1.0.0' },
+      })
+    ).rejects.toThrow();
+
+    secondPipe.close();
+    close();
+  });
+});
+
+describe('ACP stderr logging', () => {
+  let stderr: MockInstance;
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function stderrOutput(): string {
+    return stderr.mock.calls.map(call => String(call[0])).join('');
+  }
+
+  it('logs initialize and session/new with the client name, cwd and session id', async () => {
+    stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const { agent, close } = makeHarness();
+    await initialize(agent);
+
+    const sessionId = await newSession(agent);
+
+    const output = stderrOutput();
+    expect(output).toContain(' initialize client=test-client');
+    expect(output).toContain(
+      ` session/new cwd=${TEST_CWD} sessionId=${sessionId}`
+    );
+    close();
+  });
+
+  it('logs the prompt block count and the end_turn stop reason', async () => {
+    stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const { agent, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    const response = await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+
+    expect(response.stopReason).toBe('end_turn');
+    const output = stderrOutput();
+    expect(output).toContain(` session/prompt sessionId=${sessionId} blocks=1`);
+    expect(output).toContain(
+      ` session/prompt sessionId=${sessionId} stopReason=end_turn`
+    );
+    close();
+  });
+});
