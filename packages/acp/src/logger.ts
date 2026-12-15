@@ -1,10 +1,19 @@
+import { appendFileSync } from 'node:fs';
+import { getApplicationLogFilePath } from '@eccentric-agent/core';
+
 /**
- * One-line diagnostics on stderr. stdout carries the ACP JSON-RPC protocol, so
- * nothing may ever write there; stderr is the only safe channel.
+ * One-line diagnostics into the application log file. stdout carries the ACP
+ * JSON-RPC protocol, so nothing may ever write there; when the log file is
+ * unavailable, stderr is the fallback channel.
  */
 export function log(message: string, ...fields: ReadonlyArray<unknown>): void {
   try {
-    process.stderr.write(`${formatLine(message, fields)}\n`);
+    const line = `${formatLine(message, fields)}\n`;
+    try {
+      appendFileSync(getApplicationLogFilePath(), line);
+    } catch {
+      process.stderr.write(line);
+    }
   } catch {
     // A logging failure must never take down the protocol loop.
   }

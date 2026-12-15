@@ -1,14 +1,25 @@
 import { ndJsonStream } from '@agentclientprotocol/sdk';
-import { type MockInstance, afterEach, describe, expect, it, vi } from 'vitest';
+import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getApplicationLogFilePath } from '@eccentric-agent/core';
+import {
+  teardownApplicationLogFixture,
+  useApplicationLogFixture,
+} from './__testutils__';
 import { serve } from './serve-agent';
 
-let stderr: MockInstance;
-afterEach(() => {
-  vi.restoreAllMocks();
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } =
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
+  return fakeNodeFsModule(actual);
 });
 
-function stderrOutput(): string {
-  return stderr.mock.calls.map(call => String(call[0])).join('');
+beforeEach(useApplicationLogFixture);
+afterEach(teardownApplicationLogFixture);
+
+function logOutput(): string {
+  return fakeFs.files.get(getApplicationLogFilePath()) ?? '';
 }
 
 const ENCODER = new TextEncoder();
@@ -26,7 +37,6 @@ const INITIALIZE = JSON.stringify({
 
 describe('ACP stdio serve', () => {
   it('answers initialize over an ndjson stream and exits when the transport closes', async () => {
-    stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const responses: string[] = [];
     let send!: ReadableStreamDefaultController<Uint8Array>;
     const toAgent = new ReadableStream<Uint8Array>({
@@ -55,7 +65,7 @@ describe('ACP stdio serve', () => {
     send.close();
     await done;
 
-    const output = stderrOutput();
+    const output = logOutput();
     expect(output).toContain(' serving ACP over stdio');
     expect(output).toContain(' connection closed');
     expect(output).toContain(' initialize client=smoke-client');

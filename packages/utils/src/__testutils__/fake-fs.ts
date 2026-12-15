@@ -22,6 +22,13 @@ function enoent(filePath: string): Error & { code: string } {
   return error;
 }
 
+function parentDirectory(filePath: string): string {
+  const lastSlash = filePath.lastIndexOf('/');
+  if (lastSlash < 0) return '/';
+  const parent = filePath.slice(0, lastSlash);
+  return parent.length === 0 ? '/' : parent;
+}
+
 function fakeDirent(nodePath: string): FakeDirent {
   const isFile = files.has(nodePath);
   const lastSlash = nodePath.lastIndexOf('/');
@@ -105,6 +112,24 @@ export const fakeFs = {
     files.set(filePath, content);
     mutationTimestamps.set(filePath, ++mutationCounter);
   }),
+  appendFileSync: vi.fn((filePath: string, content: string) => {
+    if (!directories.has(parentDirectory(filePath))) throw enoent(filePath);
+    files.set(filePath, (files.get(filePath) ?? '') + content);
+    mutationTimestamps.set(filePath, ++mutationCounter);
+  }),
+  mkdirSync: vi.fn(
+    (dirPath: string, options?: { recursive?: boolean }): void => {
+      const parts = dirPath.split('/').filter(part => part.length > 0);
+      let prefix = '';
+      for (const part of parts) {
+        if (options?.recursive !== true && prefix.length > 0) {
+          if (!directories.has(parentDirectory(prefix))) throw enoent(dirPath);
+        }
+        prefix += `/${part}`;
+        directories.add(prefix);
+      }
+    }
+  ),
   mkdir: vi.fn((dirPath: string) => {
     directories.add(dirPath);
     return Promise.resolve();
@@ -133,12 +158,16 @@ export function fakeNodeFsModule(actual: typeof NodeFs): unknown {
     existsSync: fakeFs.existsSync,
     readFileSync: fakeFs.readFileSync,
     writeFileSync: fakeFs.writeFileSync,
+    appendFileSync: fakeFs.appendFileSync,
+    mkdirSync: fakeFs.mkdirSync,
     readdirSync: fakeFs.readdirSync,
     default: {
       ...actual,
       existsSync: fakeFs.existsSync,
       readFileSync: fakeFs.readFileSync,
       writeFileSync: fakeFs.writeFileSync,
+      appendFileSync: fakeFs.appendFileSync,
+      mkdirSync: fakeFs.mkdirSync,
       readdirSync: fakeFs.readdirSync,
       promises: { ...actual.promises, glob: fakeFs.glob },
     },
