@@ -15,8 +15,11 @@ vi.mock('node:fs', async importOriginal => {
 
 import {
   APPLICATION_DIRECTORY_NAME,
+  SESSION_DIRECTORY_NAME,
+  SESSION_LOG_FILE_NAME,
   getApplicationDirectory,
   getApplicationLogFilePath,
+  getSessionLogFilePath,
   resetApplicationDirectoryCache,
 } from './app-dirs';
 
@@ -85,6 +88,20 @@ describe('application directory', () => {
         'eccentric-agent.log'
       )
     );
+  });
+
+  it('places the session log file under sessions/<sessionId> and creates the directory', () => {
+    const sessionDirectory = path.join(
+      darwinAppRoot,
+      APPLICATION_DIRECTORY_NAME,
+      SESSION_DIRECTORY_NAME,
+      'session-1'
+    );
+
+    expect(getSessionLogFilePath('session-1')).toBe(
+      path.join(sessionDirectory, SESSION_LOG_FILE_NAME)
+    );
+    expect(fakeFs.directories.has(sessionDirectory)).toBe(true);
   });
 
   it('resolves the Windows app-data root from APPDATA', () => {

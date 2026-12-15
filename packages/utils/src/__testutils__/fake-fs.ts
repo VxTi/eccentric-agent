@@ -40,116 +40,162 @@ function fakeDirent(nodePath: string): FakeDirent {
   };
 }
 
+function existsSyncImpl(filePath: string): boolean {
+  return files.has(filePath) || directories.has(filePath);
+}
+
+function readFileSyncImpl(filePath: string): string {
+  const content = files.get(filePath);
+  if (content === undefined) throw enoent(filePath);
+  return content;
+}
+
+function accessImpl(filePath: string): Promise<void> {
+  return existsSyncImpl(filePath)
+    ? Promise.resolve()
+    : Promise.reject(enoent(filePath));
+}
+
+function statImpl(filePath: string): Promise<{
+  mtimeMs: number;
+  size: number;
+  isFile(): boolean;
+  isDirectory(): boolean;
+}> {
+  const content = files.get(filePath);
+  if (content !== undefined) {
+    return Promise.resolve({
+      mtimeMs: mutationTimestamps.get(filePath) ?? 0,
+      size: Buffer.byteLength(content),
+      isFile: () => true,
+      isDirectory: () => false,
+    });
+  }
+  if (directories.has(filePath)) {
+    return Promise.resolve({
+      mtimeMs: 0,
+      size: 0,
+      isFile: () => false,
+      isDirectory: () => true,
+    });
+  }
+  throw enoent(filePath);
+}
+
+function readdirImpl(
+  dirPath: string,
+  options?: { withFileTypes?: boolean; recursive?: boolean }
+): string[] | FakeDirent[] {
+  const withFileTypes = options?.withFileTypes ?? false;
+  const recursive = options?.recursive ?? false;
+  const prefix = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
+  const nodes = new Set<string>([...directories, ...files.keys()]);
+  for (const nodePath of [...nodes]) {
+    if (!nodePath.startsWith(prefix)) continue;
+    let parent = nodePath.slice(0, nodePath.lastIndexOf('/'));
+    while (parent.startsWith(prefix)) {
+      nodes.add(parent);
+      parent = parent.slice(0, parent.lastIndexOf('/'));
+    }
+  }
+  const entries = [...nodes]
+    .filter(nodePath => {
+      if (nodePath === dirPath || !nodePath.startsWith(prefix)) {
+        return false;
+      }
+      const relative = nodePath.slice(prefix.length);
+      return recursive || !relative.includes('/');
+    })
+    .map(fakeDirent)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return withFileTypes ? entries : entries.map(entry => entry.name);
+}
+
+function readdirSyncImpl(dirPath: string): string[] | FakeDirent[] {
+  return fakeFs.readdir(dirPath);
+}
+
+function writeFileSyncImpl(filePath: string, content: string): void {
+  files.set(filePath, content);
+  mutationTimestamps.set(filePath, ++mutationCounter);
+}
+
+function appendFileSyncImpl(filePath: string, content: string): void {
+  if (!directories.has(parentDirectory(filePath))) throw enoent(filePath);
+  files.set(filePath, (files.get(filePath) ?? '') + content);
+  mutationTimestamps.set(filePath, ++mutationCounter);
+}
+
+function mkdirSyncImpl(
+  dirPath: string,
+  options?: { recursive?: boolean }
+): void {
+  const parts = dirPath.split('/').filter(part => part.length > 0);
+  let prefix = '';
+  for (const part of parts) {
+    if (options?.recursive !== true && prefix.length > 0) {
+      if (!directories.has(parentDirectory(prefix))) throw enoent(dirPath);
+    }
+    prefix += `/${part}`;
+    directories.add(prefix);
+  }
+}
+
+function mkdirImpl(dirPath: string): Promise<void> {
+  directories.add(dirPath);
+  return Promise.resolve();
+}
+
+function readFileImpl(filePath: string): Promise<string> {
+  const content = files.get(filePath);
+  if (content === undefined) throw enoent(filePath);
+  return Promise.resolve(content);
+}
+
+function writeFileImpl(filePath: string, content: string): Promise<void> {
+  writeFileSyncImpl(filePath, content);
+  return Promise.resolve();
+}
+
 export const fakeFs = {
   files,
   directories,
-  existsSync: vi.fn(
-    (filePath: string) => files.has(filePath) || directories.has(filePath)
-  ),
+  existsSync: vi.fn(existsSyncImpl),
   glob: vi.fn<() => Iterable<string>>().mockReturnValue([]),
-  readFileSync: vi.fn((filePath: string): string => {
-    const content = files.get(filePath);
-    if (content === undefined) throw enoent(filePath);
-    return content;
-  }),
-  access: vi.fn((filePath: string) =>
-    files.has(filePath) || directories.has(filePath)
-      ? Promise.resolve()
-      : Promise.reject(enoent(filePath))
-  ),
-  stat: vi.fn((filePath: string) => {
-    const content = files.get(filePath);
-    if (content !== undefined) {
-      return Promise.resolve({
-        mtimeMs: mutationTimestamps.get(filePath) ?? 0,
-        size: Buffer.byteLength(content),
-        isFile: () => true,
-        isDirectory: () => false,
-      });
-    }
-    if (directories.has(filePath)) {
-      return Promise.resolve({
-        mtimeMs: 0,
-        size: 0,
-        isFile: () => false,
-        isDirectory: () => true,
-      });
-    }
-    throw enoent(filePath);
-  }),
-  readdir: vi.fn(
-    (
-      dirPath: string,
-      options?: { withFileTypes?: boolean; recursive?: boolean }
-    ) => {
-      const withFileTypes = options?.withFileTypes ?? false;
-      const recursive = options?.recursive ?? false;
-      const prefix = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
-      const nodes = new Set<string>([...directories, ...files.keys()]);
-      for (const nodePath of [...nodes]) {
-        if (!nodePath.startsWith(prefix)) continue;
-        let parent = nodePath.slice(0, nodePath.lastIndexOf('/'));
-        while (parent.startsWith(prefix)) {
-          nodes.add(parent);
-          parent = parent.slice(0, parent.lastIndexOf('/'));
-        }
-      }
-      const entries = [...nodes]
-        .filter(nodePath => {
-          if (nodePath === dirPath || !nodePath.startsWith(prefix)) {
-            return false;
-          }
-          const relative = nodePath.slice(prefix.length);
-          return recursive || !relative.includes('/');
-        })
-        .map(fakeDirent)
-        .sort((a, b) => a.name.localeCompare(b.name));
-      return withFileTypes ? entries : entries.map(entry => entry.name);
-    }
-  ),
-  readdirSync: vi.fn((dirPath: string) => fakeFs.readdir(dirPath)),
-  writeFileSync: vi.fn((filePath: string, content: string) => {
-    files.set(filePath, content);
-    mutationTimestamps.set(filePath, ++mutationCounter);
-  }),
-  appendFileSync: vi.fn((filePath: string, content: string) => {
-    if (!directories.has(parentDirectory(filePath))) throw enoent(filePath);
-    files.set(filePath, (files.get(filePath) ?? '') + content);
-    mutationTimestamps.set(filePath, ++mutationCounter);
-  }),
-  mkdirSync: vi.fn(
-    (dirPath: string, options?: { recursive?: boolean }): void => {
-      const parts = dirPath.split('/').filter(part => part.length > 0);
-      let prefix = '';
-      for (const part of parts) {
-        if (options?.recursive !== true && prefix.length > 0) {
-          if (!directories.has(parentDirectory(prefix))) throw enoent(dirPath);
-        }
-        prefix += `/${part}`;
-        directories.add(prefix);
-      }
-    }
-  ),
-  mkdir: vi.fn((dirPath: string) => {
-    directories.add(dirPath);
-    return Promise.resolve();
-  }),
-  readFile: vi.fn((filePath: string) => {
-    const content = files.get(filePath);
-    if (content === undefined) throw enoent(filePath);
-    return Promise.resolve(content);
-  }),
-  writeFile: vi.fn((filePath: string, content: string) => {
-    files.set(filePath, content);
-    mutationTimestamps.set(filePath, ++mutationCounter);
-    return Promise.resolve();
-  }),
+  readFileSync: vi.fn(readFileSyncImpl),
+  access: vi.fn(accessImpl),
+  stat: vi.fn(statImpl),
+  readdir: vi.fn(readdirImpl),
+  readdirSync: vi.fn(readdirSyncImpl),
+  writeFileSync: vi.fn(writeFileSyncImpl),
+  appendFileSync: vi.fn(appendFileSyncImpl),
+  mkdirSync: vi.fn(mkdirSyncImpl),
+  mkdir: vi.fn(mkdirImpl),
+  readFile: vi.fn(readFileImpl),
+  writeFile: vi.fn(writeFileImpl),
 };
 
 export function resetFakeFs(): void {
   files.clear();
   directories.clear();
   mutationTimestamps.clear();
+  restoreDefaultImplementations();
+}
+
+function restoreDefaultImplementations(): void {
+  fakeFs.existsSync.mockImplementation(existsSyncImpl);
+  fakeFs.glob.mockReset().mockReturnValue([]);
+  fakeFs.readFileSync.mockImplementation(readFileSyncImpl);
+  fakeFs.access.mockImplementation(accessImpl);
+  fakeFs.stat.mockImplementation(statImpl);
+  fakeFs.readdir.mockImplementation(readdirImpl);
+  fakeFs.readdirSync.mockImplementation(readdirSyncImpl);
+  fakeFs.writeFileSync.mockImplementation(writeFileSyncImpl);
+  fakeFs.appendFileSync.mockImplementation(appendFileSyncImpl);
+  fakeFs.mkdirSync.mockImplementation(mkdirSyncImpl);
+  fakeFs.mkdir.mockImplementation(mkdirImpl);
+  fakeFs.readFile.mockImplementation(readFileImpl);
+  fakeFs.writeFile.mockImplementation(writeFileImpl);
 }
 
 export function fakeNodeFsModule(actual: typeof NodeFs): unknown {

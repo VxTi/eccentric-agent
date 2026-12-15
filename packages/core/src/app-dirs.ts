@@ -5,6 +5,8 @@ import path from 'node:path';
 
 export const APPLICATION_DIRECTORY_NAME = 'Eccentric Agent';
 export const APPLICATION_LOG_FILE_NAME = 'eccentric-agent.log';
+export const SESSION_DIRECTORY_NAME = 'sessions';
+export const SESSION_LOG_FILE_NAME = 'session.log';
 
 let applicationDirectory: string | undefined;
 
@@ -23,6 +25,18 @@ export function getApplicationDirectory(): FilePath {
 
 export function getApplicationLogFilePath(): FilePath {
   return path.join(getApplicationDirectory(), APPLICATION_LOG_FILE_NAME);
+}
+
+/** The per-session log file inside `sessions/<sessionId>`, creating the
+ *  session directory on first use. */
+export function getSessionLogFilePath(sessionId: string): FilePath {
+  const directory = path.join(
+    getApplicationDirectory(),
+    SESSION_DIRECTORY_NAME,
+    sessionId
+  );
+  mkdirSync(directory, { recursive: true });
+  return path.join(directory, SESSION_LOG_FILE_NAME);
 }
 
 export function resetApplicationDirectoryCache(): void {

@@ -1,16 +1,36 @@
 import { appendFileSync } from 'node:fs';
-import { getApplicationLogFilePath } from '@eccentric-agent/core';
+import {
+  getApplicationLogFilePath,
+  getSessionLogFilePath,
+} from '@eccentric-agent/core';
 
 /**
  * One-line diagnostics into the application log file. stdout carries the ACP
- * JSON-RPC protocol, so nothing may ever write there; when the log file is
+ * JSON-RPC protocol, so nothing may ever write there; when a log file is
  * unavailable, stderr is the fallback channel.
  */
 export function log(message: string, ...fields: ReadonlyArray<unknown>): void {
+  write(getApplicationLogFilePath, message, fields);
+}
+
+/** Session-scoped diagnostics into `sessions/<sessionId>/session.log`. */
+export function logSession(
+  sessionId: string,
+  message: string,
+  ...fields: ReadonlyArray<unknown>
+): void {
+  write(() => getSessionLogFilePath(sessionId), message, fields);
+}
+
+function write(
+  resolveFilePath: () => string,
+  message: string,
+  fields: ReadonlyArray<unknown>
+): void {
   try {
     const line = `${formatLine(message, fields)}\n`;
     try {
-      appendFileSync(getApplicationLogFilePath(), line);
+      appendFileSync(resolveFilePath(), line);
     } catch {
       process.stderr.write(line);
     }
