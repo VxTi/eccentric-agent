@@ -14,7 +14,9 @@
     "eccentric-agent-acp": "./dist/acp.js"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./__testutils__": "./src/__testutils__/index.ts",
+    "./__testutils__/*": "./src/__testutils__/*.ts"
   },
   "dependencies": {
     "@eccentric-agent/core": "workspace:*",
