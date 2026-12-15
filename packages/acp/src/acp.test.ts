@@ -13,6 +13,7 @@ import {
   AgentEvents,
   emitEvent,
   EventName,
+  getApplicationLogFilePath,
   requestUserInput,
   type SelectedInputOption,
   ToolSelectionOption,
@@ -23,10 +24,25 @@ import {
   MessageType,
   DeferredTaskStatus,
 } from '@eccentric-agent/utils';
-import { type MockInstance, afterEach, describe, expect, it, vi } from 'vitest';
+import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACP } from './acp';
+import {
+  teardownApplicationLogFixture,
+  useApplicationLogFixture,
+} from './__testutils__';
+
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } =
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
+  return fakeNodeFsModule(actual);
+});
 
 const TEST_CWD = '/tmp/acp-test-cwd';
+
+beforeEach(useApplicationLogFixture);
+afterEach(teardownApplicationLogFixture);
 
 interface FakeAgentProps {
   signal: AbortSignal;
@@ -828,24 +844,18 @@ describe('ACP connection teardown', () => {
   });
 });
 
-describe('ACP stderr logging', () => {
-  let stderr: MockInstance;
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  function stderrOutput(): string {
-    return stderr.mock.calls.map(call => String(call[0])).join('');
+describe('ACP application log', () => {
+  function logOutput(): string {
+    return fakeFs.files.get(getApplicationLogFilePath()) ?? '';
   }
 
   it('logs initialize and session/new with the client name, cwd and session id', async () => {
-    stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const { agent, close } = makeHarness();
     await initialize(agent);
 
     const sessionId = await newSession(agent);
 
-    const output = stderrOutput();
+    const output = logOutput();
     expect(output).toContain(' initialize client=test-client');
     expect(output).toContain(
       ` session/new cwd=${TEST_CWD} sessionId=${sessionId}`
@@ -854,7 +864,6 @@ describe('ACP stderr logging', () => {
   });
 
   it('logs the prompt block count and the end_turn stop reason', async () => {
-    stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const { agent, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
@@ -865,7 +874,7 @@ describe('ACP stderr logging', () => {
     });
 
     expect(response.stopReason).toBe('end_turn');
-    const output = stderrOutput();
+    const output = logOutput();
     expect(output).toContain(` session/prompt sessionId=${sessionId} blocks=1`);
     expect(output).toContain(
       ` session/prompt sessionId=${sessionId} stopReason=end_turn`
@@ -874,7 +883,6 @@ describe('ACP stderr logging', () => {
   });
 
   it('logs forwarded tool calls with the tool call id and status', async () => {
-    stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const { agent, close } = makeHarness(fake => ({
       ...fake,
       script: [],
@@ -894,7 +902,7 @@ describe('ACP stderr logging', () => {
       prompt: [{ type: 'text', text: 'hi' }],
     });
 
-    const output = stderrOutput();
+    const output = logOutput();
     expect(output).toContain(
       ` session/update sessionId=${sessionId} toolCallId=call-1 status=in_progress`
     );

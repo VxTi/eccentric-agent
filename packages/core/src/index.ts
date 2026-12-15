@@ -1,3 +1,4 @@
+export * from './app-dirs';
 export * from './tools';
 export * from './agent';
 export * from './agent-base';

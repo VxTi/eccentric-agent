@@ -51,7 +51,7 @@ Add the agent to `~/.config/zed/settings.json`:
 }
 ```
 
-(`args` points at the bundled script; the binary speaks newline-delimited JSON-RPC on stdio by itself. stderr carries the server log, one timestamped line per protocol event.)
+(`args` points at the bundled script; the binary speaks newline-delimited JSON-RPC on stdio by itself. Diagnostics go to the application log file, one timestamped line per protocol event — see Troubleshooting.)
 
 Why the absolute `node` path: Zed spawns the agent process directly, without a login shell. A GUI process inherits `launchd`'s minimal PATH, so `#!/usr/bin/env node` (used by the `eccentric-agent-acp` bin) fails to find an nvm-managed node and the process exits instantly — Zed then reports "Server stopped". The trade-off is that the path hardcodes the nvm node version and must be updated after a node upgrade.
 
@@ -96,7 +96,7 @@ What the agent implements today:
 
 The process also exits as soon as the connection closes (e.g. when stdin closes) — that is expected behavior, not a crash.
 
-**No output in the IDE.** Everything the agent writes to **stdout** is protocol: stray logging would corrupt the stream, so nothing in the ACP path prints to stdout. The server does log one line per protocol event to **stderr** (initialize, session/new, session/prompt with block count, stop reasons, session/cancel, refused connections, notify failures) — message text is never logged. Diagnostics beyond that can go to **stderr**, which stays free.
+**No output in the IDE.** Everything the agent writes to **stdout** is protocol: stray logging would corrupt the stream, so nothing in the ACP path prints to stdout. The server does log one line per protocol event (initialize, session/new, session/prompt with block count, stop reasons, session/cancel, refused connections, notify failures) — message text is never logged. The log lives in the per-user application directory: `~/Library/Application Support/Eccentric Agent/eccentric-agent.log` on macOS, `%APPDATA%\Eccentric Agent\eccentric-agent.log` on Windows, and `$XDG_DATA_HOME/Eccentric Agent/eccentric-agent.log` (default `~/.local/share`) on Linux. The file is appended across runs; when it cannot be written, lines fall back to **stderr**, which stays free.
 
 **Unknown session errors (`-32002`) after restarting the agent.** `session/prompt` for a session id the process does not know returns `sessionNotFound` (`-32002`). Sessions are in-memory only — there is no persistence across process restarts, and `session/load` is not implemented. Create a new session with `session/new`.
 
