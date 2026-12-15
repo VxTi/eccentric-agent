@@ -8,8 +8,8 @@ import {
   type RequestPermissionResponse,
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
-import type { Agent } from '@eccentric-agent/core';
 import {
+  type Agent,
   AgentEvents,
   emitEvent,
   EventName,
@@ -452,9 +452,7 @@ describe('ACP.session/prompt', () => {
     const messageIds = new Set(
       updates
         .map(update => update.update)
-        .filter(
-          update => update.sessionUpdate === 'agent_message_chunk'
-        )
+        .filter(update => update.sessionUpdate === 'agent_message_chunk')
         .map(update => update.messageId)
     );
     expect(messageIds.size).toBe(1);

@@ -28,6 +28,8 @@ import {
   type SelectedInputOptionResult,
   ToolSelectionOption,
   type UserInputRequest,
+  AgentMetadata,
+  type UserInputRequestEvent,
 } from '@eccentric-agent/core';
 import {
   type AssistantMessage,
@@ -36,15 +38,14 @@ import {
   MessageType,
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
-import { isNil, isNotNil, isNonEmptyString, type NonEmptyArray } from '@vxti/typed';
+import {
+  isNil,
+  isNotNil,
+  isNonEmptyString,
+  type NonEmptyArray,
+} from '@vxti/typed';
 import { log } from './logger';
 import { AcpStopReason, type AcpAgentFactory } from './types';
-
-const AGENT_INFO = {
-  name: 'eccentric-agent',
-  title: 'Eccentric Agent',
-  version: '1.0.0',
-} as const;
 
 export interface AcpParams {
   agentFactory?: AcpAgentFactory;
@@ -68,7 +69,7 @@ export class ACP {
 
   constructor(public readonly params: AcpParams = {}) {
     this.factory = params.agentFactory ?? (props => new Agent(props));
-    this.app = agent({ name: AGENT_INFO.name });
+    this.app = agent({ name: AgentMetadata.NAME });
     this.registerHandlers();
   }
 
@@ -112,7 +113,11 @@ export class ACP {
       log('initialize', 'client', clientName);
       return {
         protocolVersion: PROTOCOL_VERSION,
-        agentInfo: { ...AGENT_INFO },
+        agentInfo: {
+          name: AgentMetadata.NAME,
+          title: AgentMetadata.TITLE,
+          version: AgentMetadata.VERSION,
+        },
         agentCapabilities: { promptCapabilities: {} },
         authMethods: [],
       };
@@ -245,7 +250,7 @@ export class ACP {
         );
         return;
       }
-      if (!isForwardable(message)) return;
+      if (!isForwardableMessage(message)) return;
 
       // ASSISTANT deltas repeat the full accumulated content under one id, so
       // only the unseen suffix is forwarded; a GENERIC notice arrives complete
@@ -273,18 +278,21 @@ export class ACP {
     );
     // No TUI answers input requests in this process: unanswered, an approval
     // would block the turn forever.
-    const offInputRequests = eventOn(EventName.REQUEST_INPUT, event => {
-      const request = event.detail;
-      void this.answerInputRequest(
-        ctx.client,
-        instance.sessionId,
-        request
-      ).then(options =>
-        emitEvent(EventName.INPUT_RESPONSE, options, request.channelId)
-      );
-    });
+    const offInputRequests = eventOn(
+      EventName.REQUEST_INPUT,
+      (event: UserInputRequestEvent<ToolSelectionOption>) => {
+        const request = event.detail;
+        void this.answerInputRequest(
+          ctx.client,
+          instance.sessionId,
+          request
+        ).then(options =>
+          emitEvent(EventName.INPUT_RESPONSE, options, request.channelId)
+        );
+      }
+    );
     try {
-      await instance.submitMessage(userText(ctx.params.prompt));
+      await instance.submitMessage(getTextFromContentBlocks(ctx.params.prompt));
       // Await in-flight updates so they are written before the response and
       // reach the client in emission order.
       await Promise.allSettled([...pendingNotifications]);
@@ -352,7 +360,7 @@ export class ACP {
       );
       if (outcome.outcome === 'cancelled') return CANCELLED_INPUT;
       const selected = options.find(
-        option => option.value === outcome.optionId
+        option => option.value === (outcome.optionId as ToolSelectionOption)
       );
       return isNil(selected) ? CANCELLED_INPUT : [selected];
     } catch (error) {
@@ -412,7 +420,7 @@ export class ACP {
   }
 }
 
-function isForwardable(
+function isForwardableMessage(
   message: Message
 ): message is AssistantMessage | GenericMessage {
   return (
@@ -421,14 +429,14 @@ function isForwardable(
   );
 }
 
-function userText(prompt: ContentBlock[]): string {
+function getTextFromContentBlocks(prompt: ContentBlock[]): string {
   return prompt
-    .map(blockToText)
+    .map(getTextFromContentBlock)
     .filter(text => isNonEmptyString(text))
     .join('\n');
 }
 
-function blockToText(block: ContentBlock): string | undefined {
+function getTextFromContentBlock(block: ContentBlock): string | undefined {
   switch (block.type) {
     case 'text':
       return block.text;
