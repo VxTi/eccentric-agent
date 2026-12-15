@@ -14,3 +14,9 @@ catalog:
   lodash-es: ^4.18.1
   uuid: ^14.0.0
   zod: ^4.6.7
+
+overrides:
+  axios@>=1.13.0 <1.20.0: ^1.20.0
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
+  follow-redirects@>=1.16.0 <=1.16.1: ^1.16.2
+  form-data@>=4.0.0 <4.0.6: ^4.0.6
