@@ -1,4 +1,3 @@
-import type { mcp } from './types';
 import {
   getErrorMessage,
   type PromiseResult,
@@ -17,14 +16,18 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { isNil } from '@vxti/typed';
 import { first } from 'lodash-es';
 import { EventEmitter } from 'node:events';
-import { debug } from '../events';
+import { AgentMetadata } from '../constants';
 import {
   discoverMcpConfigs,
   emitFailedConfigs,
   type DisabledMcpConfig,
   type McpInitFailure,
 } from './discovery';
-import { McpUrlTransport } from './models';
+import {
+  type McpServerCommandConfig,
+  type McpServerConfig,
+  McpUrlTransport,
+} from './models';
 import { LocalFileOAuthProvider } from './oauth-provider';
 
 export type McpTool = PromiseResult<
@@ -63,7 +66,7 @@ export async function loadMcpConfig(
 }
 
 interface McpParams {
-  config: mcp.Config;
+  config: McpServerConfig;
   name: string;
   sourcePath: string;
   client: Client;
@@ -120,7 +123,7 @@ export class MCP extends EventEmitter {
 
   static async create(
     name: string,
-    config: mcp.Config,
+    config: McpServerConfig,
     sourcePath: string,
     signal: AbortSignal
   ): Promise<Result<MCP, unknown>> {
@@ -147,7 +150,7 @@ export class MCP extends EventEmitter {
   }
 
   private static async makeStdioTransport(
-    config: mcp.CommandConfig,
+    config: McpServerCommandConfig,
     signal: AbortSignal
   ): Promise<{ client: Client; transport: StdioClientTransport }> {
     const transport = new StdioClientTransport({
@@ -156,15 +159,23 @@ export class MCP extends EventEmitter {
       env: config.env,
       stderr: 'ignore',
     });
-    const client = new Client({ name: 'eccentric-agent', version: '1.0.0' });
+    const client = this.makeClient();
     await connectClient(client, transport, signal);
 
     return { client, transport };
   }
 
+  private static makeClient(): Client {
+    return new Client({
+      name: AgentMetadata.NAME,
+      title: AgentMetadata.TITLE,
+      version: AgentMetadata.VERSION,
+    });
+  }
+
   private static async makeTransport(
     name: string,
-    config: mcp.Config,
+    config: McpServerConfig,
     signal: AbortSignal
   ): Promise<{
     client: Client;
@@ -193,7 +204,7 @@ export class MCP extends EventEmitter {
             authProvider,
             fetch: fetchWithHeaders,
           });
-    const client = new Client({ name: 'eccentric-agent', version: '1.0.0' });
+    const client = this.makeClient();
     try {
       await connectClient(client, transport, signal);
     } catch (err) {
@@ -206,21 +217,8 @@ export class MCP extends EventEmitter {
       // `handleOAuthUnauthorized` → `auth()`), so the browser is open and our
       // local listener is running. We only need to wait for the code, exchange
       // it for tokens, and reconnect.
-      debug(`[MCP ${name}] waiting for OAuth callback...`);
       const code = await authProvider.waitForAuthorizationCode();
-      debug(`[MCP ${name}] received OAuth code, exchanging for tokens...`);
-      try {
-        await transport.finishAuth(code);
-      } catch (exchangeErr) {
-        debug(
-          `[MCP ${name}] token exchange failed:`,
-          exchangeErr instanceof Error
-            ? (exchangeErr.stack ?? exchangeErr.message)
-            : exchangeErr
-        );
-        throw exchangeErr;
-      }
-      debug(`[MCP ${name}] tokens saved, reconnecting...`);
+      await transport.finishAuth(code);
 
       // The original Client was closed when the initial handshake threw
       // (Client.connect catches the initialize error and calls close()), and
@@ -233,12 +231,8 @@ export class MCP extends EventEmitter {
               protocolVersion,
               authProvider,
             });
-      const retryClient = new Client({
-        name: 'eccentric-agent',
-        version: '1.0.0',
-      });
+      const retryClient = this.makeClient();
       await connectClient(retryClient, retryTransport, signal);
-      debug(`[MCP ${name}] authenticated and connected.`);
       return {
         client: retryClient,
         transport: retryTransport,
@@ -290,7 +284,7 @@ export async function connectClient(
 
 function resolveOAuthConfig(
   mcpName: string,
-  config: mcp.Config
+  config: McpServerConfig
 ): LocalFileOAuthProvider | undefined {
   if (!config.oauth?.enabled) return undefined;
 

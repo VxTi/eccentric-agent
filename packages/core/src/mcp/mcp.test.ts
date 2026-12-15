@@ -1,7 +1,6 @@
 import { stubMessaging } from '../__testutils__/messaging-mock';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessageType } from '@eccentric-agent/utils';
-import type { mcp } from './types';
 
 const { connectMock, emitted } = vi.hoisted(() => ({
   connectMock: vi.fn(),
@@ -43,13 +42,13 @@ vi.mock('./discovery', async importOriginal => ({
 
 import type { Client, Transport } from '@modelcontextprotocol/client';
 import { discoverMcpConfigs, type DisabledMcpConfig } from './discovery';
-import { McpUrlTransport } from './models';
+import { type McpServerConfig, McpUrlTransport } from './models';
 import { connectClient, loadMcpConfig, MCP } from './mcp';
 
 const testCwd = '/project';
 
 function mockDiscoveredServers(
-  servers: Record<string, mcp.Config>,
+  servers: Record<string, McpServerConfig>,
   disabled: DisabledMcpConfig[] = []
 ): void {
   vi.mocked(discoverMcpConfigs).mockResolvedValue({

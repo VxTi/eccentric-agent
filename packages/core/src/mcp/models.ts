@@ -36,6 +36,8 @@ export const mcpServerConfigSchema = z.union([commandConfig, urlConfig]);
 export type McpServerCommandConfig = z.infer<typeof commandConfig>;
 export type McpServerUrlConfig = z.infer<typeof urlConfig>;
 
+export type McpServerConfig = McpServerCommandConfig | McpServerUrlConfig;
+
 const serverMap = z.record(z.string(), z.unknown());
 
 export const mcpConfigSchema = z

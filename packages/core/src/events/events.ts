@@ -1,8 +1,6 @@
 import type { NonEmptyArray } from '@vxti/typed';
-import { type AppView } from '../types/ui';
+import type { AppView } from '../types/ui';
 import type { Message } from '@eccentric-agent/utils';
-
-export type EventCleanupFn = () => void;
 
 export const eventTarget = new EventTarget();
 

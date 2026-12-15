@@ -126,3 +126,10 @@ If the answer can be explained in fewer words, choose to do so.
 If the user requests to do nothing (e.g. declines a proposed change or picks a "do nothing" option),
 acknowledge briefly — do not summarize what was or wasn't done.
 `;
+
+// TODO: Extract from package.json
+export const AgentMetadata = {
+  TITLE: 'Eccentric Agent',
+  NAME: 'eccentric-agent',
+  VERSION: '0.1.0',
+};
