@@ -44,7 +44,7 @@ import {
   isNonEmptyString,
   type NonEmptyArray,
 } from '@vxti/typed';
-import { log } from './logger';
+import { log, logSession } from './logger';
 import { AcpStopReason, type AcpAgentFactory } from './types';
 
 export interface AcpParams {
@@ -135,7 +135,8 @@ export class ACP {
         pending: new Set(),
         turns: Promise.resolve(),
       });
-      log(
+      logSession(
+        instance.sessionId,
         'session/new',
         'cwd',
         ctx.params.cwd,
@@ -148,7 +149,12 @@ export class ACP {
     this.app.onRequest('session/prompt', ctx => this.prompt(ctx));
 
     this.app.onNotification('session/cancel', ctx => {
-      log('session/cancel', 'sessionId', ctx.params.sessionId);
+      logSession(
+        ctx.params.sessionId,
+        'session/cancel',
+        'sessionId',
+        ctx.params.sessionId
+      );
       const session = this.sessions.get(ctx.params.sessionId);
       if (isNil(session)) return;
       // Every live turn is interrupted, queued ones included; a prompt sent
@@ -171,7 +177,8 @@ export class ACP {
       );
       throw RequestError.sessionNotFound(ctx.params.sessionId);
     }
-    log(
+    logSession(
+      session.agent.sessionId,
       'session/prompt',
       'sessionId',
       session.agent.sessionId,
@@ -198,7 +205,8 @@ export class ACP {
     // The turn may have been queued when the session was cancelled; never
     // start a turn that was cancelled before it began.
     if (turn.signal.aborted) {
-      log(
+      logSession(
+        session.agent.sessionId,
         'session/prompt',
         'sessionId',
         session.agent.sessionId,
@@ -225,7 +233,8 @@ export class ACP {
       pendingNotifications.add(notification);
       void notification
         .catch(error =>
-          log(
+          logSession(
+            instance.sessionId,
             'failed to deliver session/update to client',
             'sessionId',
             instance.sessionId,
@@ -304,7 +313,8 @@ export class ACP {
       instance.off(AgentEvents.TURN_INTERRUPTED, onInterrupted);
     }
 
-    log(
+    logSession(
+      instance.sessionId,
       'session/prompt',
       'sessionId',
       instance.sessionId,
@@ -340,7 +350,12 @@ export class ACP {
   ): Promise<InputResponseOptions> {
     const { toolCallId, options } = request;
     if (isNil(toolCallId)) {
-      log('input request not supported over ACP', 'sessionId', sessionId);
+      logSession(
+        sessionId,
+        'input request not supported over ACP',
+        'sessionId',
+        sessionId
+      );
       return CANCELLED_INPUT;
     }
     try {
@@ -349,7 +364,8 @@ export class ACP {
         toolCall: { toolCallId },
         options: options.map(toPermissionOption),
       });
-      log(
+      logSession(
+        sessionId,
         'session/request_permission',
         'sessionId',
         sessionId,
@@ -364,7 +380,8 @@ export class ACP {
       );
       return isNil(selected) ? CANCELLED_INPUT : [selected];
     } catch (error) {
-      log(
+      logSession(
+        sessionId,
         'session/request_permission failed',
         'sessionId',
         sessionId,
@@ -407,7 +424,8 @@ export class ACP {
           title: message.content,
           status,
         };
-    log(
+    logSession(
+      sessionId,
       'session/update',
       'sessionId',
       sessionId,

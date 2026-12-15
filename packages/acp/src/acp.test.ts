@@ -14,6 +14,7 @@ import {
   emitEvent,
   EventName,
   getApplicationLogFilePath,
+  getSessionLogFilePath,
   requestUserInput,
   type SelectedInputOption,
   ToolSelectionOption,
@@ -844,26 +845,29 @@ describe('ACP connection teardown', () => {
   });
 });
 
-describe('ACP application log', () => {
+describe('ACP logging', () => {
   function logOutput(): string {
     return fakeFs.files.get(getApplicationLogFilePath()) ?? '';
   }
 
-  it('logs initialize and session/new with the client name, cwd and session id', async () => {
+  function sessionLogOutput(sessionId: string): string {
+    return fakeFs.files.get(getSessionLogFilePath(sessionId)) ?? '';
+  }
+
+  it('logs initialize to the application log and session/new to the session log', async () => {
     const { agent, close } = makeHarness();
     await initialize(agent);
 
     const sessionId = await newSession(agent);
 
-    const output = logOutput();
-    expect(output).toContain(' initialize client=test-client');
-    expect(output).toContain(
+    expect(logOutput()).toContain(' initialize client=test-client');
+    expect(sessionLogOutput(sessionId)).toContain(
       ` session/new cwd=${TEST_CWD} sessionId=${sessionId}`
     );
     close();
   });
 
-  it('logs the prompt block count and the end_turn stop reason', async () => {
+  it('logs the prompt block count and the end_turn stop reason to the session log', async () => {
     const { agent, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
@@ -874,7 +878,7 @@ describe('ACP application log', () => {
     });
 
     expect(response.stopReason).toBe('end_turn');
-    const output = logOutput();
+    const output = sessionLogOutput(sessionId);
     expect(output).toContain(` session/prompt sessionId=${sessionId} blocks=1`);
     expect(output).toContain(
       ` session/prompt sessionId=${sessionId} stopReason=end_turn`
@@ -882,7 +886,7 @@ describe('ACP application log', () => {
     close();
   });
 
-  it('logs forwarded tool calls with the tool call id and status', async () => {
+  it('logs forwarded tool calls with the tool call id and status to the session log', async () => {
     const { agent, close } = makeHarness(fake => ({
       ...fake,
       script: [],
@@ -902,8 +906,7 @@ describe('ACP application log', () => {
       prompt: [{ type: 'text', text: 'hi' }],
     });
 
-    const output = logOutput();
-    expect(output).toContain(
+    expect(sessionLogOutput(sessionId)).toContain(
       ` session/update sessionId=${sessionId} toolCallId=call-1 status=in_progress`
     );
     close();

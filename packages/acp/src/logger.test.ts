@@ -22,9 +22,10 @@ vi.mock('node:fs', async importOriginal => {
 
 import {
   getApplicationLogFilePath,
+  getSessionLogFilePath,
   resetApplicationDirectoryCache,
 } from '@eccentric-agent/core';
-import { log } from './logger';
+import { log, logSession } from './logger';
 
 const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 const platformDescriptor = Object.getOwnPropertyDescriptor(
@@ -118,5 +119,44 @@ describe('log', () => {
 
   it('does not throw on a non-serializable field value', () => {
     expect(() => log('event', 'n', 1n)).not.toThrow();
+  });
+});
+
+describe('logSession', () => {
+  it('appends to the log file under sessions/<sessionId>', () => {
+    logSession('session-1', 'session/prompt', 'blocks', 1);
+
+    expect(fakeFs.files.get(getSessionLogFilePath('session-1'))).toBe(
+      '2025-06-01T12:34:56.789Z session/prompt blocks=1\n'
+    );
+  });
+
+  it('does not write to the application log file', () => {
+    logSession('session-1', 'session/prompt');
+
+    expect(logFileContent()).toBe('');
+  });
+
+  it('falls back to stderr when the session log file cannot be written', () => {
+    fakeFs.appendFileSync.mockImplementation(() => {
+      throw new Error('EACCES');
+    });
+
+    logSession('session-1', 'event', 'a', 1);
+
+    expect(stderr).toHaveBeenCalledExactlyOnceWith(
+      '2025-06-01T12:34:56.789Z event a=1\n'
+    );
+  });
+
+  it('does not throw when both channels fail', () => {
+    fakeFs.appendFileSync.mockImplementation(() => {
+      throw new Error('EACCES');
+    });
+    stderr.mockImplementation(() => {
+      throw new Error('EPIPE');
+    });
+
+    expect(() => logSession('session-1', 'event')).not.toThrow();
   });
 });
