@@ -8,6 +8,14 @@ import {
 } from '../../events/events';
 import { promptUserOptions } from './prompt-user-options';
 
+const requestUserInputMock = vi.hoisted(() => vi.fn());
+vi.mock('../../events/emitters/user-input', async importOriginal => {
+  const actual =
+    await importOriginal<typeof import('../../events/emitters/user-input')>();
+  requestUserInputMock.mockImplementation(actual.requestUserInput);
+  return { ...actual, requestUserInput: requestUserInputMock };
+});
+
 type HandleInput = Parameters<typeof promptUserOptions.handle>[0];
 const input = {
   question: 'Which approach?',
@@ -154,6 +162,14 @@ describe('promptUserOptions', () => {
       error:
         'Cancelled: the agent stream was aborted while awaiting user input.',
     });
+  });
+
+  it('propagates non-abort failures from the input request', async () => {
+    requestUserInputMock.mockRejectedValueOnce(new Error('listener crashed'));
+
+    await expect(
+      promptUserOptions.handle({ input, ...handleProps })
+    ).rejects.toThrow('listener crashed');
   });
 
   it('rejects a response containing an undefined entry without crashing', async () => {

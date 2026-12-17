@@ -11,6 +11,7 @@ import {
 } from '@eccentric-agent/core';
 import type { EventCleanupFn } from '@eccentric-agent/utils';
 import { compact, isNil, isNonEmptyString } from '@vxti/typed';
+import { log } from './logger';
 
 /** The config options this agent exposes over ACP. `IGNORED_FILES` is
  *  deliberately absent: it is not a user control in the TUI today. */
@@ -150,7 +151,11 @@ export function watchConfigOptions(
   send: (options: SessionConfigOption[]) => Promise<void> | void
 ): EventCleanupFn {
   const notify = (): void => {
-    void send(buildConfigOptions(agent, supportsBoolean));
+    void Promise.resolve(
+      send(buildConfigOptions(agent, supportsBoolean))
+    ).catch(error =>
+      log('failed to deliver config_option_update to client', 'error', error)
+    );
   };
   const onConfigChange = (key: ConfigKey): void => {
     // Model changes arrive as MODEL_CHANGE; IGNORED_FILES is not exposed.

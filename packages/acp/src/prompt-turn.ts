@@ -141,15 +141,28 @@ export async function runTurn(
     (event: UserInputRequestEvent<ToolSelectionOption>) => {
       const request = event.detail;
       if (request.sessionId !== agent.sessionId) return;
-      void requestPermissionFromClient(ctx.client, session, request).then(
-        options =>
+      void requestPermissionFromClient(ctx.client, session, request)
+        .then(options => {
+          // A cancelled turn has no listener left to answer: skip the late
+          // emit instead of resolving a request nobody waits on.
+          if (turn.signal.aborted) return;
           emitEvent(
             EventName.INPUT_RESPONSE,
             options,
             request.channelId,
             request.sessionId
+          );
+        })
+        .catch(error =>
+          logSession(
+            session.sessionId,
+            'failed to emit INPUT_RESPONSE for an input request',
+            'sessionId',
+            session.sessionId,
+            'error',
+            error
           )
-      );
+        );
     }
   );
   // Context usage is emitted on the process-wide bus per completed primary

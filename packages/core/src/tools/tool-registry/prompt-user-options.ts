@@ -59,7 +59,10 @@ export const promptUserOptions = createTool({
       cancellable: true,
       session: channel.session,
       signal,
-    }).catch(() => undefined);
+    }).catch(error => {
+      if (!signal.aborted) throw error;
+      return undefined;
+    });
 
     if (isNil(chosen)) {
       return Result.Error(

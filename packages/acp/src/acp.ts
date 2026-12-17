@@ -38,7 +38,7 @@ export class ACP {
    *  updates are sent. */
   private sessionCapabilities?: ClientSessionCapabilities;
 
-  constructor(public readonly params: AcpParams = {}) {
+  constructor(params: AcpParams = {}) {
     this.factory = params.agentFactory ?? (props => new Agent(props));
     this.sessions = new SessionManager(this.factory);
     this.app = agent({ name: AgentMetadata.NAME });
@@ -151,13 +151,22 @@ export class ACP {
           'The client did not advertise config option support.'
         );
       }
+      const session = lookup.value();
       const supportsBoolean = isNotNil(capability.boolean);
-      const agent = lookup.value().agent;
+      const agent = session.agent;
       applyConfigOption(
         agent,
         ctx.params.configId,
         ctx.params.value,
         supportsBoolean
+      );
+      logSession(
+        session.sessionId,
+        'session/set_config_option',
+        'sessionId',
+        session.sessionId,
+        'configId',
+        ctx.params.configId
       );
       return { configOptions: buildConfigOptions(agent, supportsBoolean) };
     });
@@ -167,17 +176,18 @@ export class ACP {
     );
 
     this.app.onNotification('session/cancel', ctx => {
+      const lookup = this.sessions.get(ctx.params.sessionId);
+      if (!lookup.hasValue()) return;
+      const session = lookup.value();
       logSession(
-        ctx.params.sessionId,
+        session.sessionId,
         'session/cancel',
         'sessionId',
-        ctx.params.sessionId
+        session.sessionId
       );
-      const session = this.sessions.get(ctx.params.sessionId);
-      if (!session.hasValue()) return;
       // Every live turn is interrupted, queued ones included; a prompt sent
       // after the cancel ran is untouched and starts a fresh turn.
-      session.value().interruptTurns();
+      session.interruptTurns();
     });
   }
 }

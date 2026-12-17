@@ -131,10 +131,15 @@ function mkdirSyncImpl(
   options?: { recursive?: boolean }
 ): void {
   const parts = dirPath.split('/').filter(part => part.length > 0);
+  // Snapshot so segments created by this same call cannot satisfy the
+  // parent-existence check of later segments, matching real fs behavior.
+  const existingDirectories = new Set(directories);
   let prefix = '';
   for (const part of parts) {
-    if (options?.recursive !== true && prefix.length > 0) {
-      if (!directories.has(parentDirectory(prefix))) throw enoent(dirPath);
+    const requiresExistingParent =
+      options?.recursive !== true && prefix.length > 0;
+    if (requiresExistingParent && !existingDirectories.has(prefix)) {
+      throw enoent(dirPath);
     }
     prefix += `/${part}`;
     directories.add(prefix);

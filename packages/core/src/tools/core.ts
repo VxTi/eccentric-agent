@@ -173,11 +173,12 @@ function makeTool(
       }
 
       const quiet = tool.quiet === true;
+      const loadingNotice = tool.inputToString({ agent, input, channel });
 
       if (!quiet) {
         channel.notify({
           loading: true,
-          content: tool.inputToString({ agent, input, channel }),
+          content: loadingNotice,
         });
       }
 
@@ -206,7 +207,7 @@ function makeTool(
       if (!quiet) {
         channel.notify({
           loading: true,
-          content: tool.inputToString({ agent, input, channel }),
+          content: loadingNotice,
         });
       }
 
@@ -294,7 +295,7 @@ function toModelToolOutput({
   }
   const { data, artifacts } = output.data;
   if (!isNonEmptyArray(artifacts)) {
-    return { type: 'json', value: toJsonValue(data) };
+    return { type: 'json', value: serializeToJson(data) };
   }
   return {
     type: 'content',
@@ -306,11 +307,12 @@ function toModelToolOutput({
 }
 
 /**
- * Round-trips through JSON so an arbitrary tool payload satisfies the SDK's
- * `JSONValue`: `JSON.parse` is typed `any`, so this is the single audited
- * boundary where tool output is narrowed to a JSON value.
+ * Round-trips a value through JSON so an arbitrary tool payload satisfies the
+ * SDK's `JSONValue`: `JSON.parse` is typed `any`, so this is the single
+ * audited boundary where tool data is narrowed to a JSON value. Throws when
+ * the value cannot be serialized at all.
  */
-function toJsonValue(value: object): JSONValue {
+function serializeToJson(value: unknown): JSONValue {
   return JSON.parse(JSON.stringify(value)) as JSONValue;
 }
 
@@ -322,7 +324,7 @@ function toJsonValue(value: object): JSONValue {
  */
 function toRawValue(value: unknown): unknown {
   try {
-    return JSON.parse(JSON.stringify(value));
+    return serializeToJson(value);
   } catch {
     return undefined;
   }

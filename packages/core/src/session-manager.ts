@@ -62,6 +62,11 @@ export class SessionManager {
   public create({ cwd }: { cwd: string }): Session {
     const controller = new AbortController();
     const agent = this._factory({ cwd, signal: controller.signal });
+    if (this._sessions.has(agent.sessionId)) {
+      throw new Error(
+        `Session id "${agent.sessionId}" is already registered; the agent factory returned a duplicate id.`
+      );
+    }
     const session = new Session({
       agent,
       lifetimeController: controller,

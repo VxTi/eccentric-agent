@@ -78,7 +78,7 @@ export function forwardMessage(
   track(notifyChunk(client, session, message.id, delta));
 }
 
-export function isForwardableMessage(
+function isForwardableMessage(
   message: Message
 ): message is AssistantMessage | GenericMessage {
   return (
@@ -271,7 +271,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** A failure GENERIC message surfaces as an error notice; everything else —
  *  interruptions, compaction end, load notices — as info. */
-export function noticeSeverity(message: GenericMessage): NoticeSeverity {
+function noticeSeverity(message: GenericMessage): NoticeSeverity {
   return message.failure ? 'error' : 'info';
 }
 

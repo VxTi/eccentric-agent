@@ -1,4 +1,12 @@
-export * from './app-dirs';
+export {
+  APPLICATION_DIRECTORY_NAME,
+  APPLICATION_LOG_FILE_NAME,
+  SESSION_DIRECTORY_NAME,
+  SESSION_LOG_FILE_NAME,
+  getApplicationDirectory,
+  getApplicationLogFilePath,
+  getSessionLogFilePath,
+} from './app-dirs';
 export * from './tools';
 export * from './agent';
 export * from './agent-base';
@@ -20,4 +28,6 @@ export * from './models/model-catalogue';
 export * from './rag/file-retrieval';
 export * from './skills/model';
 export * from './types/ui';
-export * from './constants';
+// Only AgentMetadata is consumed outside core; the system prompts stay
+// internal to the system-prompt module.
+export { AgentMetadata } from './constants';

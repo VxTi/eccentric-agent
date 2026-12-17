@@ -65,7 +65,7 @@ What the agent implements today:
 
 | Method | Behavior |
 | --- | --- |
-| `initialize` | Returns `protocolVersion: 1`, `agentInfo: { name: "eccentric-agent", title: "Eccentric Agent", version: "1.0.0" }`, `agentCapabilities: { promptCapabilities: {} }` (text and `resource_link` content blocks only), `authMethods: []`. |
+| `initialize` | Returns `protocolVersion: 1`, `agentInfo: { name: "eccentric-agent", title: "Eccentric Agent", version: <the real package version> }`, `agentCapabilities: { promptCapabilities: {} }` (text and `resource_link` content blocks only), `authMethods: []`. |
 | `session/new` | Accepts `cwd` (passed to the agent); `mcpServers` is accepted but ignored. Returns `sessionId`. |
 | `session/prompt` | `text` content blocks are joined with newlines and submitted as a single user message; `resource_link` blocks (the other baseline-required type) are appended as markdown link lines. Assistant output is streamed back as `session/update` notifications with `sessionUpdate: "agent_message_chunk"`, labelled with the `messageId` of the assistant message they belong to. Each tool call is announced with `sessionUpdate: "tool_call"` (the tool's display name as `name`, the explicit `acpKind` from its tool definition, its description as `title`, status `pending`) with `rawInput` (the JSON-serializable tool arguments) and, for tools that know a file (`create_file`, `replace_in_file`, `read_file`, `find_in_file`), `locations` (`{path, line?}`). A second lifecycle message reports `in_progress` once the tool actually runs, and completion sends `sessionUpdate: "tool_call_update"` with the tool's output as text `content`, `rawOutput` and — for `create_file`/`replace_in_file` — a `{type: "diff", path, oldText?, newText}` content block built from the message's diff part (`oldText` omitted for new files); status is `completed` or `failed`. Terminal content is never sent. Responds with `stopReason: "end_turn"` (turn completed) or `"cancelled"` (turn aborted). |
 | `session/request_permission` (agent → client) | Sent when a tool call needs approval, referencing the announced `toolCallId`. Options map to `allow_once`, `allow_always` and `reject_once`. A `cancelled` outcome or a failed request denies the tool call. |
@@ -78,7 +78,7 @@ What the agent implements today:
 - `authenticate` / auth methods (`authMethods` is empty).
 - `session/load`, `session/list`, `session/resume`, `session/close`, `session/delete`.
 - `session/set_mode`, `session/set_title`.
-- Plans, and tool call `locations` and `rawInput`/`rawOutput`.
+- Plans (`sessionUpdate: "plan"`).
 - Input requests that do not gate a tool call (the `prompt_user_options` tool): they are answered as cancelled.
 - Client-side `fs/*`, `terminal/*`, and `elicitation` methods.
 
