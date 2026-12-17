@@ -1,12 +1,14 @@
 import {
   RequestError,
   type AgentRequestContext,
+  type ClientSessionCapabilities,
   type PromptRequest,
   type PromptResponse,
 } from '@agentclientprotocol/sdk';
 import {
   AgentEvents,
   type AgentMessageEvent,
+  type ContextUsageEvent,
   type Session,
   type SessionManager,
   type ToolSelectionOption,
@@ -20,12 +22,18 @@ import { joinContentBlockText } from './content-blocks';
 import { requestPermissionFromClient } from './input-requests';
 import { log, logSession } from './logger';
 import { AcpStopReason } from './types';
-import { type ForwardMessageState, forwardMessage } from './update-mapper';
+import {
+  type ForwardMessageState,
+  forwardCompactionStatus,
+  forwardMessage,
+  notifyUsageUpdate,
+} from './update-mapper';
 
 /** Serializes a prompt behind the session's live turn chain. */
 export async function runPrompt(
   sessions: SessionManager,
-  ctx: AgentRequestContext<PromptRequest>
+  ctx: AgentRequestContext<PromptRequest>,
+  sessionCapabilities?: ClientSessionCapabilities
 ): Promise<PromptResponse> {
   const lookup = sessions.get(ctx.params.sessionId);
   if (!lookup.hasValue()) {
@@ -47,13 +55,16 @@ export async function runPrompt(
     'blocks',
     ctx.params.prompt.length
   );
-  return session.enqueueTurn(turn => runTurn(session, ctx, turn));
+  return session.enqueueTurn(turn =>
+    runTurn(session, ctx, turn, sessionCapabilities)
+  );
 }
 
 export async function runTurn(
   session: Session,
   ctx: AgentRequestContext<PromptRequest>,
-  turn: AbortController
+  turn: AbortController,
+  sessionCapabilities?: ClientSessionCapabilities
 ): Promise<PromptResponse> {
   // The turn may have been queued when the session was cancelled; never
   // start a turn that was cancelled before it began.
@@ -104,6 +115,7 @@ export async function runTurn(
     track,
     forwarded,
     announcedToolCalls,
+    sessionCapabilities,
   };
   const forward = (message: Message): void =>
     forwardMessage(message, forwardState);
@@ -140,6 +152,27 @@ export async function runTurn(
       );
     }
   );
+  // Context usage is emitted on the process-wide bus per completed primary
+  // step and carries the owning session id: only this session's snapshots are
+  // forwarded, so a sub-agent's or another session's usage never bleeds in.
+  const offContextUsage = eventOn(
+    EventName.CONTEXT_USAGE,
+    (event: ContextUsageEvent) => {
+      if (event.detail.sessionId !== agent.sessionId) return;
+      track(notifyUsageUpdate(ctx.client, session, event.detail));
+    }
+  );
+  // A client advertising `session.compaction` sees the agent's compaction
+  // status flags as compaction updates; at most one compaction runs per turn.
+  const offCompaction = sessionCapabilities?.compaction
+    ? forwardCompactionStatus(agent, {
+        client: ctx.client,
+        session,
+        track,
+        compactionId: crypto.randomUUID(),
+        isCancelled: () => turn.signal.aborted,
+      })
+    : undefined;
   try {
     await agent.submitMessage(joinContentBlockText(ctx.params.prompt));
     // Await in-flight updates so they are written before the response and
@@ -150,6 +183,8 @@ export async function runTurn(
     agent.off(AgentEvents.MESSAGE, forward);
     offGlobalMessages();
     offInputRequests();
+    offContextUsage();
+    offCompaction?.();
     agent.off(AgentEvents.TURN_INTERRUPTED, onAgentInterrupted);
   }
 
