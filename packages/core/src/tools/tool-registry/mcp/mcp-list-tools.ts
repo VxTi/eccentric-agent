@@ -6,6 +6,7 @@ import { createTool } from '../../tool-definition';
 
 export const listMcpTools = createTool({
   internalName: 'list_mcp_tools',
+  acpKind: 'search',
   name: 'List MCP tools',
   description:
     "List tools available on a given MCP (Model Context Protocol) server. Call without 'toolName' to get a compact list of tool names and descriptions. Call again with a specific 'toolName' to retrieve that tool's full input/output schemas (as JSON-encoded strings) before invoking it via 'call_mcp_tool'.",

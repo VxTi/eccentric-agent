@@ -35,6 +35,9 @@ import { webSearch } from './web-search';
 export const delegateTask = createTool({
   internalName: 'delegate_task',
   name: 'Delegate Task',
+  // ACP `think`: the tool orchestrates sub-agents that reason and plan rather
+  // than being a single mechanical operation.
+  acpKind: 'think',
   description:
     'Delegates concrete, self-contained units of work — above all any work that WRITES — to sub-agents' +
     ' that can read, search, edit files and run shell commands. THIS IS THE DEFAULT TOOL FOR ALL' +

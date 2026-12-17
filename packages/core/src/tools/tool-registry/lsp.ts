@@ -43,6 +43,7 @@ import {
 export const lsp = createTool({
   internalName: 'lsp',
   name: 'Code',
+  acpKind: 'other',
   description:
     'Queries language servers for code intelligence about a single file:' +
     ' diagnostics (type and lint errors), hover (type and symbol information at a' +

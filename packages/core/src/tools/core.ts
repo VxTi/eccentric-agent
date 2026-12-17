@@ -155,6 +155,9 @@ function makeTool(
             toolCallId: tool.internalName,
             content: message.content.trim(),
             id: toolCallId,
+            // Protocol surfaces (ACP rawInput) mirror the arguments on every
+            // lifecycle message; never reaches the model context.
+            input: toRawValue(input),
           });
         }
       );
@@ -196,6 +199,17 @@ function makeTool(
         return Result.Error(approvalResult.reason);
       }
 
+      // The queued notice went out before approval, so announce the start of
+      // execution: protocol surfaces turn the first notice into a `pending`
+      // tool call and this one into `in_progress`. Replacing the message of
+      // the same id leaves the TUI unchanged.
+      if (!quiet) {
+        channel.notify({
+          loading: true,
+          content: tool.inputToString({ agent, input, channel }),
+        });
+      }
+
       const result = await Result.trySafe(() =>
         tool.handle({ agent, input, channel, signal })
       );
@@ -215,6 +229,7 @@ function makeTool(
             .outputToString({ agent, output, channel, context })
             .trim()}`,
           parts: tool.outputToParts?.({ agent, output, channel, context }),
+          output: toRawValue(output),
         });
       }
 
@@ -297,6 +312,20 @@ function toModelToolOutput({
  */
 function toJsonValue(value: object): JSONValue {
   return JSON.parse(JSON.stringify(value)) as JSONValue;
+}
+
+/**
+ * JSON round-trip of a tool payload carried on lifecycle messages (ACP
+ * `rawInput`/`rawOutput`): non-serializable fields are dropped by the
+ * serialization, and a payload that cannot be serialized at all is dropped
+ * entirely.
+ */
+function toRawValue(value: unknown): unknown {
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch {
+    return undefined;
+  }
 }
 
 function toFileContentPart(artifact: ToolArtifact): FileContentPart {

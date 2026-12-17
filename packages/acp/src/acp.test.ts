@@ -552,10 +552,10 @@ describe('ACP.session/prompt', () => {
       {
         sessionUpdate: 'tool_call',
         toolCallId: 'call-1',
-        name: 'read_file',
+        name: 'Read file',
         kind: 'read',
         title: 'read AGENTS.md',
-        status: 'in_progress',
+        status: 'pending',
       },
       {
         sessionUpdate: 'tool_call_update',
@@ -572,7 +572,7 @@ describe('ACP.session/prompt', () => {
     close();
   });
 
-  it('reports an unmapped tool with the other kind', async () => {
+  it('reports a registered tool with no category as the other kind', async () => {
     const { agent, updates, close } = makeHarness(fake => ({
       ...fake,
       script: [],
@@ -595,8 +595,9 @@ describe('ACP.session/prompt', () => {
 
     expect(toolUpdatesOf(updates)[0]).toMatchObject({
       sessionUpdate: 'tool_call',
-      name: 'save_memory',
+      name: 'Save memory',
       kind: 'other',
+      status: 'pending',
     });
     close();
   });
@@ -926,7 +927,7 @@ describe('ACP logging', () => {
     });
 
     expect(sessionLogOutput(sessionId)).toContain(
-      ` session/update sessionId=${sessionId} toolCallId=call-1 status=in_progress`
+      ` session/update sessionId=${sessionId} toolCallId=call-1 status=pending`
     );
     close();
   });

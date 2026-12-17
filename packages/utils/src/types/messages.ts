@@ -56,12 +56,20 @@ export interface TextMessagePart {
 
 export interface DiffMessagePart {
   type: MessagePartType.DIFF;
+  /** The file the diff applies to. */
+  path: string;
   /** Side-by-side rows pre-computed at emit time from the file contents; an
    *  empty list means no changes and renders nothing. */
   rows: SideBySideDiff[];
   /** Widest line number each side renders (0 when a side is empty); the
    *  renderer uses it to size the number columns. */
   lineCounts: { previous: number; current: number };
+  /** Raw file contents the change replaced, when the emitter knows them;
+   *  absent for parts built from pre-parsed rows (e.g. git diffs) and empty
+   *  for a newly created file. */
+  oldText?: string;
+  /** Raw file contents the change produced, when the emitter knows them. */
+  newText?: string;
   language?: string;
 }
 
@@ -73,6 +81,14 @@ export interface ToolCallMessage extends IMessage, ILoadable {
   /** The tool's internal name: every tool-call message is stamped with it at
    *  emit time. */
   toolCallId: ToolInternalId;
+  /** The call's parsed arguments, made JSON-serializable at emit time and
+   *  dropped when they cannot be. Carried for protocol surfaces (ACP
+   *  `rawInput`); never reaches the model context. */
+  input?: unknown;
+  /** The call's result data on completion, made JSON-serializable at emit
+   *  time and dropped when it cannot be. Absent while the call runs or
+   *  fails; never reaches the model context. */
+  output?: unknown;
   /** Present on messages that aggregate (collapse) consecutive completed tool
    *  calls into a single line. */
   collapsed?: CollapsedToolCalls;

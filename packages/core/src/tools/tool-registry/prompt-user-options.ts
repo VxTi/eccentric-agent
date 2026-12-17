@@ -12,6 +12,7 @@ import { createTool } from '../tool-definition';
 export const promptUserOptions = createTool({
   internalName: 'prompt_user_options',
   name: 'Prompt user options',
+  acpKind: 'other',
   description:
     'THE ONLY way to ask the user a question. You MUST use this tool ANY time you need input,' +
     ' clarification, confirmation, or a decision from the user — never ask questions in plain' +

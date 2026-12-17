@@ -249,9 +249,21 @@ describe('makeDiffMessagePart', () => {
     );
 
     expect(part.type).toBe(MessagePartType.DIFF);
+    expect(part.path).toBe('src/index.ts');
     expect(part.language).toBe('ts');
     expect(part.lineCounts).toEqual({ previous: 2, current: 2 });
     expect(part.rows.length).toBeGreaterThan(0);
+  });
+
+  it('carries the raw contents the diff was computed from', () => {
+    const part = makeDiffMessagePart(
+      'src/index.ts',
+      'const a = 1;',
+      'const a = 2;'
+    );
+
+    expect(part.oldText).toBe('const a = 1;');
+    expect(part.newText).toBe('const a = 2;');
   });
 
   it('omits the language for files without a supported extension', () => {
@@ -277,6 +289,7 @@ describe('makeDiffMessagePartFromRows', () => {
 
     expect(part).toEqual({
       type: MessagePartType.DIFF,
+      path: 'src/index.ts',
       rows,
       lineCounts: { previous: 1, current: 1 },
       language: 'ts',
