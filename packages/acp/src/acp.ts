@@ -11,6 +11,7 @@ import { isNil, isNotNil } from '@vxti/typed';
 import { log, logSession } from './logger';
 import { runPrompt } from './prompt-turn';
 import { type AcpAgentFactory } from './types';
+import { PACKAGE_VERSION } from './version';
 
 export interface AcpParams {
   agentFactory?: AcpAgentFactory;
@@ -71,7 +72,7 @@ export class ACP {
         agentInfo: {
           name: AgentMetadata.NAME,
           title: AgentMetadata.TITLE,
-          version: AgentMetadata.VERSION,
+          version: PACKAGE_VERSION,
         },
         agentCapabilities: { promptCapabilities: {} },
         authMethods: [],

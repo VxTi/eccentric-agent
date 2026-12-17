@@ -27,6 +27,7 @@ import {
 } from '@eccentric-agent/utils';
 import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import packageManifest from '../package.json';
 import { ACP } from './acp';
 import {
   teardownApplicationLogFixture,
@@ -352,6 +353,18 @@ describe('ACP.initialize', () => {
     expect(response.agentInfo?.title).toBe('Eccentric Agent');
     expect(response.agentCapabilities?.promptCapabilities).toEqual({});
     expect(response.authMethods).toEqual([]);
+    close();
+  });
+
+  it('reports the acp package version as the agent version', async () => {
+    const { agent, close } = makeHarness();
+
+    const response = await agent.request('initialize', {
+      protocolVersion: 1,
+      clientInfo: { name: 'test-client', version: '1.0.0' },
+    });
+
+    expect(response.agentInfo?.version).toBe(packageManifest.version);
     close();
   });
 
