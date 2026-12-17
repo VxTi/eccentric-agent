@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type AnyMessage,
@@ -10,29 +9,23 @@ import {
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
 import {
-  ConfigKey,
   type Agent,
-  AgentEvents,
-  emitEvent,
-  EventName,
   getApplicationLogFilePath,
   getSessionLogFilePath,
   ReasoningEffort,
-  requestUserInput,
-  type SelectedInputOption,
   SkillInclusion,
-  type AgentSkill,
-  type StatefulAgentSkill,
   ToolSelectionOption,
-  type UserInputRequest,
 } from '@eccentric-agent/core';
 import {
-  type FilePath,
   type Message,
   MessageType,
   DeferredTaskStatus,
 } from '@eccentric-agent/utils';
 import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import {
+  FakeAgent,
+  type FakeAgentProps,
+} from '@eccentric-agent/core/__testutils__/fake-agent';
 import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import packageManifest from '../package.json';
@@ -53,185 +46,6 @@ const TEST_CWD = '/tmp/acp-test-cwd';
 
 beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
-
-interface FakeAgentProps {
-  signal: AbortSignal;
-  cwd: string;
-  sessionId?: string;
-  /** Deltas emitted as cumulative ASSISTANT messages under one id. */
-  script?: string[];
-  /** Messages emitted before the scripted deltas, to exercise filtering. */
-  noise?: Message[];
-  /** Tool-call lifecycle messages emitted after the noise, before the text. */
-  tools?: Message[];
-  /** Keeps `submitMessage` pending until `interrupt` resolves it. */
-  hold?: boolean;
-  /** An input request issued after the tool messages, as approvals do. */
-  inputRequest?: Omit<
-    UserInputRequest<ToolSelectionOption>,
-    'channelId' | 'sessionId'
-  >;
-  /** Skills preloaded by `loadSkills`, as discovery would return them. */
-  skills?: AgentSkill[];
-}
-
-class FakeAgent extends EventEmitter {
-  readonly sessionId: string;
-  readonly received: string[] = [];
-  readonly receivedFiles: FilePath[][] = [];
-  inputAnswer?: SelectedInputOption<ToolSelectionOption>[];
-  cleared = false;
-  compacted = false;
-  private readonly _preloadedSkills: AgentSkill[];
-  private readonly _skills: StatefulAgentSkill[] = [];
-  private _reasoningEffort: ReasoningEffort = ReasoningEffort.MEDIUM;
-  private _model: { id: string; label: string; contextWindow: number } = {
-    id: 'fake-model',
-    label: 'Fake model',
-    contextWindow: 1_000_000,
-  };
-  private _streaming = false;
-  private readonly _script: string[];
-  private readonly _noise: Message[];
-  private readonly _tools: Message[];
-  private _hold: boolean;
-  private readonly _inputRequest?: FakeAgentProps['inputRequest'];
-  private _release?: () => void;
-
-  constructor({
-    signal,
-    sessionId,
-    script = [],
-    noise = [],
-    tools = [],
-    hold = false,
-    inputRequest,
-    skills = [],
-  }: FakeAgentProps) {
-    super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
-    this._script = script;
-    this._noise = noise;
-    this._tools = tools;
-    this._hold = hold;
-    this._inputRequest = inputRequest;
-    this._preloadedSkills = skills;
-    signal.addEventListener('abort', () => this.interrupt(), { once: true });
-  }
-
-  get streaming(): boolean {
-    return this._streaming;
-  }
-
-  get skills(): StatefulAgentSkill[] {
-    return this._skills;
-  }
-
-  get reasoningEffort(): ReasoningEffort {
-    return this._reasoningEffort;
-  }
-
-  get model(): { id: string; label: string; contextWindow: number } {
-    return this._model;
-  }
-
-  set model(model: { id: string; label: string; contextWindow: number }) {
-    this._model = model;
-  }
-
-  setConfigValue(key: ConfigKey, value: unknown): void {
-    if (key === ConfigKey.REASONING_EFFORT) {
-      this._reasoningEffort = value as ReasoningEffort;
-    }
-  }
-
-  loadSkills(): Promise<boolean> {
-    this._preloadedSkills.forEach(skill => this.loadSkill(skill));
-    return Promise.resolve(true);
-  }
-
-  loadSkill(skill: AgentSkill): void {
-    const stateful: StatefulAgentSkill = { ...skill, active: false };
-    this._skills.push(stateful);
-    this.emit(AgentEvents.SKILL_LOADED, stateful);
-  }
-
-  activateSkill(name: string): void {
-    const skill = this.requireSkill(name);
-    skill.active = true;
-    this.emit(AgentEvents.SKILL_ACTIVATED, skill);
-  }
-
-  deactivateSkill(name: string): void {
-    const skill = this.requireSkill(name);
-    skill.active = false;
-    this.emit(AgentEvents.SKILL_DEACTIVATED, skill);
-  }
-
-  private requireSkill(name: string): StatefulAgentSkill {
-    const skill = this._skills.find(candidate => candidate.name === name);
-    if (!skill) throw new Error(`Skill \`${name}\` not found`);
-    return skill;
-  }
-
-  clear(): void {
-    this.cleared = true;
-  }
-
-  compact(): Promise<void> {
-    this.compacted = true;
-    return Promise.resolve();
-  }
-
-  async submitMessage(
-    message: string,
-    options?: { referencedFiles?: FilePath[] }
-  ): Promise<void> {
-    this.received.push(message);
-    this.receivedFiles.push(options?.referencedFiles ?? []);
-    this._streaming = true;
-    this._noise.forEach(noise => this.emit(AgentEvents.MESSAGE, noise));
-    // Tool channels emit on the process-wide bus, not the agent instance, so
-    // the fakes mirror that split.
-    this._tools.forEach(tool =>
-      emitEvent(EventName.AGENT_MESSAGE, this.sessionId, tool)
-    );
-    if (this._inputRequest) {
-      this.inputAnswer = await requestUserInput({
-        ...this._inputRequest,
-        session: this,
-        cancellable: true,
-      });
-    }
-    let content = '';
-    const id = crypto.randomUUID();
-    for (const delta of this._script) {
-      content += delta;
-      this.emit(AgentEvents.MESSAGE, {
-        type: MessageType.ASSISTANT,
-        id,
-        content,
-      });
-    }
-    if (this._hold) {
-      // Hold is one-shot: a later prompt on the same fake must complete.
-      this._hold = false;
-      await new Promise<void>(resolve => {
-        this._release = resolve;
-      });
-    }
-    this._streaming = false;
-  }
-
-  interrupt(): void {
-    this.emit(AgentEvents.TURN_INTERRUPTED);
-    this._release?.();
-  }
-
-  cancelStreaming(): void {
-    this.interrupt();
-  }
-}
 
 interface Harness {
   acp: ACP;

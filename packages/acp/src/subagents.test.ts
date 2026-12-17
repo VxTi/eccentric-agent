@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type AnyMessage,
@@ -8,21 +7,13 @@ import {
   type RequestPermissionResponse,
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
+import { ToolSelectionOption } from '@eccentric-agent/core';
+import { MessageType, type ToolCallMessage } from '@eccentric-agent/utils';
 import {
-  type Agent,
-  AgentEvents,
-  emitEvent,
-  EventName,
-  requestUserInput,
-  type SelectedInputOption,
-  ToolSelectionOption,
-  type UserInputRequest,
-} from '@eccentric-agent/core';
-import {
-  type Message,
-  MessageType,
-  type ToolCallMessage,
-} from '@eccentric-agent/utils';
+  FakeAgent,
+  type FakeAgentProps,
+  type FakeSubagent,
+} from '@eccentric-agent/core/__testutils__/fake-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACP } from './acp';
 import {
@@ -41,200 +32,6 @@ const TEST_CWD = '/tmp/acp-subagent-test-cwd';
 
 beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
-
-/** The scripted traffic of one delegated task, emitted when the turn runs. */
-interface FakeSubagent {
-  /** Defaults to a fresh id, like core's SubAgent. */
-  sessionId?: string;
-  /** The delegating tool execution; all children of a batch share it. */
-  toolCallId?: string;
-  title: string;
-  goal: string;
-  /** Terminal state; defaults to a successful `end_turn`. */
-  settle?: 'end_turn' | 'error';
-  /** Reasoning deltas, accumulated under stable block ids. */
-  reasoning?: Array<{ id: string; content: string }>;
-  /** Cumulative assistant text under one id, as core emits it. */
-  text?: string[];
-  /** Tool-call messages attributed to the child session. */
-  tools?: Message[];
-  /** Flattened copies attributed to the parent, marked with the child id. */
-  parentCopies?: Message[];
-  /** A permission request issued on the child session. */
-  request?: Omit<
-    UserInputRequest<ToolSelectionOption>,
-    'channelId' | 'sessionId'
-  >;
-  /** The child stays running until the turn is cancelled, then reports its
-   *  terminal state asynchronously — like a real sub-agent whose loop unwinds
-   *  after the abort. */
-  hangsUntilCancel?: boolean;
-  /** The answers the client returned for `request`, in order. */
-  answers?: SelectedInputOption<ToolSelectionOption>[];
-}
-
-interface FakeAgentProps {
-  signal: AbortSignal;
-  cwd: string;
-  sessionId?: string;
-  script?: string[];
-  subagents?: FakeSubagent[];
-  /** Parent-attributed delegate_task traffic, as today's flatten produces. */
-  tools?: Message[];
-}
-
-class FakeAgent extends EventEmitter {
-  readonly sessionId: string;
-  readonly childAnswers: SelectedInputOption<ToolSelectionOption>[][] = [];
-  private readonly _script: string[];
-  private readonly _subagents: FakeSubagent[];
-  private readonly _tools: Message[];
-  private readonly _pendingChildSettles: Array<() => void> = [];
-
-  constructor({
-    signal,
-    sessionId,
-    script = [],
-    subagents = [],
-    tools = [],
-  }: FakeAgentProps) {
-    super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
-    this._script = script;
-    this._subagents = subagents;
-    this._tools = tools;
-    signal.addEventListener(
-      'abort',
-      () => this.emit(AgentEvents.TURN_INTERRUPTED),
-      {
-        once: true,
-      }
-    );
-  }
-
-  get model(): { id: string; label: string; contextWindow: number } {
-    return { id: 'fake-model', label: 'Fake model', contextWindow: 1_000_000 };
-  }
-
-  get skills(): unknown[] {
-    return [];
-  }
-
-  loadSkills(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-
-  async submitMessage(): Promise<void> {
-    this._tools.forEach(tool =>
-      emitEvent(EventName.AGENT_MESSAGE, this.sessionId, tool)
-    );
-    for (const child of this._subagents) {
-      if (child.hangsUntilCancel) {
-        await this.runHangingSubagent(child);
-      } else {
-        await runFakeSubagent(this.sessionId, child);
-      }
-    }
-    let content = '';
-    const id = crypto.randomUUID();
-    for (const delta of this._script) {
-      content += delta;
-      this.emit(AgentEvents.MESSAGE, {
-        type: MessageType.ASSISTANT,
-        id,
-        content,
-      });
-    }
-  }
-
-  interrupt(): void {
-    this.emit(AgentEvents.TURN_INTERRUPTED);
-  }
-
-  cancelStreaming(): void {
-    this._pendingChildSettles.splice(0).forEach(resolve => resolve());
-    this.interrupt();
-  }
-
-  /** Announces the child, then blocks the turn on the cancel: the terminal
-   *  event is emitted in a later macrotask, after the turn has already begun
-   *  to finish — the race the forwarder's settle window covers. */
-  private runHangingSubagent(child: FakeSubagent): Promise<void> {
-    const childId = child.sessionId ?? crypto.randomUUID();
-    const base = {
-      sessionId: childId,
-      parentSessionId: this.sessionId,
-      toolCallId: child.toolCallId ?? 'delegate-call-1',
-      title: child.title,
-      description: child.goal,
-    };
-    emitEvent(EventName.SUBAGENT, { ...base, state: 'running' });
-    return new Promise<void>(resolve => {
-      this._pendingChildSettles.push(resolve);
-    }).then(() => {
-      setTimeout(
-        () =>
-          emitEvent(EventName.SUBAGENT, {
-            ...base,
-            state: 'idle',
-            stopReason: 'cancelled',
-          }),
-        0
-      );
-    });
-  }
-}
-
-async function runFakeSubagent(
-  parentSessionId: string,
-  child: FakeSubagent
-): Promise<void> {
-  const childId = child.sessionId ?? crypto.randomUUID();
-  const toolCallId = child.toolCallId ?? 'delegate-call-1';
-  const base = {
-    sessionId: childId,
-    parentSessionId,
-    toolCallId,
-    title: child.title,
-    description: child.goal,
-  };
-  emitEvent(EventName.SUBAGENT, { ...base, state: 'running' });
-  for (const delta of child.reasoning ?? []) {
-    emitEvent(EventName.AGENT_REASONING_DELTA, childId, delta);
-  }
-  let text = '';
-  const textId = crypto.randomUUID();
-  for (const delta of child.text ?? []) {
-    text += delta;
-    emitEvent(EventName.AGENT_MESSAGE, childId, {
-      type: MessageType.ASSISTANT,
-      id: textId,
-      content: text,
-    });
-  }
-  child.tools?.forEach(message =>
-    emitEvent(EventName.AGENT_MESSAGE, childId, message)
-  );
-  child.parentCopies?.forEach(message =>
-    emitEvent(EventName.AGENT_MESSAGE, parentSessionId, message)
-  );
-  if (child.request) {
-    await requestUserInput({
-      ...child.request,
-      session: { sessionId: childId },
-      cancellable: true,
-    })
-      .then(answer => {
-        (child.answers ??= []).push(...answer);
-      })
-      .catch(() => undefined);
-  }
-  emitEvent(EventName.SUBAGENT, {
-    ...base,
-    state: 'idle',
-    stopReason: child.settle === 'error' ? 'error' : 'end_turn',
-  });
-}
 
 interface Harness {
   agent: ClientContext;
@@ -300,7 +97,7 @@ function makeHarness(
         ...configureFake(factoryProps),
       });
       fakes.push(fake);
-      return fake as unknown as Agent;
+      return fake;
     },
   });
 
@@ -407,7 +204,6 @@ function toolCallMessage(props: {
   loading: boolean;
   failure?: boolean;
   toolCallId?: string;
-  childSessionId?: string;
 }): ToolCallMessage {
   return {
     type: MessageType.TOOL_CALL,
@@ -416,9 +212,6 @@ function toolCallMessage(props: {
     content: props.content,
     loading: props.loading,
     failure: props.failure,
-    ...(props.childSessionId === undefined
-      ? {}
-      : { childSessionId: props.childSessionId }),
   };
 }
 
@@ -628,47 +421,6 @@ describe('ACP subagent child sessions (capable client)', () => {
           state: { state: 'idle', stopReason: 'cancelled' },
         }),
       ])
-    );
-    close();
-  });
-
-  it('does not duplicate flattened child copies that arrive on the parent session', async () => {
-    const child = fakeChild({
-      sessionId: 'child-1',
-      tools: [
-        toolCallMessage({
-          id: 'child-call-1',
-          content: 'child view',
-          loading: true,
-        }),
-      ],
-      parentCopies: [
-        toolCallMessage({
-          id: CHILD_TOOL_CALL,
-          toolCallId: 'delegate_task',
-          content: 'child view',
-          loading: true,
-          childSessionId: 'child-1',
-        }),
-      ],
-    });
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
-      subagents: [child],
-    }));
-    await initialize(agent, { subagents: {} });
-    const sessionId = await newSession(agent);
-
-    await prompt(agent, sessionId);
-
-    const parentToolCalls = toolUpdatesOf(updatesOnSession(updates, sessionId));
-    // Only the delegation link exists on the parent; the flattened copy was
-    // dropped in favour of the child session's own updates.
-    expect(new Set(parentToolCalls.map(update => update.toolCallId))).toEqual(
-      new Set([CHILD_TOOL_CALL])
-    );
-    expect(parentToolCalls.every(update => update.status !== 'pending')).toBe(
-      true
     );
     close();
   });

@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type AnyMessage,
@@ -10,14 +9,14 @@ import {
 } from '@agentclientprotocol/sdk';
 import {
   type Agent,
-  AgentEvents,
   emitEvent,
   EventName,
-  requestUserInput,
-  type SelectedInputOption,
   ToolSelectionOption,
-  type UserInputRequest,
 } from '@eccentric-agent/core';
+import {
+  FakeAgent,
+  type FakeAgentProps,
+} from '@eccentric-agent/core/__testutils__/fake-agent';
 import { type Message, MessageType } from '@eccentric-agent/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACP } from './acp';
@@ -38,95 +37,6 @@ const TEST_CWD = '/tmp/acp-test-cwd';
 beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
 
-interface FakeAgentProps {
-  /** Supplied by the harness merge with the factory props. */
-  signal?: AbortSignal;
-  cwd?: string;
-  sessionId?: string;
-  /** Keeps `submitMessage` pending until `release` resolves it. */
-  hold?: boolean;
-  /** An input request issued after the tool messages, as approvals do. */
-  inputRequest?: Omit<
-    UserInputRequest<ToolSelectionOption>,
-    'channelId' | 'sessionId'
-  >;
-}
-
-class FakeAgent extends EventEmitter {
-  readonly sessionId: string;
-  readonly received: string[] = [];
-  inputAnswer?: SelectedInputOption<ToolSelectionOption>[];
-  private _streaming = false;
-  private _hold: boolean;
-  private readonly _inputRequest?: FakeAgentProps['inputRequest'];
-  private _release?: () => void;
-
-  constructor({
-    signal,
-    sessionId,
-    hold = false,
-    inputRequest,
-  }: FakeAgentProps) {
-    super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
-    this._hold = hold;
-    this._inputRequest = inputRequest;
-    signal?.addEventListener('abort', () => this.interrupt(), { once: true });
-  }
-
-  get streaming(): boolean {
-    return this._streaming;
-  }
-
-  async submitMessage(message: string): Promise<void> {
-    this.received.push(message);
-    this._streaming = true;
-    if (this._inputRequest) {
-      // Tool channels emit on the process-wide bus, not the agent instance,
-      // so the fake mirrors that split.
-      emitEvent(
-        EventName.AGENT_MESSAGE,
-        this.sessionId,
-        toolCallMessage({
-          id: this._inputRequest.toolCallId ?? 'call-1',
-          content: 'run ls',
-          loading: true,
-        })
-      );
-      this.inputAnswer = await requestUserInput({
-        ...this._inputRequest,
-        session: this,
-        cancellable: true,
-      });
-    }
-    if (this._hold) {
-      // Hold is one-shot: a later release must complete the turn.
-      this._hold = false;
-      await new Promise<void>(resolve => {
-        this._release = resolve;
-      });
-    }
-    this._streaming = false;
-  }
-
-  interrupt(): void {
-    this.emit(AgentEvents.TURN_INTERRUPTED);
-    this._release?.();
-  }
-
-  /** Resolves a held turn without marking it interrupted. */
-  release(): void {
-    this._release?.();
-  }
-
-  cancelStreaming(): void {
-    this.interrupt();
-  }
-
-  loadSkills(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-}
 interface Harness {
   acp: ACP;
   agent: ClientContext;

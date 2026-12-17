@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type AnyMessage,
@@ -12,15 +11,14 @@ import {
   type RequestPermissionResponse,
 } from '@agentclientprotocol/sdk';
 import {
-  AgentEvents,
   FREE_TEXT_INPUT_ID,
   type Agent,
-  requestUserInput,
-  type SelectedInputOption,
   ToolSelectionOption,
-  type UserInputRequest,
 } from '@eccentric-agent/core';
-import { MessageType } from '@eccentric-agent/utils';
+import {
+  FakeAgent,
+  type FakeAgentProps,
+} from '@eccentric-agent/core/__testutils__/fake-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACP } from './acp';
 import {
@@ -43,69 +41,6 @@ afterEach(teardownApplicationLogFixture);
 const ELICITATION_FORM: ClientCapabilities = { elicitation: { form: {} } };
 const ELICITATION_URL_ONLY: ClientCapabilities = { elicitation: { url: {} } };
 
-interface FakeAgentProps {
-  signal: AbortSignal;
-  cwd: string;
-  sessionId?: string;
-  /** Deltas emitted as cumulative ASSISTANT messages under one id. */
-  script?: string[];
-  /** An input request issued during the turn, as core's dialogs do. */
-  inputRequest?: Omit<UserInputRequest, 'channelId' | 'sessionId'>;
-}
-
-class FakeAgent extends EventEmitter {
-  readonly sessionId: string;
-  readonly received: string[] = [];
-  inputAnswer?: SelectedInputOption[];
-  private readonly _script: string[];
-  private readonly _inputRequest?: FakeAgentProps['inputRequest'];
-
-  constructor({
-    signal,
-    sessionId,
-    script = [],
-    inputRequest,
-  }: FakeAgentProps) {
-    super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
-    this._script = script;
-    this._inputRequest = inputRequest;
-    signal.addEventListener('abort', () => this.interrupt(), { once: true });
-  }
-
-  async submitMessage(message: string): Promise<void> {
-    this.received.push(message);
-    let content = '';
-    const id = crypto.randomUUID();
-    for (const delta of this._script) {
-      content += delta;
-      this.emit(AgentEvents.MESSAGE, {
-        type: MessageType.ASSISTANT,
-        id,
-        content,
-      });
-    }
-    if (this._inputRequest) {
-      this.inputAnswer = await requestUserInput({
-        ...this._inputRequest,
-        session: this,
-        cancellable: true,
-      });
-    }
-  }
-
-  interrupt(): void {
-    this.emit(AgentEvents.TURN_INTERRUPTED);
-  }
-
-  cancelStreaming(): void {
-    this.interrupt();
-  }
-
-  loadSkills(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-}
 interface Harness {
   agent: ClientContext;
   fakes: FakeAgent[];

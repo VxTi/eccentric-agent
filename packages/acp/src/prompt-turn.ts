@@ -182,7 +182,6 @@ export async function runTurn(
   const onGlobalMessage = (event: AgentMessageEvent): void => {
     const { sessionId, message } = event.detail;
     if (sessionId === agent.sessionId) {
-      if (subagents && !subagents.forwardsParentMessage(message)) return;
       forward(message);
       return;
     }

@@ -11,8 +11,7 @@ import {
   type Session,
   type SubagentState,
 } from '@eccentric-agent/core';
-import { type Message, MessageType } from '@eccentric-agent/utils';
-import { isNonEmptyString } from '@vxti/typed';
+import { type Message } from '@eccentric-agent/utils';
 import {
   type ForwardMessageState,
   forwardMessage,
@@ -50,10 +49,6 @@ interface DelegateRecord {
 }
 
 export interface SubagentForwarder {
-  /** Whether a parent-session message must still be forwarded: `false` when
-   *  the forwarder consumed it — a flattened child copy that would duplicate
-   *  the child session's own updates. */
-  forwardsParentMessage: (message: Message) => boolean;
   /** Presents parent-announced child lifecycle state: the first sight of a
    *  child announces it (running) and links it to the delegating tool call;
    *  settling reports idle with the stop reason. */
@@ -85,12 +80,6 @@ export function createSubagentForwarder(
       delegate =>
         delegate.childIds.size > 0 &&
         delegate.settledIds.size >= delegate.childIds.size
-    );
-
-  const forwardsParentMessage = (message: Message): boolean =>
-    !(
-      message.type === MessageType.TOOL_CALL &&
-      isNonEmptyString(message.childSessionId)
     );
 
   const onSubagentState = (detail: SubagentState): void => {
@@ -172,7 +161,6 @@ export function createSubagentForwarder(
     children.has(sessionId);
 
   return {
-    forwardsParentMessage,
     onSubagentState,
     onChildMessage,
     onChildReasoning,

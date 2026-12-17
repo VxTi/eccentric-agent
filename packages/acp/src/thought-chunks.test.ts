@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type AnyMessage,
@@ -6,12 +5,11 @@ import {
   type ClientContext,
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
+import { type Agent } from '@eccentric-agent/core';
 import {
-  type Agent,
-  type ReasoningDelta,
-  AgentEvents,
-} from '@eccentric-agent/core';
-import { type Message, MessageType } from '@eccentric-agent/utils';
+  FakeAgent,
+  type FakeAgentProps,
+} from '@eccentric-agent/core/__testutils__/fake-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACP } from './acp';
 import {
@@ -31,63 +29,6 @@ const TEST_CWD = '/tmp/acp-thought-test-cwd';
 beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
 
-interface FakeAgentProps {
-  /** Supplied by the harness merge with the factory props. */
-  signal?: AbortSignal;
-  cwd?: string;
-  sessionId?: string;
-  /** REASONING_DELTA events emitted at the top of the turn, in order. */
-  reasoning?: ReasoningDelta[];
-  /** Deltas emitted as cumulative ASSISTANT messages under one id. */
-  script?: string[];
-}
-
-class FakeAgent extends EventEmitter {
-  readonly sessionId: string;
-  private readonly _reasoning: ReasoningDelta[];
-  private readonly _script: string[];
-
-  constructor({
-    signal,
-    sessionId,
-    reasoning = [],
-    script = [],
-  }: FakeAgentProps) {
-    super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
-    this._reasoning = reasoning;
-    this._script = script;
-    signal?.addEventListener('abort', () => this.interrupt(), { once: true });
-  }
-
-  submitMessage(): void {
-    for (const delta of this._reasoning) {
-      this.emit(AgentEvents.REASONING_DELTA, delta);
-    }
-    let content = '';
-    const id = crypto.randomUUID();
-    for (const delta of this._script) {
-      content += delta;
-      this.emit(AgentEvents.MESSAGE, {
-        type: MessageType.ASSISTANT,
-        id,
-        content,
-      } satisfies Message);
-    }
-  }
-
-  interrupt(): void {
-    this.emit(AgentEvents.TURN_INTERRUPTED);
-  }
-
-  cancelStreaming(): void {
-    this.interrupt();
-  }
-
-  loadSkills(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-}
 interface Harness {
   agent: ClientContext;
   updates: SessionNotification[];

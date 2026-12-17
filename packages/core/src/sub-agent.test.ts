@@ -163,7 +163,7 @@ describe('SubAgent abort', () => {
 
 const DELEGATE_CHANNEL_ID = 'delegate-call-1';
 
-/** A channel shaped like the delegating tool's, recording what is forwarded. */
+/** A channel shaped like the delegating tool's, recording what reaches it. */
 function recordingDelegateChannel(): {
   channel: NotifierChannel<ToolChannelParams>;
   forwarded: ToolChannelParams[];
@@ -311,7 +311,7 @@ describe('SubAgent lifecycle announcements', () => {
 });
 
 describe('SubAgent child traffic', () => {
-  it('attributes tool-call notices to the child session and marks the flattened copies', async () => {
+  it('attributes tool-call notices to the child session only', async () => {
     const { messages, off } = collectBusMessages();
     const { channel, forwarded } = recordingDelegateChannel();
     const controller = new AbortController();
@@ -381,31 +381,9 @@ describe('SubAgent child traffic', () => {
       },
     ]);
 
-    // The delegating channel receives the tool's full lifecycle — its own
-    // notices and the ones the executor emits — marked with the child session
-    // so flattened consumers can deduplicate.
-    expect(forwarded).toEqual([
-      {
-        content: 'probe_tool input notice',
-        loading: true,
-        childSessionId: sub.sessionId,
-      },
-      {
-        content: 'probe_tool input notice',
-        loading: true,
-        childSessionId: sub.sessionId,
-      },
-      {
-        content: '  probe notice  ',
-        childSessionId: sub.sessionId,
-      },
-      {
-        content: '→ probe_tool output notice',
-        loading: false,
-        output: { ok: true },
-        childSessionId: sub.sessionId,
-      },
-    ]);
+    // The delegating channel receives nothing: tool traffic stays on the
+    // child session, so it never surfaces in the parent's chat window.
+    expect(forwarded).toEqual([]);
     off();
   });
 

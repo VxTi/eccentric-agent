@@ -1,6 +1,6 @@
 import type { ModelDefinition } from './models/types';
 import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
-import { NotifierChannel } from './events/notifier';
+import type { NotifierChannel } from './events/notifier';
 import { EventName, emitEvent, type SubagentState } from './events';
 import { emitMessage } from './events/emitters/messaging';
 import type { StepUsage } from './events/emitters/token-usage';
@@ -96,12 +96,6 @@ export class SubAgent extends AgentBase {
   private readonly channel: NotifierChannel<ToolChannelParams>;
   /** The delegating agent's session, kept for the sub-agent task (15). */
   public readonly parentSessionId: string;
-  /**
-   * The channel the sub-agent's tools run on: it forwards to the delegating
-   * tool's channel but carries the child session id, so emissions made
-   * through it (approvals, direct tool emits) are attributed to the child.
-   */
-  private readonly toolChannel: NotifierChannel<ToolChannelParams>;
   private readonly complexity: TaskComplexity | undefined;
   private readonly tools: SomeTool[];
   private readonly primaryAgent: AgentBase;
@@ -130,11 +124,6 @@ export class SubAgent extends AgentBase {
     this.signal = signal;
     this.channel = channel;
     this.parentSessionId = channel.session.sessionId;
-    this.toolChannel = new NotifierChannel<ToolChannelParams>(
-      channel.channelId,
-      this,
-      message => channel.notify(message)
-    );
     this.complexity = complexity;
     this.tools = tools;
     this.requestedSkills = skills;
@@ -430,19 +419,10 @@ export class SubAgent extends AgentBase {
       outputSchema,
       execute: async (input: unknown) => {
         const toolCallId = uuid();
-        // The tool's notices are emitted twice over: stamped under this
-        // child's session for consumers that present child sessions, and
-        // marked with the child id when forwarded onto the delegating tool's
-        // channel for consumers that only render the parent session.
         const channel = this._notifier.subscribe<ToolChannelParams>(
           toolCallId,
-          notice => {
-            this.toolChannel.notify({
-              ...notice,
-              childSessionId: this.sessionId,
-            });
-            emitToolCallMessage(this, tool, { input, toolCallId }, notice);
-          }
+          notice =>
+            emitToolCallMessage(this, tool, { input, toolCallId }, notice)
         );
         const quiet = tool.quiet === true;
         const loadingNotice = tool.inputToString({
