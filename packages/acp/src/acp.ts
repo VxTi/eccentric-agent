@@ -4,10 +4,18 @@ import {
   type AgentApp,
   type AgentConnection,
   ClientApp,
+  RequestError,
+  type ClientSessionCapabilities,
+  type SessionConfigOptionsCapabilities,
   type Stream,
 } from '@agentclientprotocol/sdk';
 import { Agent, AgentMetadata, SessionManager } from '@eccentric-agent/core';
 import { isNil, isNotNil } from '@vxti/typed';
+import {
+  applyConfigOption,
+  buildConfigOptions,
+  watchConfigOptions,
+} from './config-options';
 import { log, logSession } from './logger';
 import { runPrompt } from './prompt-turn';
 import { type AcpAgentFactory } from './types';
@@ -22,6 +30,13 @@ export class ACP {
   private readonly factory: AcpAgentFactory;
   private readonly sessions: SessionManager;
   private connection?: AgentConnection;
+  /** The config-option capability the client advertised at `initialize`;
+   *  nothing means the client gets no config options and no updates. */
+  private configOptionsCapability?: SessionConfigOptionsCapabilities;
+  /** The client's `session.*` capabilities advertised at `initialize`;
+   *  nothing means GENERIC notices stay plain text and no compaction
+   *  updates are sent. */
+  private sessionCapabilities?: ClientSessionCapabilities;
 
   constructor(public readonly params: AcpParams = {}) {
     this.factory = params.agentFactory ?? (props => new Agent(props));
@@ -51,11 +66,15 @@ export class ACP {
         return;
       }
       this.connection = connection;
+      this.configOptionsCapability = undefined;
+      this.sessionCapabilities = undefined;
       connection.signal.addEventListener(
         'abort',
         () => {
           this.sessions.teardownAll();
           this.connection = undefined;
+          this.configOptionsCapability = undefined;
+          this.sessionCapabilities = undefined;
         },
         { once: true }
       );
@@ -67,6 +86,10 @@ export class ACP {
         ? undefined
         : ctx.params.clientInfo.name;
       log('initialize', 'client', clientName);
+      this.configOptionsCapability =
+        ctx.params.clientCapabilities?.session?.configOptions ?? undefined;
+      this.sessionCapabilities =
+        ctx.params.clientCapabilities?.session ?? undefined;
       return {
         protocolVersion: PROTOCOL_VERSION,
         agentInfo: {
@@ -89,10 +112,59 @@ export class ACP {
         'sessionId',
         session.sessionId
       );
-      return { sessionId: session.sessionId };
+      const capability = this.configOptionsCapability;
+      if (isNil(capability)) return { sessionId: session.sessionId };
+
+      const supportsBoolean = isNotNil(capability.boolean);
+      const detach = watchConfigOptions(
+        session.agent,
+        supportsBoolean,
+        options =>
+          ctx.client.notify('session/update', {
+            sessionId: session.sessionId,
+            update: {
+              sessionUpdate: 'config_option_update',
+              configOptions: options,
+            },
+          })
+      );
+      // The watcher lives as long as the session: it is detached on teardown
+      // alongside the agent it listens to.
+      session.lifetimeController.signal.addEventListener('abort', detach, {
+        once: true,
+      });
+      return {
+        sessionId: session.sessionId,
+        configOptions: buildConfigOptions(session.agent, supportsBoolean),
+      };
     });
 
-    this.app.onRequest('session/prompt', ctx => runPrompt(this.sessions, ctx));
+    this.app.onRequest('session/set_config_option', ctx => {
+      const lookup = this.sessions.get(ctx.params.sessionId);
+      if (!lookup.hasValue()) {
+        throw RequestError.sessionNotFound(ctx.params.sessionId);
+      }
+      const capability = this.configOptionsCapability;
+      if (isNil(capability)) {
+        throw RequestError.invalidParams(
+          undefined,
+          'The client did not advertise config option support.'
+        );
+      }
+      const supportsBoolean = isNotNil(capability.boolean);
+      const agent = lookup.value().agent;
+      applyConfigOption(
+        agent,
+        ctx.params.configId,
+        ctx.params.value,
+        supportsBoolean
+      );
+      return { configOptions: buildConfigOptions(agent, supportsBoolean) };
+    });
+
+    this.app.onRequest('session/prompt', ctx =>
+      runPrompt(this.sessions, ctx, this.sessionCapabilities)
+    );
 
     this.app.onNotification('session/cancel', ctx => {
       logSession(
