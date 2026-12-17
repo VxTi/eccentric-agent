@@ -6,6 +6,7 @@ import {
 } from '@agentclientprotocol/sdk';
 import {
   AgentEvents,
+  type AgentMessageEvent,
   type Session,
   type SessionManager,
   type ToolSelectionOption,
@@ -112,19 +113,22 @@ export async function runTurn(
 
   agent.on(AgentEvents.MESSAGE, forward);
   agent.on(AgentEvents.TURN_INTERRUPTED, onAgentInterrupted);
-  // Tool channels emit on the process-wide bus, which now carries the owning
-  // session id. Session-scoped filtering is a later task: tool calls
-  // (including sub-agent ones) are attributed to whichever turn is running
-  // when they arrive.
-  const offGlobalMessages = eventOn(EventName.AGENT_MESSAGE, event =>
-    forward(event.detail.message)
-  );
+  // Tool channels emit on the process-wide bus, whose events carry the owning
+  // session id: only traffic belonging to this session is forwarded, so
+  // concurrent turns on other sessions never bleed in here.
+  const onGlobalMessage = (event: AgentMessageEvent): void => {
+    if (event.detail.sessionId !== agent.sessionId) return;
+    forward(event.detail.message);
+  };
+  const offGlobalMessages = eventOn(EventName.AGENT_MESSAGE, onGlobalMessage);
   // No TUI answers input requests in this process: unanswered, an approval
-  // would block the turn forever.
+  // would block the turn forever. A request from another session is left to
+  // that session's own turn.
   const offInputRequests = eventOn(
     EventName.REQUEST_INPUT,
     (event: UserInputRequestEvent<ToolSelectionOption>) => {
       const request = event.detail;
+      if (request.sessionId !== agent.sessionId) return;
       void requestPermissionFromClient(ctx.client, session, request).then(
         options =>
           emitEvent(
