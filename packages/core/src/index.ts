@@ -3,6 +3,8 @@ export * from './tools';
 export * from './agent';
 export * from './agent-base';
 export * from './agent-memory';
+export * from './session';
+export * from './session-manager';
 export * from './context-compaction';
 export * from './context-store';
 export * from './inference';

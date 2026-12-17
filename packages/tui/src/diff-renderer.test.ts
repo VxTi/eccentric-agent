@@ -287,7 +287,11 @@ describe('DiffRenderer', () => {
       'id' | 'type' | 'toolCallId'
     >;
 
-    const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
+    const channel = new NotifierChannel<ToolChannelParams>(
+      'test',
+      { sessionId: 'test-session' },
+      () => {}
+    );
     const signal = new AbortController().signal;
     const tmpDir = '/replace-in-file-test';
     const agent: Agent = createAgent(tmpDir);

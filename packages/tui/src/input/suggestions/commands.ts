@@ -72,6 +72,7 @@ export function getCommandSuggestions(agent: Agent): Suggestion[] {
 
 export function openEffortMenu(agent: Agent) {
   void requestUserInput({
+    session: agent,
     title: 'Reasoning effort',
     description:
       'Select the reasoning effort level to use for subsequent requests.',
@@ -88,7 +89,7 @@ export function openEffortMenu(agent: Agent) {
     }
 
     agent.setConfigValue(ConfigKey.REASONING_EFFORT, result.value);
-    emitMessage({
+    emitMessage(agent, {
       type: MessageType.GENERIC,
       content: `Reasoning effort set to \`${result.value}\``,
     });
@@ -97,6 +98,7 @@ export function openEffortMenu(agent: Agent) {
 
 export function openModelMenu(agent: Agent) {
   void requestUserInput({
+    session: agent,
     title: 'Model',
     description: 'Select the model to use for subsequent requests.',
     options: getModelCatalog().map(model => ({
@@ -113,7 +115,7 @@ export function openModelMenu(agent: Agent) {
       return;
     }
     agent.model = result.value;
-    emitMessage({
+    emitMessage(agent, {
       type: MessageType.GENERIC,
       // A catalog entry's `id` is a provider model-id string, though the
       // `LanguageModel` union also admits model instances.
@@ -134,8 +136,8 @@ export async function processCommand(command: string, agent: Agent) {
     case 'clear': {
       agent.clear();
       dispatch(clearMessages());
-      emitResponseTokensEvent({ output: 0, reset: true });
-      emitContextUsageEvent({ input: 0, output: 0 });
+      emitResponseTokensEvent(agent, { output: 0, reset: true });
+      emitContextUsageEvent(agent, { input: 0, output: 0 });
       break;
     }
     case 'compact':
@@ -165,7 +167,7 @@ export async function processCommand(command: string, agent: Agent) {
       break;
     }
     case 'system-prompt':
-      emitMessage({
+      emitMessage(agent, {
         type: MessageType.GENERIC,
         content: `Here is the system prompt:\n\n${await agent.getSystemPrompt()}`,
       });
@@ -176,7 +178,7 @@ export async function processCommand(command: string, agent: Agent) {
       );
 
       if (isNil(skill)) {
-        emitMessage({
+        emitMessage(agent, {
           type: MessageType.ASSISTANT,
           content: `Unable to load skill \`${command}\``,
         });
@@ -184,13 +186,13 @@ export async function processCommand(command: string, agent: Agent) {
       }
       if (isActiveSkill(skill)) {
         agent.deactivateSkill(skill.name);
-        emitMessage({
+        emitMessage(agent, {
           type: MessageType.ASSISTANT,
           content: `Deactivated skill \`${command}\``,
         });
         return;
       }
-      emitMessage({
+      emitMessage(agent, {
         type: MessageType.ASSISTANT,
         content: `Using skill \`${command}\``,
       });

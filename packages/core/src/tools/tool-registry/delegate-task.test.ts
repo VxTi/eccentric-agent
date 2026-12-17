@@ -18,7 +18,7 @@ import { TaskComplexity } from '../../inference';
 import { delegateTask } from './delegate-task';
 
 const { emitted } = vi.hoisted(() => ({
-  emitted: [] as EmittableMessage[],
+  emitted: [] as { sessionId: string; message: EmittableMessage }[],
 }));
 
 vi.mock('../../events/emitters/messaging', importOriginal =>
@@ -106,6 +106,7 @@ const channel = {
   notify: () => {},
   addInterceptor: () => {},
   channelId: 'test-channel',
+  session: { sessionId: 'test-session' },
 } as unknown as NotifierChannel<ToolChannelParams>;
 
 /** Yields to the macrotask queue so pending agent promises can settle. */
@@ -162,9 +163,12 @@ function getDeferredEmissions(): Array<{
   id: string;
   deferredTasks: Record<string, DeferredTask>;
 }> {
-  return emitted.filter(
-    message => message.type === MessageType.DEFERRED_TASK
-  ) as Array<{ id: string; deferredTasks: Record<string, DeferredTask> }>;
+  return emitted
+    .filter(({ message }) => message.type === MessageType.DEFERRED_TASK)
+    .map(({ message }) => message) as Array<{
+    id: string;
+    deferredTasks: Record<string, DeferredTask>;
+  }>;
 }
 
 const agent = createAgent('/virtual/cwd');

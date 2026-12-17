@@ -42,6 +42,7 @@ export const promptUserOptions = createTool({
 
   async handle({
     input: { options, question, selectMultiple },
+    channel,
     signal,
     agent,
   }) {
@@ -55,6 +56,7 @@ export const promptUserOptions = createTool({
       allowMultiple: selectMultiple,
       allowTextInput: true,
       cancellable: true,
+      session: channel.session,
       signal,
     }).catch(() => undefined);
 

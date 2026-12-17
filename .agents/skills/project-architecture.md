@@ -1,6 +1,6 @@
 ---
 name: project-architecture
-description: Architecture and conventions of the eccentric-agent project. Use when writing, reviewing, or refactoring code in this repository, when adding tests, or when deciding where new modules belong. Covers project layout, core patterns (Optional, Result, config discovery), test conventions (template-literal it.each tables, no logic in tests), and @vxti/typed utility usage.
+description: Architecture and conventions of the eccentric-agent project. Use when writing, reviewing, or refactoring code in this repository, when adding tests, or when deciding where new modules belong. Covers project layout, core patterns (Optional, Result, config discovery, session identity and management), test conventions (template-literal it.each tables, no logic in tests), and @vxti/typed utility usage.
 allowed-tools: Read, Grep, Glob, Edit
 inclusion: always
 ---
@@ -17,6 +17,8 @@ packages/
   core/                    Agent core — no rendering
     src/
       agent.ts, agent-base.ts, sub-agent.ts
+      session.ts           SessionRef — identity handle ({ sessionId }) threaded instead of bare ids
+      session-manager.ts   Session registry: Session (turn chain, interruptTurns) + SessionManager
       tools/               Tool registry (core.ts, delegate-task, file-system/, mcp/, lsp.ts, ...)
       mcp/                 MCP client, discovery, oauth-provider
       lsp/                 LSP server registry and discovery
@@ -43,6 +45,11 @@ packages/
       diff-renderer.ts
       constants.ts         UI symbols and key combos
       __testutils__/       Rendering fixtures, mouse helpers
+  acp/                     ACP v1 agent side (@eccentric-agent/acp) — IDE transport
+    src/
+      acp.ts               ACP class: protocol wiring only (app.onRequest / onNotification)
+      prompt-turn.ts, update-mapper.ts, input-requests.ts, content-blocks.ts
+      serve.ts             Runnable entry, excluded from the barrel; serve-agent.ts, logger.ts
   utils/                   Pure helpers (@eccentric-agent/utils)
     src/
       fs, git, diff-utils, unified-diff, string-utils, bitset, message-utils,
@@ -70,6 +77,34 @@ throwing across module boundaries where the failure is an expected outcome.
 mcp/lsp/skills variants) resolve configuration per level: user (homedir) and
 project (cwd), each preferring `.agents` over `.claude`. Consumers merge both
 levels with project-level overriding user-level on name conflicts.
+
+**Sessions are core-owned.** Session identity and session management both live
+in core:
+
+- *Identity*: `AgentBase` requires a `sessionId` (public getter) and is itself a
+  `SessionRef` (`{ readonly sessionId: string }`, from `session.ts`). Every global
+  (process-wide `eventTarget`) event emitted on an agent's behalf carries the id —
+  `REQUEST_VIEW` is the exception (UI-global). `NotifierChannel` carries the owning
+  `session: SessionRef` (`Notifier(session)` stamps subscribed channels); emitter
+  helpers take a `SessionRef` explicitly, never read it from a global — call sites
+  pass `this` (agents) or `channel.session` (tool code). `INPUT_RESPONSE`
+  is matched by `channelId` AND `sessionId`, so one session never answers
+  another session's prompt. `SubAgent` mints its own fresh id and records
+  `parentSessionId`.
+- *Management*: `session-manager.ts` exports `Session` — `agent`, a `sessionId`
+  getter, the lifetime controller (`lifetimeController`, aborted only on teardown,
+  never by a turn cancel), `enqueueTurn(work)` (turns serialize; a rejected turn
+  never breaks the chain), `interruptTurns()` — and `SessionManager` (injectable
+  `AgentFactory` defaulting to `props => new Agent(props)`; `create({ cwd })`
+  registers under the agent's `sessionId`; `get(id)` returns `Optional<Session>`;
+  `teardownAll()` is connection teardown). `packages/acp` passes the `Session`
+  object (not bare ids) through its turn plumbing; the TUI may adopt it
+  later. There is deliberately no process-wide registry: never auto-register
+  agents globally.
+- *Reasoning*: `AgentEvents.REASONING_DELTA` carries accumulated reasoning
+  text as `{ id, content }` with a stable id per reasoning block (the same
+  accumulated pattern as MESSAGE); reasoning is never persisted to the
+  transcript/context store or resent to the model.
 
 **Type-safety utilities come from `@vxti/typed`.** Never hand-roll these checks:
 

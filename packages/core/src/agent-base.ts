@@ -27,6 +27,7 @@ import {
   constructSkillStateReminder,
 } from './system-prompt';
 import { discoverSkillFiles } from './skills/discovery';
+import type { SessionRef } from './session';
 import {
   isActiveSkill,
   type AgentSkill,
@@ -64,6 +65,7 @@ export const enum AgentEvents {
   MODEL_CHANGE = 'model-change',
   MESSAGE_QUEUE_SIZE_CHANGE = 'message-queue-change',
   MESSAGE = 'message-delta',
+  REASONING_DELTA = 'reasoning-delta',
   USER_MESSAGE_SUBMITTED = 'user-message-submitted',
   TURN_INTERRUPTED = 'turn-interrupted',
   SKILL_LOADED = 'skill-loaded',
@@ -83,6 +85,17 @@ export const enum HookType {
   STATUS_UPDATE = 'status-update',
 }
 
+/**
+ * Reasoning (thinking) text of the stream. Like MESSAGE, `content` carries the
+ * text ACCUMULATED so far under a stable per-block `id` — the same
+ * accumulated-content pattern — so consumers such as ACP can reuse their
+ * per-id suffix-diff logic instead of re-buffering deltas.
+ */
+export interface ReasoningDelta {
+  id: string;
+  content: string;
+}
+
 interface HookMap {
   [HookType.SYSTEM_PROMPT_INITIALIZATION]: HookFn<MaybePromise<string>>;
   [HookType.STATUS_UPDATE]: HookFn<any, [string]>;
@@ -90,6 +103,7 @@ interface HookMap {
 
 interface EventMap {
   [AgentEvents.MESSAGE]: [Message];
+  [AgentEvents.REASONING_DELTA]: [ReasoningDelta];
   [AgentEvents.USER_MESSAGE_SUBMITTED]: [string];
   [AgentEvents.TURN_INTERRUPTED]: [];
   [AgentEvents.MODEL_CHANGE]: [ModelDefinition];
@@ -121,12 +135,17 @@ type AgentHooks = Partial<HookMap>;
 export interface AgentBaseProps {
   signal: AbortSignal;
   cwd: string;
+  /** The session this agent belongs to; its global emissions carry it. */
+  sessionId: string;
   systemPrompt?: string;
   toolset?: ToolSet;
   hooks?: AgentHooks;
 }
 
-export abstract class AgentBase extends EventEmitter<EventMap> {
+export abstract class AgentBase
+  extends EventEmitter<EventMap>
+  implements SessionRef
+{
   private _systemPrompt?: string;
   private readonly _taskList: TaskList;
   private readonly _memory: AgentMemory;
@@ -149,6 +168,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   protected readonly _contextCompactor = new ContextCompactor();
   protected readonly _notifier: Notifier;
   protected readonly _signal: AbortSignal;
+  private readonly _sessionId: string;
 
   protected _toolset?: ToolSet;
   protected _requestController?: AbortController;
@@ -160,6 +180,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   protected constructor({
     signal,
     cwd,
+    sessionId,
     systemPrompt,
     toolset,
     hooks,
@@ -167,17 +188,23 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     super();
     this._signal = signal;
     this.cwd = cwd;
+    this._sessionId = sessionId;
     this._memory = new AgentMemory(cwd);
     this._systemPrompt = systemPrompt;
     this._taskList = new TaskList();
     this._context = new ContextStore(cwd);
-    this._notifier = new Notifier();
+    this._notifier = new Notifier(this);
     this._toolset = toolset;
     this._config = {
       reasoningEffort: ReasoningEffort.MEDIUM,
       model: DEFAULT_MODEL,
     };
     this._hooks = hooks ?? {};
+  }
+
+  /** The session this agent belongs to; its global emissions carry it. */
+  public get sessionId(): string {
+    return this._sessionId;
   }
 
   public getConfigValue<K extends keyof AgentConfig>(
@@ -328,7 +355,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
         set: [StatusFlag.LOADING_SKILLS],
         clear: [StatusFlag.ERROR_LOADING_SKILLS],
       });
-      const skills = await discoverSkillFiles(this.cwd);
+      const skills = await discoverSkillFiles(this.cwd, this);
       skills.forEach(skill => this.loadSkill(skill));
       return true;
     } catch {
@@ -346,7 +373,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
       clear: [StatusFlag.ERROR_LOADING_MCPS],
     });
     try {
-      await this._mcpRegistry.load(this.cwd, this._signal);
+      await this._mcpRegistry.load(this.cwd, this._signal, this);
       this._status.clear(StatusFlag.LOADING_MCPS);
       this.invalidateSystemPrompt();
       return true;

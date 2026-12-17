@@ -20,15 +20,19 @@ const input = {
 
 const cancelStreaming = vi.fn();
 const handleProps: Omit<HandleInput, 'input'> = {
-  channel: {} as never,
+  channel: { session: { sessionId: 'test-session' } } as never,
   signal: new AbortController().signal,
   agent: { cancelStreaming } as never,
 };
 
-async function runTool(emitResponse: (channelId: string) => void) {
+async function runTool(
+  emitResponse: (channelId: string, sessionId: string) => void
+) {
   let channelId = '';
+  let sessionId = '';
   const capture = (event: CustomEvent<UserInputRequest>) => {
     channelId = event.detail.channelId;
+    sessionId = event.detail.sessionId;
   };
   subscribeEvent(EventName.REQUEST_INPUT, capture);
   try {
@@ -36,7 +40,7 @@ async function runTool(emitResponse: (channelId: string) => void) {
       input,
       ...handleProps,
     });
-    emitResponse(channelId);
+    emitResponse(channelId, sessionId);
     return await pending;
   } finally {
     unsubscribeEvent(EventName.REQUEST_INPUT, capture);
@@ -50,11 +54,12 @@ describe('promptUserOptions', () => {
   });
 
   it('returns the selected id and label', async () => {
-    const result = await runTool(channelId =>
+    const result = await runTool((channelId, sessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [{ value: 'a', label: 'Option A' }],
-        channelId
+        channelId,
+        sessionId
       )
     );
 
@@ -71,11 +76,12 @@ describe('promptUserOptions', () => {
   });
 
   it('keeps raw free text in the result but sanitizes it in the output string', async () => {
-    const result = await runTool(channelId =>
+    const result = await runTool((channelId, sessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [{ value: 'free-text', label: 'use `pnpm` here' }],
-        channelId
+        channelId,
+        sessionId
       )
     );
 
@@ -96,11 +102,12 @@ describe('promptUserOptions', () => {
   });
 
   it('leaves predefined option labels untouched', async () => {
-    const result = await runTool(channelId =>
+    const result = await runTool((channelId, sessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [{ value: 'a', label: 'Option `A`' }],
-        channelId
+        channelId,
+        sessionId
       )
     );
 
@@ -115,8 +122,13 @@ describe('promptUserOptions', () => {
   });
 
   it('interrupts the agent stream when the user cancels the dialog', async () => {
-    const result = await runTool(channelId =>
-      emitEvent(EventName.INPUT_RESPONSE, [{ cancelled: true }], channelId)
+    const result = await runTool((channelId, sessionId) =>
+      emitEvent(
+        EventName.INPUT_RESPONSE,
+        [{ cancelled: true }],
+        channelId,
+        sessionId
+      )
     );
 
     expect(result).toEqual({
@@ -145,8 +157,13 @@ describe('promptUserOptions', () => {
   });
 
   it('rejects a response containing an undefined entry without crashing', async () => {
-    const result = await runTool(channelId =>
-      emitEvent(EventName.INPUT_RESPONSE, [undefined as never], channelId)
+    const result = await runTool((channelId, sessionId) =>
+      emitEvent(
+        EventName.INPUT_RESPONSE,
+        [undefined as never],
+        channelId,
+        sessionId
+      )
     );
 
     expect(result).toEqual({

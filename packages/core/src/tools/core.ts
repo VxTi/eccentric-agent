@@ -63,6 +63,7 @@ export async function approveToolUse({
     allowMultiple: false,
     cancellable: true,
     toolCallId: channel.channelId,
+    session: channel.session,
     signal,
     timeoutMs,
   })
@@ -146,7 +147,7 @@ function makeTool(
       const channel = notifier.subscribe(
         toolCallId,
         (message: ToolChannelParams) => {
-          emitMessage({
+          emitMessage(channel.session, {
             ...message,
             type: MessageType.TOOL_CALL,
             // Mark every message from a tool channel so the UI can collapse

@@ -58,7 +58,10 @@ interface FakeAgentProps {
   /** Keeps `submitMessage` pending until `interrupt` resolves it. */
   hold?: boolean;
   /** An input request issued after the tool messages, as approvals do. */
-  inputRequest?: Omit<UserInputRequest<ToolSelectionOption>, 'channelId'>;
+  inputRequest?: Omit<
+    UserInputRequest<ToolSelectionOption>,
+    'channelId' | 'sessionId'
+  >;
 }
 
 class FakeAgent extends EventEmitter {
@@ -102,10 +105,13 @@ class FakeAgent extends EventEmitter {
     this._noise.forEach(noise => this.emit(AgentEvents.MESSAGE, noise));
     // Tool channels emit on the process-wide bus, not the agent instance, so
     // the fakes mirror that split.
-    this._tools.forEach(tool => emitEvent(EventName.AGENT_MESSAGE, tool));
+    this._tools.forEach(tool =>
+      emitEvent(EventName.AGENT_MESSAGE, this.sessionId, tool)
+    );
     if (this._inputRequest) {
       this.inputAnswer = await requestUserInput({
         ...this._inputRequest,
+        session: this,
         cancellable: true,
       });
     }

@@ -43,7 +43,11 @@ vi.mock('fs/promises', async importOriginal => {
   return fakeNodeFsPromisesModule(actual);
 });
 
-const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
+const channel = new NotifierChannel<ToolChannelParams>(
+  'test',
+  { sessionId: 'test-session' },
+  () => {}
+);
 const signal = new AbortController().signal;
 
 /**

@@ -18,6 +18,7 @@ const channel = {
   notify: () => {},
   addInterceptor: () => {},
   channelId: 'test-channel',
+  session: { sessionId: 'parent-session' },
 } as unknown as NotifierChannel<ToolChannelParams>;
 
 function buildSubAgent(
@@ -87,6 +88,17 @@ function expectAbortedError(result: Result<string, Error>): Error {
   if (result.ok) throw new Error('Expected the sub-agent to abort.');
   return result.error;
 }
+
+describe('SubAgent session identity', () => {
+  it('gets a fresh session id of its own and records the parent session', () => {
+    const primary = createAgent('/virtual/cwd');
+    const sub = buildSubAgent(primary);
+
+    expect(sub.sessionId).not.toBe('parent-session');
+    expect(sub.sessionId).not.toBe(primary.sessionId);
+    expect(sub.parentSessionId).toBe('parent-session');
+  });
+});
 
 describe('SubAgent abort', () => {
   it('rejects with the abort error before any model step when the signal is already aborted', async () => {

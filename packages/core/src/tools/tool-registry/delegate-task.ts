@@ -103,7 +103,7 @@ export const delegateTask = createTool({
     const deferredTasksId = `${channel.channelId}-deferred`;
 
     const emitDeferredTasks = (): void =>
-      emitMessage({
+      emitMessage(channel.session, {
         type: MessageType.DEFERRED_TASK,
         id: deferredTasksId,
         deferredTasks: { ...deferredTasks },

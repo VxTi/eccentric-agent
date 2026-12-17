@@ -17,6 +17,7 @@ import { isNil } from '@vxti/typed';
 import { first } from 'lodash-es';
 import { EventEmitter } from 'node:events';
 import { AgentMetadata } from '../constants';
+import type { SessionRef } from '../session';
 import {
   discoverMcpConfigs,
   emitFailedConfigs,
@@ -39,7 +40,8 @@ const CONNECT_TIMEOUT_MS = 30_000;
 
 export async function loadMcpConfig(
   cwd: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  session: SessionRef
 ): Promise<{
   servers: MCP[];
   failures: McpInitFailure[];
@@ -61,7 +63,7 @@ export async function loadMcpConfig(
     }
   }
 
-  emitFailedConfigs(failures);
+  emitFailedConfigs(session, failures);
   return { servers: mcpList, failures, disabled };
 }
 

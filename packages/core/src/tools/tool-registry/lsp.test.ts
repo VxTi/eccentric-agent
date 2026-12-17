@@ -56,7 +56,11 @@ const FILE_PATH = `${FIXTURE_DIR}/src/sample.ts`;
 const SOURCE = 'const alpha = 1;\nconst beta = alpha;\n';
 const URI = `file://${FILE_PATH}`;
 
-const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
+const channel = new NotifierChannel<ToolChannelParams>(
+  'test',
+  { sessionId: 'test-session' },
+  () => {}
+);
 const signal = new AbortController().signal;
 
 interface FakeServer {

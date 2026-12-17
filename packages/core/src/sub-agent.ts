@@ -1,6 +1,6 @@
 import type { ModelDefinition } from './models/types';
 import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
-import type { NotifierChannel } from './events/notifier';
+import { NotifierChannel } from './events/notifier';
 import type { StepUsage } from './events/emitters/token-usage';
 import type { SkillName } from './skills/model';
 import {
@@ -14,6 +14,7 @@ import {
 import * as z from 'zod';
 import { isNil, isNotNil } from '@vxti/typed';
 import { compact } from 'lodash-es';
+import { v7 as uuid } from 'uuid';
 import { sleepFor, Result } from '@eccentric-agent/utils';
 import { getModelDefinition, TaskComplexity } from './inference';
 import { approveToolUse } from './tools/core';
@@ -84,6 +85,14 @@ export class SubAgent extends AgentBase {
   private readonly callback: (data: Result<string, Error>) => void;
   private readonly signal: AbortSignal;
   private readonly channel: NotifierChannel<ToolChannelParams>;
+  /** The delegating agent's session, kept for the sub-agent task (15). */
+  public readonly parentSessionId: string;
+  /**
+   * The channel the sub-agent's tools run on: it forwards to the delegating
+   * tool's channel but carries the child session id, so emissions made
+   * through it (approvals, direct tool emits) are attributed to the child.
+   */
+  private readonly toolChannel: NotifierChannel<ToolChannelParams>;
   private readonly complexity: TaskComplexity | undefined;
   private readonly tools: SomeTool[];
   private readonly primaryAgent: AgentBase;
@@ -104,11 +113,17 @@ export class SubAgent extends AgentBase {
     skills = [],
     primaryAgent,
   }: SubAgentOptions) {
-    super({ signal, cwd });
+    super({ signal, cwd, sessionId: uuid() });
     this.goal = goal;
     this.callback = callback;
     this.signal = signal;
     this.channel = channel;
+    this.parentSessionId = channel.session.sessionId;
+    this.toolChannel = new NotifierChannel<ToolChannelParams>(
+      channel.channelId,
+      this,
+      message => channel.notify(message)
+    );
     this.complexity = complexity;
     this.tools = tools;
     this.requestedSkills = skills;
@@ -327,7 +342,7 @@ export class SubAgent extends AgentBase {
         const approvalResult = await approveToolUse({
           tool,
           input,
-          channel: this.channel,
+          channel: this.toolChannel,
           signal: this.signal,
           timeoutMs: APPROVAL_TIMEOUT_MS,
           agent: this,
@@ -339,7 +354,7 @@ export class SubAgent extends AgentBase {
         const output = await Result.trySafe(() =>
           tool.handle({
             input,
-            channel: this.channel,
+            channel: this.toolChannel,
             signal: this.signal,
             agent: this,
           })

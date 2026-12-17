@@ -8,13 +8,19 @@ import {
 } from '@eccentric-agent/utils';
 import {
   mockSuccessfulStream,
+  mockStream,
   createAgent,
   makeSkill,
   testAgent,
   makeSkillResponse,
 } from './__testutils__/agent-fixtures';
 import { type Agent } from './agent';
-import { type AgentBase, AgentEvents, StatusFlag } from './agent-base';
+import {
+  type AgentBase,
+  AgentEvents,
+  type ReasoningDelta,
+  StatusFlag,
+} from './agent-base';
 import type { ContextStore } from './context-store';
 import { type AgentSkill, SkillInclusion } from './skills/model';
 
@@ -287,6 +293,85 @@ describe('Agent streaming status', () => {
 
     expect(agent.status.has(StatusFlag.ERROR_STREAMING)).toBe(true);
     expect(agent.status.has(StatusFlag.STREAMING)).toBe(false);
+  });
+});
+
+describe('Agent reasoning stream', () => {
+  it('forwards reasoning text as accumulated deltas under a stable block id', async () => {
+    streamTextMock.mockImplementationOnce(() =>
+      mockStream([
+        { type: 'reasoning-start', id: 'r1' },
+        { type: 'reasoning-delta', id: 'r1', text: 'Weighing ' },
+        { type: 'reasoning-delta', id: 'r1', text: 'options' },
+        { type: 'reasoning-end', id: 'r1' },
+        { type: 'text-start', id: 't1' },
+        { type: 'text-delta', id: 't1', text: 'Answer' },
+        { type: 'text-end', id: 't1' },
+      ])
+    );
+    const agent = createAgent();
+    const deltas: ReasoningDelta[] = [];
+    agent.on(AgentEvents.REASONING_DELTA, delta => deltas.push(delta));
+
+    await agent.submitMessage('hello');
+
+    expect(deltas).toHaveLength(2);
+    const [first, second] = deltas;
+    expect(first?.id).not.toBe('r1');
+    expect(first?.content).toBe('Weighing ');
+    expect(second?.id).toBe(first?.id);
+    expect(second?.content).toBe('Weighing options');
+  });
+
+  it('assigns a fresh stable id to every reasoning block', async () => {
+    streamTextMock.mockImplementationOnce(() =>
+      mockStream([
+        { type: 'reasoning-start', id: 'r1' },
+        { type: 'reasoning-delta', id: 'r1', text: 'first block' },
+        { type: 'reasoning-end', id: 'r1' },
+        { type: 'reasoning-start', id: 'r2' },
+        { type: 'reasoning-delta', id: 'r2', text: 'second block' },
+        { type: 'reasoning-end', id: 'r2' },
+      ])
+    );
+    const agent = createAgent();
+    const deltas: ReasoningDelta[] = [];
+    agent.on(AgentEvents.REASONING_DELTA, delta => deltas.push(delta));
+
+    await agent.submitMessage('hello');
+
+    expect(deltas).toHaveLength(2);
+    expect(deltas[0]?.content).toBe('first block');
+    expect(deltas[1]?.content).toBe('second block');
+    expect(deltas[1]?.id).not.toBe(deltas[0]?.id);
+  });
+
+  it('keeps reasoning text out of the transcript, the context, and the next request', async () => {
+    streamTextMock.mockImplementationOnce(() =>
+      mockStream([
+        { type: 'reasoning-start', id: 'r1' },
+        { type: 'reasoning-delta', id: 'r1', text: 'secret plan text' },
+        { type: 'reasoning-end', id: 'r1' },
+      ])
+    );
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
+    const agent = createAgent();
+    const deltas: ReasoningDelta[] = [];
+    agent.on(AgentEvents.REASONING_DELTA, delta => deltas.push(delta));
+
+    await agent.submitMessage('first turn');
+    await agent.submitMessage('second turn');
+
+    expect(deltas.map(delta => delta.content)).toEqual(['secret plan text']);
+    expect(JSON.stringify(contextOf(agent).messages)).not.toContain(
+      'secret plan text'
+    );
+    const [secondRequest] = streamTextMock.mock.calls[1] as [
+      { messages: unknown[] },
+    ];
+    expect(JSON.stringify(secondRequest.messages)).not.toContain(
+      'secret plan text'
+    );
   });
 });
 

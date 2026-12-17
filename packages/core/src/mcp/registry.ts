@@ -1,3 +1,4 @@
+import type { SessionRef } from '../session';
 import type { DisabledMcpConfig, McpInitFailure } from './discovery';
 import { loadMcpConfig, type MCP } from './mcp';
 
@@ -26,10 +27,18 @@ export class McpRegistry {
    * Clears previously reported failures up front so a failed load leaves an
    * empty failure list (prior servers are kept, matching existing behavior).
    */
-  public async load(cwd: string, signal: AbortSignal): Promise<void> {
+  public async load(
+    cwd: string,
+    signal: AbortSignal,
+    session: SessionRef
+  ): Promise<void> {
     this._failures = [];
     this._disabled = [];
-    const { servers, failures, disabled } = await loadMcpConfig(cwd, signal);
+    const { servers, failures, disabled } = await loadMcpConfig(
+      cwd,
+      signal,
+      session
+    );
     this._failures = failures;
     this._disabled = disabled;
     servers.forEach(server => this.register(server));

@@ -1,0 +1,198 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Agent } from './agent';
+import { type AgentFactory, SessionManager } from './session-manager';
+
+interface Deferred {
+  promise: Promise<void>;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+}
+
+function deferred(): Deferred {
+  let resolve!: Deferred['resolve'];
+  let reject!: Deferred['reject'];
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Stub agent keyed by the requested cwd, keeping the tests hermetic. */
+function stubAgentFactory(): AgentFactory {
+  return ({ cwd, signal }) =>
+    ({ sessionId: cwd, cwd, signal }) as unknown as Agent;
+}
+
+describe('SessionManager.create', () => {
+  it('registers the created session under the agent sessionId it built', () => {
+    const manager = new SessionManager(stubAgentFactory());
+
+    const session = manager.create({ cwd: 'first-session' });
+    const lookup = manager.get('first-session');
+
+    expect.assert(lookup.hasValue());
+    expect(lookup.value().agent).toBe(session.agent);
+  });
+
+  it('passes the requested cwd and the session lifetime signal to the factory', () => {
+    let captured: { cwd: string; signal: AbortSignal } | undefined;
+    const manager = new SessionManager(props => {
+      captured = props;
+      return stubAgentFactory()(props);
+    });
+
+    const session = manager.create({ cwd: 'factory-props' });
+
+    expect(captured).toEqual({
+      cwd: 'factory-props',
+      signal: session.lifetimeController.signal,
+    });
+  });
+
+  it('keeps a distinct session per create', () => {
+    const manager = new SessionManager(stubAgentFactory());
+
+    const first = manager.create({ cwd: 'first-session' });
+    const second = manager.create({ cwd: 'second-session' });
+
+    expect(first).not.toBe(second);
+    expect(manager.get('first-session').hasValue()).toBe(true);
+    expect(manager.get('second-session').hasValue()).toBe(true);
+  });
+
+  it('builds a core Agent with the default factory', () => {
+    const manager = new SessionManager();
+
+    const session = manager.create({ cwd: '/tmp/default-factory' });
+
+    expect(session.agent).toBeInstanceOf(Agent);
+    expect(session.lifetimeController.signal.aborted).toBe(false);
+    expect(manager.get(session.agent.sessionId).hasValue()).toBe(true);
+  });
+});
+
+describe('SessionManager.get', () => {
+  it.each`
+    sessionId          | expected
+    ${'first-session'} | ${true}
+    ${'unknown'}       | ${false}
+  `(
+    'returns an Optional that hasValue $expected for $sessionId',
+    ({ sessionId, expected }) => {
+      const manager = new SessionManager(stubAgentFactory());
+      manager.create({ cwd: 'first-session' });
+
+      expect(manager.get(sessionId).hasValue()).toBe(expected);
+    }
+  );
+});
+
+describe('Session.enqueueTurn', () => {
+  it('starts the second turn only after the first resolves', async () => {
+    const session = new SessionManager(stubAgentFactory()).create({
+      cwd: 'serialized',
+    });
+    const first = deferred();
+    const second = deferred();
+    const order: string[] = [];
+    const firstRun = session.enqueueTurn(async () => {
+      order.push('first-start');
+      await first.promise;
+      order.push('first-end');
+    });
+    const secondRun = session.enqueueTurn(async () => {
+      order.push('second-start');
+      await second.promise;
+      order.push('second-end');
+    });
+
+    await vi.waitFor(() => expect(order).toEqual(['first-start']));
+    first.resolve();
+    await vi.waitFor(() =>
+      expect(order).toEqual(['first-start', 'first-end', 'second-start'])
+    );
+    second.resolve();
+
+    await expect(firstRun).resolves.toBeUndefined();
+    await expect(secondRun).resolves.toBeUndefined();
+    expect(order).toEqual([
+      'first-start',
+      'first-end',
+      'second-start',
+      'second-end',
+    ]);
+  });
+
+  it('runs a turn enqueued after a failed one', async () => {
+    const session = new SessionManager(stubAgentFactory()).create({
+      cwd: 'chain-survives',
+    });
+
+    const failing = session.enqueueTurn(() =>
+      Promise.reject(new Error('turn failed'))
+    );
+    const succeeding = session.enqueueTurn(() =>
+      Promise.resolve('after the failure')
+    );
+
+    await expect(failing).rejects.toThrow('turn failed');
+    await expect(succeeding).resolves.toBe('after the failure');
+  });
+});
+
+describe('Session.interruptTurns', () => {
+  it('interrupts an in-flight and a queued turn without aborting the session controller', async () => {
+    const session = new SessionManager(stubAgentFactory()).create({
+      cwd: 'interrupted',
+    });
+    const inFlight = deferred();
+    let inFlightTurn!: AbortController;
+    let queuedTurn!: AbortController;
+    const inFlightRun = session.enqueueTurn(async turn => {
+      inFlightTurn = turn;
+      await inFlight.promise;
+    });
+    const queuedRun = session.enqueueTurn(turn => {
+      queuedTurn = turn;
+      return Promise.resolve();
+    });
+
+    await vi.waitFor(() => expect(inFlightTurn).toBeDefined());
+    session.interruptTurns();
+
+    expect(inFlightTurn.signal.aborted).toBe(true);
+    expect(session.lifetimeController.signal.aborted).toBe(false);
+
+    inFlight.resolve();
+    await inFlightRun;
+    await queuedRun;
+
+    // The queued turn observed the interrupt through its own controller.
+    expect(queuedTurn.signal.aborted).toBe(true);
+
+    let laterTurn!: AbortController;
+    const laterRun = session.enqueueTurn(turn => {
+      laterTurn = turn;
+      return Promise.resolve();
+    });
+    await laterRun;
+
+    expect(laterTurn.signal.aborted).toBe(false);
+  });
+});
+
+describe('SessionManager.prune', () => {
+  it('aborts every session lifetime controller and empties the registry', () => {
+    const manager = new SessionManager(stubAgentFactory());
+    const first = manager.create({ cwd: 'first-session' });
+    const second = manager.create({ cwd: 'second-session' });
+
+    manager.teardownAll();
+
+    expect(first.lifetimeController.signal.aborted).toBe(true);
+    expect(second.lifetimeController.signal.aborted).toBe(true);
+    expect(manager.get('first-session').hasValue()).toBe(false);
+    expect(manager.get('second-session').hasValue()).toBe(false);
+  });
+});

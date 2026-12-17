@@ -1,4 +1,4 @@
-import type { Agent } from '@eccentric-agent/core';
+import type { AgentFactory } from '@eccentric-agent/core';
 
 /** Only END_TURN and CANCELLED are currently produced; the other members
  *  mirror the ACP wire values for completeness. */
@@ -10,7 +10,4 @@ export enum AcpStopReason {
   CANCELLED = 'cancelled',
 }
 
-export type AcpAgentFactory = (props: {
-  cwd: string;
-  signal: AbortSignal;
-}) => Agent;
+export type AcpAgentFactory = AgentFactory;
