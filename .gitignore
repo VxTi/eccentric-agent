@@ -24,4 +24,4 @@ dist-ssr
 *.sw?
 .env
 .eslintcache
-docs/acp-todos
+docs/*-todos
