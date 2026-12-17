@@ -4,6 +4,7 @@ import {
   type AnyMessage,
   type ClientApp,
   type ClientContext,
+  type ContentBlock,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type SessionNotification,
@@ -21,6 +22,7 @@ import {
   type UserInputRequest,
 } from '@eccentric-agent/core';
 import {
+  type FilePath,
   type Message,
   MessageType,
   DeferredTaskStatus,
@@ -68,6 +70,7 @@ interface FakeAgentProps {
 class FakeAgent extends EventEmitter {
   readonly sessionId: string;
   readonly received: string[] = [];
+  readonly receivedFiles: FilePath[][] = [];
   inputAnswer?: SelectedInputOption<ToolSelectionOption>[];
   private _streaming = false;
   private readonly _script: string[];
@@ -100,8 +103,12 @@ class FakeAgent extends EventEmitter {
     return this._streaming;
   }
 
-  async submitMessage(message: string): Promise<void> {
+  async submitMessage(
+    message: string,
+    options?: { referencedFiles?: FilePath[] }
+  ): Promise<void> {
     this.received.push(message);
+    this.receivedFiles.push(options?.referencedFiles ?? []);
     this._streaming = true;
     this._noise.forEach(noise => this.emit(AgentEvents.MESSAGE, noise));
     // Tool channels emit on the process-wide bus, not the agent instance, so
@@ -316,6 +323,20 @@ function requireFake(fakes: FakeAgent[]): FakeAgent {
   return fake;
 }
 
+function unsupportedBlock(type: 'image' | 'audio' | 'resource'): ContentBlock {
+  switch (type) {
+    case 'image':
+      return { type, data: '', mimeType: 'image/png' };
+    case 'audio':
+      return { type, data: '', mimeType: 'audio/wav' };
+    case 'resource':
+      return {
+        type,
+        resource: { text: 'contents', uri: 'file:///tmp/notes.md' },
+      };
+  }
+}
+
 /** Builds a non-forwardable message of the given type; only TOOL_CALL and
  *  DEFERRED_TASK carry extra required fields, so they are filled in here. */
 function noiseMessage(
@@ -472,6 +493,105 @@ describe('ACP.session/prompt', () => {
     expect(requireFake(fakes).received).toEqual([
       '- [notes.md](file:///tmp/notes.md)',
     ]);
+    close();
+  });
+
+  it.each`
+    type
+    ${'image'}
+    ${'audio'}
+    ${'resource'}
+  `(
+    'rejects an unsupported $type block with invalid params',
+    async ({ type }) => {
+      const { agent, fakes, close } = makeHarness();
+      await initialize(agent);
+      const sessionId = await newSession(agent);
+
+      await expect(
+        agent.request('session/prompt', {
+          sessionId,
+          prompt: [unsupportedBlock(type)],
+        })
+      ).rejects.toMatchObject({
+        code: -32602,
+        message: expect.stringContaining(type),
+      });
+      expect(requireFake(fakes).received).toEqual([]);
+
+      close();
+    }
+  );
+
+  it('keeps the session usable after a rejected prompt', async () => {
+    const { agent, fakes, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await expect(
+      agent.request('session/prompt', {
+        sessionId,
+        prompt: [unsupportedBlock('image')],
+      })
+    ).rejects.toMatchObject({ code: -32602 });
+
+    const response = await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'after the rejection' }],
+    });
+
+    expect(response.stopReason).toBe('end_turn');
+    expect(requireFake(fakes).received).toEqual(['after the rejection']);
+    close();
+  });
+
+  it('passes local file resource_link uris to core as referenced files', async () => {
+    const { agent, fakes, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [
+        { type: 'text', text: 'look at this' },
+        {
+          type: 'resource_link',
+          uri: 'file:///tmp/notes.md',
+          name: 'notes.md',
+          title: 'Notes',
+        },
+      ],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.received).toEqual([
+      'look at this\n- [Notes](file:///tmp/notes.md)',
+    ]);
+    expect(fake.receivedFiles).toEqual([['/tmp/notes.md']]);
+    close();
+  });
+
+  it('keeps a non-file resource_link as a markdown link only', async () => {
+    const { agent, fakes, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [
+        {
+          type: 'resource_link',
+          uri: 'https://example.com/notes.md',
+          name: 'notes.md',
+        },
+      ],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.received).toEqual([
+      '- [notes.md](https://example.com/notes.md)',
+    ]);
+    expect(fake.receivedFiles).toEqual([[]]);
     close();
   });
 

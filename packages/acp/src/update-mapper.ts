@@ -5,6 +5,9 @@ import type {
   NoticeSeverity,
   PermissionOption,
   PermissionOptionKind,
+  PlanCapabilities,
+  PlanEntry,
+  PlanEntryStatus,
   SessionUpdate,
   ToolCallContent,
   ToolCallLocation,
@@ -22,6 +25,9 @@ import {
 import {
   type AssistantMessage,
   type BitSet,
+  type DeferredTask,
+  DeferredTaskStatus,
+  type DeferredTaskMessage,
   type GenericMessage,
   MessagePartType,
   type Message,
@@ -43,6 +49,9 @@ export interface ForwardMessageState {
   /** The client's `session.*` capabilities; absent means no support, in
    *  which case GENERIC notices stay plain assistant text. */
   sessionCapabilities?: ClientSessionCapabilities;
+  /** The client's `plan` capability advertised at `initialize`; absent means
+   *  no plan updates are sent at all. */
+  planCapability?: PlanCapabilities;
 }
 
 export function forwardMessage(
@@ -54,6 +63,10 @@ export function forwardMessage(
     const announced = announcedToolCalls.has(message.id);
     announcedToolCalls.add(message.id);
     track(notifyToolCall(client, session, message, announced));
+    return;
+  }
+  if (message.type === MessageType.DEFERRED_TASK) {
+    forwardPlan(message, state);
     return;
   }
   if (!isForwardableMessage(message)) return;
@@ -85,6 +98,71 @@ function isForwardableMessage(
     message.type === MessageType.ASSISTANT ||
     message.type === MessageType.GENERIC
   );
+}
+
+/** Maps a `delegate_task` batch's DEFERRED_TASK record onto `plan` updates for
+ *  a client that advertised `plan`. One entry per task (`content` = the task
+ *  goal; deferred tasks carry no priority, so every entry is `medium`), with
+ *  statuses mapped `pending`→`pending`, `running`→`in_progress` and
+ *  `succeeded`/`failed`→`completed` — `PlanEntryStatus` has no failure state,
+ *  so a failed task settles as `completed` and carries its report in the
+ *  content instead. Each record is a full snapshot, so the plain `plan`
+ *  variant is used: no id-addressed `plan_update` is needed, and a
+ *  `plan_removed` could not address an id-less plan. When every task has
+ *  settled the batch is over and the board is emptied with an empty `plan`
+ *  (the official spec: a finished plan doesn't need removal, but the plain
+ *  variant has no id to remove). */
+function forwardPlan(
+  message: DeferredTaskMessage,
+  state: ForwardMessageState
+): void {
+  const { client, planCapability, session, track } = state;
+  if (planCapability === undefined) return;
+
+  const entries = planEntries(message.deferredTasks);
+  if (entries.length === 0) return;
+  track(notifyPlan(client, session, entries));
+  if (entries.every(entry => entry.status === 'completed')) {
+    track(notifyPlan(client, session, []));
+  }
+}
+
+function planEntries(tasks: Record<string, DeferredTask>): PlanEntry[] {
+  return Object.values(tasks).map(task => ({
+    content: planEntryContent(task),
+    priority: 'medium',
+    status: planEntryStatus(task.status),
+  }));
+}
+
+function planEntryStatus(status: DeferredTaskStatus): PlanEntryStatus {
+  switch (status) {
+    case DeferredTaskStatus.PENDING:
+      return 'pending';
+    case DeferredTaskStatus.RUNNING:
+      return 'in_progress';
+    case DeferredTaskStatus.FAILED:
+    case DeferredTaskStatus.SUCCEEDED:
+      return 'completed';
+  }
+}
+
+function planEntryContent(task: DeferredTask): string {
+  return task.status === DeferredTaskStatus.FAILED &&
+    isNonEmptyString(task.report)
+    ? `${task.goal} — ${task.report}`
+    : task.goal;
+}
+
+async function notifyPlan(
+  client: AgentContext,
+  session: Session,
+  entries: PlanEntry[]
+): Promise<void> {
+  await client.notify('session/update', {
+    sessionId: session.sessionId,
+    update: { sessionUpdate: 'plan', entries },
+  });
 }
 
 export async function notifyChunk(

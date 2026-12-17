@@ -2,6 +2,8 @@ import {
   RequestError,
   type AgentRequestContext,
   type ClientSessionCapabilities,
+  type ElicitationCapabilities,
+  type PlanCapabilities,
   type PromptRequest,
   type PromptResponse,
 } from '@agentclientprotocol/sdk';
@@ -18,8 +20,9 @@ import {
   type UserInputRequestEvent,
 } from '@eccentric-agent/core';
 import { type Message } from '@eccentric-agent/utils';
-import { joinContentBlockText } from './content-blocks';
-import { requestPermissionFromClient } from './input-requests';
+import { isNonEmptyArray } from '@vxti/typed';
+import { joinContentBlockText, type PromptContent } from './content-blocks';
+import { answerInputRequest } from './input-requests';
 import { log, logSession } from './logger';
 import { AcpStopReason } from './types';
 import {
@@ -29,11 +32,19 @@ import {
   notifyUsageUpdate,
 } from './update-mapper';
 
+/** The client capabilities a turn needs: nothing means every gated feature
+ *  stays off. */
+export interface TurnCapabilities {
+  sessionCapabilities?: ClientSessionCapabilities;
+  planCapability?: PlanCapabilities;
+  elicitationCapability?: ElicitationCapabilities;
+}
+
 /** Serializes a prompt behind the session's live turn chain. */
 export async function runPrompt(
   sessions: SessionManager,
   ctx: AgentRequestContext<PromptRequest>,
-  sessionCapabilities?: ClientSessionCapabilities
+  capabilities: TurnCapabilities = {}
 ): Promise<PromptResponse> {
   const lookup = sessions.get(ctx.params.sessionId);
   if (!lookup.hasValue()) {
@@ -55,8 +66,11 @@ export async function runPrompt(
     'blocks',
     ctx.params.prompt.length
   );
+  // Validation happens before a turn is created, so a rejected prompt leaves
+  // no half-initialised turn behind and the session stays usable.
+  const prompt = joinContentBlockText(ctx.params.prompt);
   return session.enqueueTurn(turn =>
-    runTurn(session, ctx, turn, sessionCapabilities)
+    runTurn(session, ctx, turn, { ...capabilities, prompt })
   );
 }
 
@@ -64,8 +78,10 @@ export async function runTurn(
   session: Session,
   ctx: AgentRequestContext<PromptRequest>,
   turn: AbortController,
-  sessionCapabilities?: ClientSessionCapabilities
+  options: TurnCapabilities & { prompt: PromptContent }
 ): Promise<PromptResponse> {
+  const { sessionCapabilities, planCapability, elicitationCapability, prompt } =
+    options;
   // The turn may have been queued when the session was cancelled; never
   // start a turn that was cancelled before it began.
   if (turn.signal.aborted) {
@@ -116,6 +132,7 @@ export async function runTurn(
     forwarded,
     announcedToolCalls,
     sessionCapabilities,
+    planCapability,
   };
   const forward = (message: Message): void =>
     forwardMessage(message, forwardState);
@@ -141,7 +158,12 @@ export async function runTurn(
     (event: UserInputRequestEvent<ToolSelectionOption>) => {
       const request = event.detail;
       if (request.sessionId !== agent.sessionId) return;
-      void requestPermissionFromClient(ctx.client, session, request)
+      void answerInputRequest(
+        ctx.client,
+        session,
+        request,
+        elicitationCapability
+      )
         .then(options => {
           // A cancelled turn has no listener left to answer: skip the late
           // emit instead of resolving a request nobody waits on.
@@ -187,7 +209,12 @@ export async function runTurn(
       })
     : undefined;
   try {
-    await agent.submitMessage(joinContentBlockText(ctx.params.prompt));
+    await agent.submitMessage(
+      prompt.text,
+      isNonEmptyArray(prompt.referencedFiles)
+        ? { referencedFiles: prompt.referencedFiles }
+        : undefined
+    );
     // Await in-flight updates so they are written before the response and
     // reach the client in emission order.
     await Promise.allSettled([...pendingNotifications]);

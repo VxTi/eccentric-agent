@@ -6,17 +6,21 @@ import {
   ClientApp,
   RequestError,
   type ClientSessionCapabilities,
+  type ElicitationCapabilities,
+  type PlanCapabilities,
   type SessionConfigOptionsCapabilities,
   type Stream,
 } from '@agentclientprotocol/sdk';
 import { Agent, AgentMetadata, SessionManager } from '@eccentric-agent/core';
-import { isNil, isNotNil } from '@vxti/typed';
+import { isNil, isNonEmptyArray, isNotNil } from '@vxti/typed';
 import {
   applyConfigOption,
   buildConfigOptions,
   watchConfigOptions,
 } from './config-options';
+import { PROMPT_CAPABILITIES } from './content-blocks';
 import { log, logSession } from './logger';
+import { toSessionMcpServers } from './mcp-servers';
 import { runPrompt } from './prompt-turn';
 import { type AcpAgentFactory } from './types';
 import { PACKAGE_VERSION } from './version';
@@ -37,6 +41,12 @@ export class ACP {
    *  nothing means GENERIC notices stay plain text and no compaction
    *  updates are sent. */
   private sessionCapabilities?: ClientSessionCapabilities;
+  /** The client's elicitation capability advertised at `initialize`;
+   *  nothing means non-tool input requests are answered as cancelled. */
+  private elicitationCapability?: ElicitationCapabilities;
+  /** The client's `plan` capability advertised at `initialize`; nothing means
+   *  no plan updates are sent. */
+  private planCapability?: PlanCapabilities;
 
   constructor(params: AcpParams = {}) {
     this.factory = params.agentFactory ?? (props => new Agent(props));
@@ -68,6 +78,8 @@ export class ACP {
       this.connection = connection;
       this.configOptionsCapability = undefined;
       this.sessionCapabilities = undefined;
+      this.planCapability = undefined;
+      this.elicitationCapability = undefined;
       connection.signal.addEventListener(
         'abort',
         () => {
@@ -75,6 +87,8 @@ export class ACP {
           this.connection = undefined;
           this.configOptionsCapability = undefined;
           this.sessionCapabilities = undefined;
+          this.planCapability = undefined;
+          this.elicitationCapability = undefined;
         },
         { once: true }
       );
@@ -90,6 +104,9 @@ export class ACP {
         ctx.params.clientCapabilities?.session?.configOptions ?? undefined;
       this.sessionCapabilities =
         ctx.params.clientCapabilities?.session ?? undefined;
+      this.planCapability = ctx.params.clientCapabilities?.plan ?? undefined;
+      this.elicitationCapability =
+        ctx.params.clientCapabilities?.elicitation ?? undefined;
       return {
         protocolVersion: PROTOCOL_VERSION,
         agentInfo: {
@@ -97,21 +114,38 @@ export class ACP {
           title: AgentMetadata.TITLE,
           version: PACKAGE_VERSION,
         },
-        agentCapabilities: { promptCapabilities: {} },
+        agentCapabilities: { promptCapabilities: PROMPT_CAPABILITIES },
         authMethods: [],
       };
     });
 
-    this.app.onRequest('session/new', ctx => {
-      const session = this.sessions.create({ cwd: ctx.params.cwd });
+    this.app.onRequest('session/new', async ctx => {
+      const mcpServers = toSessionMcpServers(ctx.params.mcpServers);
+      const session = this.sessions.create({ cwd: ctx.params.cwd, mcpServers });
       logSession(
         session.sessionId,
         'session/new',
         'cwd',
         ctx.params.cwd,
         'sessionId',
-        session.sessionId
+        session.sessionId,
+        'mcpServers',
+        mcpServers.length
       );
+      // The servers are started before the response so the tools they expose
+      // are already available to the first turn of the session. A failed
+      // startup is reported to core's status flags but must not fail the
+      // session, so it is only logged here.
+      if (isNonEmptyArray(mcpServers)) {
+        const loaded = await session.agent.loadMcpServers();
+        if (!loaded) {
+          logSession(
+            session.sessionId,
+            'session/new',
+            'one or more mcp servers failed to start'
+          );
+        }
+      }
       const capability = this.configOptionsCapability;
       if (isNil(capability)) return { sessionId: session.sessionId };
 
@@ -172,7 +206,11 @@ export class ACP {
     });
 
     this.app.onRequest('session/prompt', ctx =>
-      runPrompt(this.sessions, ctx, this.sessionCapabilities)
+      runPrompt(this.sessions, ctx, {
+        sessionCapabilities: this.sessionCapabilities,
+        planCapability: this.planCapability,
+        elicitationCapability: this.elicitationCapability,
+      })
     );
 
     this.app.onNotification('session/cancel', ctx => {
