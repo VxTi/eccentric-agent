@@ -10,14 +10,19 @@ import {
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
 import {
+  ConfigKey,
   type Agent,
   AgentEvents,
   emitEvent,
   EventName,
   getApplicationLogFilePath,
   getSessionLogFilePath,
+  ReasoningEffort,
   requestUserInput,
   type SelectedInputOption,
+  SkillInclusion,
+  type AgentSkill,
+  type StatefulAgentSkill,
   ToolSelectionOption,
   type UserInputRequest,
 } from '@eccentric-agent/core';
@@ -27,6 +32,7 @@ import {
   MessageType,
   DeferredTaskStatus,
 } from '@eccentric-agent/utils';
+import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import packageManifest from '../package.json';
@@ -65,6 +71,8 @@ interface FakeAgentProps {
     UserInputRequest<ToolSelectionOption>,
     'channelId' | 'sessionId'
   >;
+  /** Skills preloaded by `loadSkills`, as discovery would return them. */
+  skills?: AgentSkill[];
 }
 
 class FakeAgent extends EventEmitter {
@@ -72,6 +80,16 @@ class FakeAgent extends EventEmitter {
   readonly received: string[] = [];
   readonly receivedFiles: FilePath[][] = [];
   inputAnswer?: SelectedInputOption<ToolSelectionOption>[];
+  cleared = false;
+  compacted = false;
+  private readonly _preloadedSkills: AgentSkill[];
+  private readonly _skills: StatefulAgentSkill[] = [];
+  private _reasoningEffort: ReasoningEffort = ReasoningEffort.MEDIUM;
+  private _model: { id: string; label: string; contextWindow: number } = {
+    id: 'fake-model',
+    label: 'Fake model',
+    contextWindow: 1_000_000,
+  };
   private _streaming = false;
   private readonly _script: string[];
   private readonly _noise: Message[];
@@ -88,6 +106,7 @@ class FakeAgent extends EventEmitter {
     tools = [],
     hold = false,
     inputRequest,
+    skills = [],
   }: FakeAgentProps) {
     super();
     this.sessionId = sessionId ?? crypto.randomUUID();
@@ -96,11 +115,72 @@ class FakeAgent extends EventEmitter {
     this._tools = tools;
     this._hold = hold;
     this._inputRequest = inputRequest;
+    this._preloadedSkills = skills;
     signal.addEventListener('abort', () => this.interrupt(), { once: true });
   }
 
   get streaming(): boolean {
     return this._streaming;
+  }
+
+  get skills(): StatefulAgentSkill[] {
+    return this._skills;
+  }
+
+  get reasoningEffort(): ReasoningEffort {
+    return this._reasoningEffort;
+  }
+
+  get model(): { id: string; label: string; contextWindow: number } {
+    return this._model;
+  }
+
+  set model(model: { id: string; label: string; contextWindow: number }) {
+    this._model = model;
+  }
+
+  setConfigValue(key: ConfigKey, value: unknown): void {
+    if (key === ConfigKey.REASONING_EFFORT) {
+      this._reasoningEffort = value as ReasoningEffort;
+    }
+  }
+
+  loadSkills(): Promise<boolean> {
+    this._preloadedSkills.forEach(skill => this.loadSkill(skill));
+    return Promise.resolve(true);
+  }
+
+  loadSkill(skill: AgentSkill): void {
+    const stateful: StatefulAgentSkill = { ...skill, active: false };
+    this._skills.push(stateful);
+    this.emit(AgentEvents.SKILL_LOADED, stateful);
+  }
+
+  activateSkill(name: string): void {
+    const skill = this.requireSkill(name);
+    skill.active = true;
+    this.emit(AgentEvents.SKILL_ACTIVATED, skill);
+  }
+
+  deactivateSkill(name: string): void {
+    const skill = this.requireSkill(name);
+    skill.active = false;
+    this.emit(AgentEvents.SKILL_DEACTIVATED, skill);
+  }
+
+  private requireSkill(name: string): StatefulAgentSkill {
+    const skill = this._skills.find(candidate => candidate.name === name);
+    if (!skill) throw new Error(`Skill \`${name}\` not found`);
+    return skill;
+  }
+
+  clear(): void {
+    this.cleared = true;
+  }
+
+  compact(): Promise<void> {
+    this.compacted = true;
+    return Promise.resolve();
   }
 
   async submitMessage(
@@ -1049,6 +1129,265 @@ describe('ACP logging', () => {
     expect(sessionLogOutput(sessionId)).toContain(
       ` session/update sessionId=${sessionId} toolCallId=call-1 status=pending`
     );
+    close();
+  });
+});
+
+describe('ACP.available_commands_update', () => {
+  it('sends the agent commands and the toggleable skills once after session/new', async () => {
+    const { agent, updates, close } = makeHarness(fake => ({
+      ...fake,
+      skills: [
+        makeSkill({ name: 'tdd' }),
+        makeSkill({ name: 'always-on', inclusion: SkillInclusion.ALWAYS }),
+      ],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    // The first command list is deferred past the session/new response.
+    await vi.waitFor(() =>
+      expect(
+        updates.some(
+          update => update.update.sessionUpdate === 'available_commands_update'
+        )
+      ).toBe(true)
+    );
+    const commandUpdates = updates.filter(
+      update => update.update.sessionUpdate === 'available_commands_update'
+    );
+    expect(commandUpdates).toEqual([
+      {
+        sessionId,
+        update: {
+          sessionUpdate: 'available_commands_update',
+          availableCommands: [
+            { name: 'clear', description: 'Clears the context window' },
+            {
+              name: 'compact',
+              description:
+                'Summarizes the conversation to free context window space',
+            },
+            {
+              name: 'effort',
+              description: 'Cycles the reasoning effort level',
+            },
+            {
+              name: 'model',
+              description: 'Selects the model used for inference',
+            },
+            { name: 'tdd', description: 'Description of tdd' },
+          ],
+        },
+      },
+    ]);
+    close();
+  });
+
+  it('re-sends the command list when a skill changes', async () => {
+    const { agent, fakes, updates, close } = makeHarness(fake => ({
+      ...fake,
+      skills: [makeSkill({ name: 'tdd' })],
+    }));
+    await initialize(agent);
+    await newSession(agent);
+    updates.length = 0;
+
+    requireFake(fakes).activateSkill('tdd');
+
+    await vi.waitFor(() =>
+      expect(
+        updates.some(
+          update => update.update.sessionUpdate === 'available_commands_update'
+        )
+      ).toBe(true)
+    );
+    close();
+  });
+});
+
+describe('ACP slash commands', () => {
+  it('clears the context on /clear instead of submitting a prompt', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    const fake = requireFake(fakes);
+
+    const response = await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/clear' }],
+    });
+
+    expect(response.stopReason).toBe('end_turn');
+    expect(fake.cleared).toBe(true);
+    expect(fake.received).toEqual([]);
+    expect(textChunksOf(updates)).toEqual([]);
+    close();
+  });
+
+  it('reports the context usage reset to zero after /clear', async () => {
+    const { agent, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/clear' }],
+    });
+
+    expect(
+      updates.find(update => update.update.sessionUpdate === 'usage_update')
+        ?.update
+    ).toEqual({ sessionUpdate: 'usage_update', used: 0, size: 1_000_000 });
+    close();
+  });
+
+  it('compacts the context on /compact instead of submitting a prompt', async () => {
+    const { agent, fakes, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    const fake = requireFake(fakes);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/compact' }],
+    });
+
+    expect(fake.compacted).toBe(true);
+    expect(fake.received).toEqual([]);
+    close();
+  });
+
+  it('treats an unrecognized slash prompt as an ordinary prompt', async () => {
+    const { agent, fakes, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/definitely-not-a-command' }],
+    });
+
+    expect(requireFake(fakes).received).toEqual(['/definitely-not-a-command']);
+    close();
+  });
+
+  it('activates a skill invoked by name and reports it', async () => {
+    const { agent, fakes, updates, close } = makeHarness(fake => ({
+      ...fake,
+      skills: [makeSkill({ name: 'tdd' })],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/tdd' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.skills.find(skill => skill.name === 'tdd')?.active).toBe(true);
+    expect(textChunksOf(updates)).toEqual(['Using skill `tdd`']);
+    close();
+  });
+
+  it('deactivates an active skill invoked by name and reports it', async () => {
+    const { agent, fakes, updates, close } = makeHarness(fake => ({
+      ...fake,
+      skills: [makeSkill({ name: 'tdd' })],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    requireFake(fakes).activateSkill('tdd');
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/tdd' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.skills.find(skill => skill.name === 'tdd')?.active).toBe(false);
+    expect(textChunksOf(updates)).toEqual(['Deactivated skill `tdd`']);
+    close();
+  });
+
+  it('sets the reasoning effort given as the command input', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/effort high' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.reasoningEffort).toBe(ReasoningEffort.HIGH);
+    expect(textChunksOf(updates)).toEqual(['Reasoning effort set to `high`']);
+    close();
+  });
+
+  it('cycles the reasoning effort when no input is given', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/effort' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.reasoningEffort).toBe(ReasoningEffort.HIGH);
+    expect(textChunksOf(updates)).toEqual(['Reasoning effort set to `high`']);
+    close();
+  });
+
+  it('reports an unknown reasoning effort input and keeps the current one', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/effort bogus' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.reasoningEffort).toBe(ReasoningEffort.MEDIUM);
+    expect(textChunksOf(updates)).toEqual(['Unknown reasoning effort `bogus`']);
+    close();
+  });
+
+  it('sets the model given as the command input', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/model openai/gpt-6-luna' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.model.id).toBe('openai/gpt-6-luna');
+    expect(textChunksOf(updates)).toEqual(['Model set to `GPT-6 Luna Fast`']);
+    close();
+  });
+
+  it('reports an unknown model input and keeps the current one', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/model bogus/model' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.model.id).toBe('fake-model');
+    expect(textChunksOf(updates)).toEqual(['Unknown model `bogus/model`']);
     close();
   });
 });

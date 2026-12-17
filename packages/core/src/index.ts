@@ -11,6 +11,7 @@ export * from './tools';
 export * from './agent';
 export * from './agent-base';
 export * from './agent-memory';
+export * from './commands';
 export * from './session';
 export * from './session-manager';
 export * from './context-compaction';

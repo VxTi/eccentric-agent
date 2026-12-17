@@ -68,6 +68,10 @@ class FakeAgent extends EventEmitter {
     );
   }
 
+  loadSkills(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
   submitMessage(message: string): void {
     this.received.push(message);
     this._deferred.forEach((deferredTasks, index) => {

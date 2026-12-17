@@ -81,6 +81,11 @@ export interface ToolCallMessage extends IMessage, ILoadable {
   /** The tool's internal name: every tool-call message is stamped with it at
    *  emit time. */
   toolCallId: ToolInternalId;
+  /** Set when this message is the parent-attributed flattened copy of a
+   *  sub-agent's channel traffic, carrying the producing child's session id.
+   *  Consumers that route child sessions by their own session ids use it to
+   *  drop the duplicate. */
+  childSessionId?: string;
   /** The call's parsed arguments, made JSON-serializable at emit time and
    *  dropped when they cannot be. Carried for protocol surfaces (ACP
    *  `rawInput`); never reaches the model context. */

@@ -101,8 +101,11 @@ class FakeAgent extends EventEmitter {
   cancelStreaming(): void {
     this.interrupt();
   }
-}
 
+  loadSkills(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+}
 interface Harness {
   agent: ClientContext;
   fakes: FakeAgent[];

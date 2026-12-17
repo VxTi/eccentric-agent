@@ -84,6 +84,10 @@ class FakeAgent extends EventEmitter {
     return { contextWindow: this._contextWindow };
   }
 
+  loadSkills(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
   async submitMessage(): Promise<void> {
     const usage = this._contextUsages.shift();
     if (usage) {

@@ -92,8 +92,11 @@ class FakeAgent extends EventEmitter {
   async submitMessage(): Promise<void> {}
 
   cancelStreaming(): void {}
-}
 
+  loadSkills(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+}
 interface Harness {
   acp: ACP;
   agent: ClientContext;

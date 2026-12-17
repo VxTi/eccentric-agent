@@ -31,6 +31,10 @@ class RecordingAgent extends EventEmitter {
     return Promise.resolve(true);
   }
 
+  loadSkills(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
   async submitMessage(
     _message: string,
     _options?: { referencedFiles?: FilePath[] }
