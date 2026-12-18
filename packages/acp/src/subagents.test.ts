@@ -97,7 +97,7 @@ function makeHarness(
         ...configureFake(factoryProps),
       });
       fakes.push(fake);
-      return fake;
+      return fake as never;
     },
   });
 
