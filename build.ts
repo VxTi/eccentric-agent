@@ -29,9 +29,11 @@ interface Bundle {
 
 const bundles: Bundle[] = [
   {
+    // The TUI entry is launched as a bare binary via its package.json `bin`
+    // entry (`eca`), so it must carry its own shebang.
     entryPoint: './packages/tui/src/main.tsx',
     outfile: './dist/index.js',
-    banner: cjsInteropBanner,
+    banner: `#!/usr/bin/env node\n${cjsInteropBanner}`,
   },
   {
     // The ACP stdio entry is launched as a bare binary by IDEs, so it must

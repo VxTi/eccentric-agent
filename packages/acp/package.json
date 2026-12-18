@@ -11,7 +11,7 @@
     "clean": "rm -rf dist"
   },
   "bin": {
-    "eccentric-agent-acp": "./dist/acp.js"
+    "eca-acp": "./dist/acp.js"
   },
   "exports": {
     ".": "./src/index.ts",

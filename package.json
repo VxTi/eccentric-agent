@@ -3,16 +3,19 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "bin": {
+    "eca": "./dist/index.js"
+  },
   "scripts": {
     "lint": "eslint --fix \"./packages/**/src/**/*.{ts,tsx}\" --cache",
     "lint:ci": "eslint \"./packages/**/src/**/*.{ts,tsx}\" --cache --max-warnings 0",
     "test": "pnpm -r --parallel --workspace-concurrency=3 test",
     "check:types": "pnpm -r check:types",
-    "clean": "pnpm -r run --parallel clean",
+    "clean": "pnpm -r run --parallel clean && rm .eslintcache",
     "start": "pnpm --filter @eccentric-agent/tui start",
     "start:acp": "pnpm --filter @eccentric-agent/acp start",
     "check:circular": "pnpm -r --parallel check:circular",
-    "sanity": "pnpm run lint && pnpm run check:types && pnpm run check:circular && pnpm run test && npm run clean",
+    "sanity": "pnpm run check:types && pnpm run lint && pnpm run check:circular && pnpm run test && npm run clean",
     "build": "tsx build.ts"
   },
   "devDependencies": {
