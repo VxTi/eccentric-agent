@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type AnyMessage,
@@ -6,12 +5,11 @@ import {
   type ClientContext,
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
+import { type Agent } from '@eccentric-agent/core';
 import {
-  type Agent,
-  AgentEvents,
-  emitEvent,
-  EventName,
-} from '@eccentric-agent/core';
+  FakeAgent,
+  type FakeAgentProps,
+} from '@eccentric-agent/core/__testutils__/fake-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACP } from './acp';
 import {
@@ -30,90 +28,6 @@ const TEST_CWD = '/tmp/acp-usage-test-cwd';
 
 beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
-
-/** One CONTEXT_USAGE event the fake emits while a turn runs. */
-interface EmittedUsage {
-  input: number;
-  output: number;
-  /** Emitted under another session's id, as a sub-agent would. */
-  asSessionId?: string;
-}
-
-interface FakeAgentProps {
-  /** Supplied by the harness merge with the factory props. */
-  signal?: AbortSignal;
-  cwd?: string;
-  sessionId?: string;
-  /** Context window of the fake model the agent reports. */
-  contextWindow?: number;
-  /** One entry is consumed per turn's `submitMessage`. */
-  contextUsages?: EmittedUsage[];
-  /** Keeps `submitMessage` pending until `release` resolves it. */
-  hold?: boolean;
-}
-
-class FakeAgent extends EventEmitter {
-  readonly sessionId: string;
-  private readonly _contextWindow: number;
-  private readonly _contextUsages: EmittedUsage[];
-  private _hold: boolean;
-  private _streaming = false;
-  private _release?: () => void;
-
-  constructor({
-    signal,
-    sessionId,
-    contextWindow,
-    contextUsages = [],
-    hold = false,
-  }: FakeAgentProps) {
-    super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
-    this._contextWindow = contextWindow ?? 163_000;
-    this._contextUsages = [...contextUsages];
-    this._hold = hold;
-    signal?.addEventListener('abort', () => this.interrupt(), { once: true });
-  }
-
-  get streaming(): boolean {
-    return this._streaming;
-  }
-
-  /** The mapper reads the active model's context window for `size`. */
-  get model(): { contextWindow: number } {
-    return { contextWindow: this._contextWindow };
-  }
-
-  async submitMessage(): Promise<void> {
-    const usage = this._contextUsages.shift();
-    if (usage) {
-      // Usage channels emit on the process-wide bus, not the agent instance,
-      // so the fake mirrors that split.
-      emitEvent(EventName.CONTEXT_USAGE, usage.asSessionId ?? this.sessionId, {
-        input: usage.input,
-        output: usage.output,
-      });
-    }
-    this._streaming = true;
-    if (this._hold) {
-      // Hold is one-shot: a later release must complete the turn.
-      this._hold = false;
-      await new Promise<void>(resolve => {
-        this._release = resolve;
-      });
-    }
-    this._streaming = false;
-  }
-
-  interrupt(): void {
-    this.emit(AgentEvents.TURN_INTERRUPTED);
-    this._release?.();
-  }
-
-  release(): void {
-    this._release?.();
-  }
-}
 
 interface Harness {
   agent: ClientContext;

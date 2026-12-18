@@ -20,7 +20,7 @@ import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
 import { AgentMemory } from './agent-memory';
 import { DEFAULT_MODEL } from './models/model-catalogue';
-import { McpRegistry } from './mcp/registry';
+import { McpRegistry, type SessionMcpServer } from './mcp/registry';
 import { LspRegistry } from './lsp';
 import {
   constructSkillActivationMessage,
@@ -140,6 +140,9 @@ export interface AgentBaseProps {
   systemPrompt?: string;
   toolset?: ToolSet;
   hooks?: AgentHooks;
+  /** Extra MCP servers scoped to this agent instance; never persisted to the
+   *  user's config files. */
+  mcpServers?: SessionMcpServer[];
 }
 
 export abstract class AgentBase
@@ -150,6 +153,7 @@ export abstract class AgentBase
   private readonly _taskList: TaskList;
   private readonly _memory: AgentMemory;
   private readonly _mcpRegistry = new McpRegistry();
+  private readonly _mcpServers: SessionMcpServer[];
   private readonly _lspRegistry = new LspRegistry(() =>
     this.emit(AgentEvents.LSP_STATE_CHANGE)
   );
@@ -184,6 +188,7 @@ export abstract class AgentBase
     systemPrompt,
     toolset,
     hooks,
+    mcpServers,
   }: AgentBaseProps) {
     super();
     this._signal = signal;
@@ -200,6 +205,11 @@ export abstract class AgentBase
       model: DEFAULT_MODEL,
     };
     this._hooks = hooks ?? {};
+    this._mcpServers = mcpServers ?? [];
+    // Session teardown must not leave MCP child processes behind.
+    signal.addEventListener('abort', () => void this._mcpRegistry.close(), {
+      once: true,
+    });
   }
 
   /** The session this agent belongs to; its global emissions carry it. */
@@ -373,7 +383,12 @@ export abstract class AgentBase
       clear: [StatusFlag.ERROR_LOADING_MCPS],
     });
     try {
-      await this._mcpRegistry.load(this.cwd, this._signal, this);
+      await this._mcpRegistry.load(
+        this.cwd,
+        this._signal,
+        this,
+        this._mcpServers
+      );
       this._status.clear(StatusFlag.LOADING_MCPS);
       this.invalidateSystemPrompt();
       return true;

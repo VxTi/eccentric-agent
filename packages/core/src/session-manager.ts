@@ -1,9 +1,11 @@
 import { optional, type Optional } from '@eccentric-agent/utils';
 import { Agent } from './agent';
+import type { SessionMcpServer } from './mcp/registry';
 
 export type AgentFactory = (props: {
   cwd: string;
   signal: AbortSignal;
+  mcpServers?: SessionMcpServer[];
 }) => Agent;
 
 /** Per-session state around one agent instance. */
@@ -59,9 +61,15 @@ export class SessionManager {
     this._factory = factory;
   }
 
-  public create({ cwd }: { cwd: string }): Session {
+  public create({
+    cwd,
+    mcpServers,
+  }: {
+    cwd: string;
+    mcpServers?: SessionMcpServer[];
+  }): Session {
     const controller = new AbortController();
-    const agent = this._factory({ cwd, signal: controller.signal });
+    const agent = this._factory({ cwd, signal: controller.signal, mcpServers });
     if (this._sessions.has(agent.sessionId)) {
       throw new Error(
         `Session id "${agent.sessionId}" is already registered; the agent factory returned a duplicate id.`

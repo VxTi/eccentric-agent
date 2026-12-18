@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type AnyMessage,
@@ -7,8 +6,12 @@ import {
   type ClientContext,
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
-import { AgentEvents, StatusFlag, type Agent } from '@eccentric-agent/core';
-import { BitSet, type Message, MessageType } from '@eccentric-agent/utils';
+import { type Agent } from '@eccentric-agent/core';
+import { type Message, MessageType } from '@eccentric-agent/utils';
+import {
+  FakeAgent,
+  type FakeAgentProps,
+} from '@eccentric-agent/core/__testutils__/fake-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACP } from './acp';
 import {
@@ -30,87 +33,6 @@ afterEach(teardownApplicationLogFixture);
 
 const NOTICES_ONLY: ClientCapabilities = { session: { notices: {} } };
 const COMPACTION_ONLY: ClientCapabilities = { session: { compaction: {} } };
-
-interface FakeAgentProps {
-  signal: AbortSignal;
-  cwd: string;
-  sessionId?: string;
-  /** Deltas emitted as cumulative ASSISTANT messages under one id. */
-  script?: string[];
-  /** GENERIC messages emitted on the agent bus before the script. */
-  notices?: Message[];
-  /** Drives the compaction status flags like core's compaction does. */
-  compaction?: 'succeeded' | 'failed';
-}
-
-class FakeAgent extends EventEmitter {
-  readonly sessionId: string;
-  readonly received: string[] = [];
-  readonly status = new BitSet<StatusFlag>(StatusFlag.NONE);
-  private readonly _script: string[];
-  private readonly _notices: Message[];
-  private readonly _compaction?: FakeAgentProps['compaction'];
-
-  constructor({
-    signal,
-    sessionId,
-    script = [],
-    notices = [],
-    compaction,
-  }: FakeAgentProps) {
-    super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
-    this._script = script;
-    this._notices = notices;
-    this._compaction = compaction;
-    signal.addEventListener(
-      'abort',
-      () => this.emit(AgentEvents.TURN_INTERRUPTED),
-      { once: true }
-    );
-  }
-
-  submitMessage(message: string): void {
-    this.received.push(message);
-    this._notices.forEach(notice => this.emit(AgentEvents.MESSAGE, notice));
-    if (this._compaction === 'succeeded') {
-      // Mirrors core: flag set first, then the end message, then cleared.
-      this.status.set(StatusFlag.COMPACTING_CONTEXT);
-      this.emit(AgentEvents.MESSAGE, {
-        type: MessageType.GENERIC,
-        id: crypto.randomUUID(),
-        content:
-          'Context window nearing capacity — earlier conversation summarized.',
-      });
-      this.status.clear(StatusFlag.COMPACTING_CONTEXT);
-    }
-    if (this._compaction === 'failed') {
-      // Mirrors core's catch: the failed bit replaces the compacting bit in
-      // one update, then the failure message is emitted.
-      this.status.set(StatusFlag.COMPACTING_CONTEXT);
-      this.status.update({
-        clear: [StatusFlag.COMPACTING_CONTEXT],
-        set: [StatusFlag.COMPACTING_CONTEXT_FAILED],
-      });
-      this.emit(AgentEvents.MESSAGE, {
-        type: MessageType.GENERIC,
-        id: crypto.randomUUID(),
-        failure: true,
-        content: 'Context compaction failed: boom',
-      });
-    }
-    let content = '';
-    const id = crypto.randomUUID();
-    for (const delta of this._script) {
-      content += delta;
-      this.emit(AgentEvents.MESSAGE, {
-        type: MessageType.ASSISTANT,
-        id,
-        content,
-      });
-    }
-  }
-}
 
 interface Harness {
   agent: ClientContext;
@@ -271,7 +193,7 @@ describe('ACP notices', () => {
     const { agent, updates, close } = makeHarness(fake => ({
       ...fake,
       script: ['Hello', ', ', 'world'],
-      notices: [interruption],
+      noise: [interruption],
     }));
 
     await initialize(agent, NOTICES_ONLY);
@@ -293,7 +215,7 @@ describe('ACP notices', () => {
     };
     const { agent, updates, close } = makeHarness(fake => ({
       ...fake,
-      notices: [notice, notice],
+      noise: [notice, notice],
     }));
 
     await initialize(agent, NOTICES_ONLY);

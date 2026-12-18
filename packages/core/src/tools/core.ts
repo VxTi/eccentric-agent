@@ -21,6 +21,7 @@ import { emitMessage } from '../events/emitters/messaging';
 import { requestUserInput } from '../events/emitters/user-input';
 import { Result, Color, MessageType } from '@eccentric-agent/utils';
 import type { AgentBase } from '../agent-base';
+import type { SessionRef } from '../session';
 import {
   type SomeTool,
   type ToolArtifact,
@@ -118,6 +119,29 @@ export function makeToolSet(
   );
 }
 
+/** Stamps a tool-channel notice as the tool-call message protocol surfaces
+ *  consume and emits it for the owning session. Shared between the primary
+ *  agent's toolset and sub-agents so both produce identical messages. */
+export function emitToolCallMessage(
+  session: SessionRef,
+  tool: SomeTool,
+  call: { input: unknown; toolCallId: string },
+  message: ToolChannelParams
+): void {
+  emitMessage(session, {
+    ...message,
+    type: MessageType.TOOL_CALL,
+    // Mark every message from a tool channel so the UI can collapse
+    // consecutive completed tool calls into a single line.
+    toolCallId: tool.internalName,
+    content: message.content.trim(),
+    id: call.toolCallId,
+    // Protocol surfaces (ACP rawInput) mirror the arguments on every
+    // lifecycle message; never reaches the model context.
+    input: toRawValue(call.input),
+  });
+}
+
 function makeTool(
   tool: SomeTool,
   notifier: Notifier,
@@ -146,20 +170,13 @@ function makeTool(
 
       const channel = notifier.subscribe(
         toolCallId,
-        (message: ToolChannelParams) => {
-          emitMessage(channel.session, {
-            ...message,
-            type: MessageType.TOOL_CALL,
-            // Mark every message from a tool channel so the UI can collapse
-            // consecutive completed tool calls into a single line.
-            toolCallId: tool.internalName,
-            content: message.content.trim(),
-            id: toolCallId,
-            // Protocol surfaces (ACP rawInput) mirror the arguments on every
-            // lifecycle message; never reaches the model context.
-            input: toRawValue(input),
-          });
-        }
+        (message: ToolChannelParams) =>
+          emitToolCallMessage(
+            channel.session,
+            tool,
+            { input, toolCallId },
+            message
+          )
       );
 
       // Safety net for a stale toolset reused after a model switch: the
@@ -322,7 +339,7 @@ function serializeToJson(value: unknown): JSONValue {
  * serialization, and a payload that cannot be serialized at all is dropped
  * entirely.
  */
-function toRawValue(value: unknown): unknown {
+export function toRawValue(value: unknown): unknown {
   try {
     return serializeToJson(value);
   } catch {

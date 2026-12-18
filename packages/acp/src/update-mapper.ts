@@ -5,14 +5,20 @@ import type {
   NoticeSeverity,
   PermissionOption,
   PermissionOptionKind,
+  PlanCapabilities,
+  PlanEntry,
+  PlanEntryStatus,
   SessionUpdate,
   ToolCallContent,
   ToolCallLocation,
   ToolCallStatus,
 } from '@agentclientprotocol/sdk';
 import {
+  type Agent,
+  AgentEvents,
   type ContextUsageProps,
   type InputOption,
+  type ReasoningDelta,
   type Session,
   type SomeTool,
   StatusFlag,
@@ -22,6 +28,9 @@ import {
 import {
   type AssistantMessage,
   type BitSet,
+  type DeferredTask,
+  DeferredTaskStatus,
+  type DeferredTaskMessage,
   type GenericMessage,
   MessagePartType,
   type Message,
@@ -43,6 +52,9 @@ export interface ForwardMessageState {
   /** The client's `session.*` capabilities; absent means no support, in
    *  which case GENERIC notices stay plain assistant text. */
   sessionCapabilities?: ClientSessionCapabilities;
+  /** The client's `plan` capability advertised at `initialize`; absent means
+   *  no plan updates are sent at all. */
+  planCapability?: PlanCapabilities;
 }
 
 export function forwardMessage(
@@ -56,16 +68,18 @@ export function forwardMessage(
     track(notifyToolCall(client, session, message, announced));
     return;
   }
+  if (message.type === MessageType.DEFERRED_TASK) {
+    forwardPlan(message, state);
+    return;
+  }
   if (!isForwardableMessage(message)) return;
 
   // ASSISTANT deltas repeat the full accumulated content under one id, so
   // only the unseen suffix is forwarded; a GENERIC notice arrives complete
   // and the same logic forwards it exactly once per id.
-  const forwardedLength = forwarded.get(message.id) ?? 0;
-  const delta = message.content.slice(forwardedLength);
+  const delta = unseenSuffix(forwarded, message.id, message.content);
   if (delta.length === 0) return;
 
-  forwarded.set(message.id, forwardedLength + delta.length);
   // A client advertising `session.notices` receives GENERIC messages as
   // `notice` updates — never as assistant text.
   if (
@@ -78,6 +92,22 @@ export function forwardMessage(
   track(notifyChunk(client, session, message.id, delta));
 }
 
+/** The unseen suffix of an accumulated content block under `id`, advancing
+ *  the map. Blocks repeat their full content under one id, so only the suffix
+ *  beyond what was already forwarded is new; entries are simply left behind
+ *  once their block ends (bounded by the number of blocks per session), so
+ *  interleaved blocks never duplicate each other's content. */
+export function unseenSuffix(
+  forwarded: Map<string, number>,
+  id: string,
+  content: string
+): string {
+  const forwardedLength = forwarded.get(id) ?? 0;
+  const delta = content.slice(forwardedLength);
+  if (delta.length > 0) forwarded.set(id, forwardedLength + delta.length);
+  return delta;
+}
+
 function isForwardableMessage(
   message: Message
 ): message is AssistantMessage | GenericMessage {
@@ -85,6 +115,71 @@ function isForwardableMessage(
     message.type === MessageType.ASSISTANT ||
     message.type === MessageType.GENERIC
   );
+}
+
+/** Maps a `delegate_task` batch's DEFERRED_TASK record onto `plan` updates for
+ *  a client that advertised `plan`. One entry per task (`content` = the task
+ *  goal; deferred tasks carry no priority, so every entry is `medium`), with
+ *  statuses mapped `pending`→`pending`, `running`→`in_progress` and
+ *  `succeeded`/`failed`→`completed` — `PlanEntryStatus` has no failure state,
+ *  so a failed task settles as `completed` and carries its report in the
+ *  content instead. Each record is a full snapshot, so the plain `plan`
+ *  variant is used: no id-addressed `plan_update` is needed, and a
+ *  `plan_removed` could not address an id-less plan. When every task has
+ *  settled the batch is over and the board is emptied with an empty `plan`
+ *  (the official spec: a finished plan doesn't need removal, but the plain
+ *  variant has no id to remove). */
+function forwardPlan(
+  message: DeferredTaskMessage,
+  state: ForwardMessageState
+): void {
+  const { client, planCapability, session, track } = state;
+  if (planCapability === undefined) return;
+
+  const entries = planEntries(message.deferredTasks);
+  if (entries.length === 0) return;
+  track(notifyPlan(client, session, entries));
+  if (entries.every(entry => entry.status === 'completed')) {
+    track(notifyPlan(client, session, []));
+  }
+}
+
+function planEntries(tasks: Record<string, DeferredTask>): PlanEntry[] {
+  return Object.values(tasks).map(task => ({
+    content: planEntryContent(task),
+    priority: 'medium',
+    status: planEntryStatus(task.status),
+  }));
+}
+
+function planEntryStatus(status: DeferredTaskStatus): PlanEntryStatus {
+  switch (status) {
+    case DeferredTaskStatus.PENDING:
+      return 'pending';
+    case DeferredTaskStatus.RUNNING:
+      return 'in_progress';
+    case DeferredTaskStatus.FAILED:
+    case DeferredTaskStatus.SUCCEEDED:
+      return 'completed';
+  }
+}
+
+function planEntryContent(task: DeferredTask): string {
+  return task.status === DeferredTaskStatus.FAILED &&
+    isNonEmptyString(task.report)
+    ? `${task.goal} — ${task.report}`
+    : task.goal;
+}
+
+async function notifyPlan(
+  client: AgentContext,
+  session: Session,
+  entries: PlanEntry[]
+): Promise<void> {
+  await client.notify('session/update', {
+    sessionId: session.sessionId,
+    update: { sessionUpdate: 'plan', entries },
+  });
 }
 
 export async function notifyChunk(
@@ -101,6 +196,61 @@ export async function notifyChunk(
       content: { type: 'text', text },
     },
   });
+}
+
+export async function notifyThoughtChunk(
+  client: AgentContext,
+  session: Session,
+  messageId: string,
+  text: string
+): Promise<void> {
+  await client.notify('session/update', {
+    sessionId: session.sessionId,
+    update: {
+      sessionUpdate: 'agent_thought_chunk',
+      messageId,
+      content: { type: 'text', text },
+    },
+  });
+}
+
+/** What the reasoning forwarder needs to deliver `agent_thought_chunk`s. */
+export interface ReasoningForwardState {
+  client: AgentContext;
+  session: Session;
+}
+
+/** Maps the agent's `REASONING_DELTA` stream onto `agent_thought_chunk`
+ *  updates. ACP has no capability for thought chunks, so they are always sent
+ *  — a client that renders them poorly owns that rendering. Core carries the
+ *  accumulated reasoning text under a stable per-block id (the MESSAGE
+ *  pattern), so the same per-id suffix-diff forwards only the unseen suffix.
+ *  Core emits no reasoning-end event, so a block's tracking is reset when the
+ *  next block id appears: reasoning blocks are strictly sequential, and ids
+ *  never repeat, so the stale entry could never be needed again. Returns the
+ *  detach function. */
+export function forwardReasoning(
+  agent: Agent,
+  state: ReasoningForwardState
+): () => void {
+  const { client, session } = state;
+  const forwarded = new Map<string, number>();
+  const onReasoningDelta = (delta: ReasoningDelta): void => {
+    const text = unseenSuffix(forwarded, delta.id, delta.content);
+    if (text.length === 0) return;
+    notifyThoughtChunk(client, session, delta.id, text).catch(error =>
+      logSession(
+        session.sessionId,
+        'failed to deliver session/update to client',
+        'sessionId',
+        session.sessionId,
+        'error',
+        error
+      )
+    );
+  };
+  agent.on(AgentEvents.REASONING_DELTA, onReasoningDelta);
+  return () => agent.off(AgentEvents.REASONING_DELTA, onReasoningDelta);
 }
 
 /** Maps core's per-call tool messages onto ACP's tool-call lifecycle: the
