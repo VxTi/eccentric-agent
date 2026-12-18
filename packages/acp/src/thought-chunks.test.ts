@@ -3,8 +3,8 @@ import {
   type AnyMessage,
   type ClientApp,
   type ClientContext,
-  type SessionNotification,
-} from '@agentclientprotocol/sdk';
+  type UpdateSessionNotification,
+} from '@agentclientprotocol/sdk/experimental/v2';
 import { type Agent } from '@eccentric-agent/core';
 import {
   FakeAgent,
@@ -31,7 +31,7 @@ afterEach(teardownApplicationLogFixture);
 
 interface Harness {
   agent: ClientContext;
-  updates: SessionNotification[];
+  updates: UpdateSessionNotification[];
   fakes: FakeAgent[];
   close: () => void;
 }
@@ -86,7 +86,7 @@ function makeHarness(configs: FakeAgentProps[]): Harness {
     },
   });
 
-  const updates: SessionNotification[] = [];
+  const updates: UpdateSessionNotification[] = [];
   const clientApp = client({ name: 'test-client' });
   clientApp.onNotification('session/update', ctx => {
     updates.push(ctx.params);
@@ -98,8 +98,8 @@ function makeHarness(configs: FakeAgentProps[]): Harness {
 
 async function initialize(agent: ClientContext): Promise<void> {
   await agent.request('initialize', {
-    protocolVersion: 1,
-    clientInfo: { name: 'test-client', version: '1.0.0' },
+    protocolVersion: 2,
+    info: { name: 'test-client', version: '1.0.0' },
   });
 }
 
@@ -111,29 +111,64 @@ async function newSession(agent: ClientContext): Promise<string> {
   return response.sessionId;
 }
 
-function prompt(agent: ClientContext, sessionId: string): Promise<unknown> {
-  return agent.request('session/prompt', {
+type StateUpdateUpdate = Extract<
+  UpdateSessionNotification['update'],
+  { sessionUpdate: 'state_update' }
+>;
+
+function stateUpdatesOf(
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): StateUpdateUpdate[] {
+  return updates
+    .filter(update => update.sessionId === sessionId)
+    .map(update => update.update)
+    .filter(
+      (update): update is StateUpdateUpdate =>
+        update.sessionUpdate === 'state_update'
+    );
+}
+
+/** The insertion ack resolves before the turn finishes: the turn's last
+ *  update is its final idle snapshot, so waiting for it keeps assertions
+ *  about the turn's traffic deterministic. */
+async function awaitTurnEnd(
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): Promise<void> {
+  await vi.waitFor(() =>
+    expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
+  );
+}
+
+async function prompt(
+  agent: ClientContext,
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): Promise<void> {
+  await agent.request('session/prompt', {
     sessionId,
     prompt: [{ type: 'text', text: 'hi' }],
   });
+  await awaitTurnEnd(updates, sessionId);
 }
 
-type ThoughtChunkNotification = SessionNotification & {
+type ThoughtChunkNotification = UpdateSessionNotification & {
   update: Extract<
-    SessionNotification['update'],
+    UpdateSessionNotification['update'],
     { sessionUpdate: 'agent_thought_chunk' }
   >;
 };
 
-type MessageChunkNotification = SessionNotification & {
+type MessageChunkNotification = UpdateSessionNotification & {
   update: Extract<
-    SessionNotification['update'],
+    UpdateSessionNotification['update'],
     { sessionUpdate: 'agent_message_chunk' }
   >;
 };
 
 function thoughtChunksOf(
-  updates: SessionNotification[]
+  updates: UpdateSessionNotification[]
 ): ThoughtChunkNotification[] {
   return updates.filter(
     (notification): notification is ThoughtChunkNotification =>
@@ -142,7 +177,7 @@ function thoughtChunksOf(
 }
 
 function messageChunksOf(
-  updates: SessionNotification[]
+  updates: UpdateSessionNotification[]
 ): MessageChunkNotification[] {
   return updates.filter(
     (notification): notification is MessageChunkNotification =>
@@ -165,7 +200,7 @@ describe('ACP agent_thought_chunk streaming', () => {
     await initialize(agent);
     const sessionId = await newSession(agent);
 
-    await prompt(agent, sessionId);
+    await prompt(agent, updates, sessionId);
 
     const thoughtChunks = thoughtChunksOf(updates);
     expect(thoughtChunks.map(chunk => chunk.update.content)).toEqual([
@@ -209,7 +244,7 @@ describe('ACP agent_thought_chunk streaming', () => {
     await initialize(agent);
     const sessionId = await newSession(agent);
 
-    await prompt(agent, sessionId);
+    await prompt(agent, updates, sessionId);
 
     const thoughtChunks = thoughtChunksOf(updates);
     expect(thoughtChunks.map(chunk => chunk.update.content)).toEqual([

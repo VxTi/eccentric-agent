@@ -79,7 +79,9 @@ export interface FakeAgentProps {
   tools?: Message[];
   /** REASONING_DELTA events emitted at the top of the turn, in order. */
   reasoning?: ReasoningDelta[];
-  /** DEFERRED_TASK snapshots emitted on the agent bus, in order. */
+  /** DEFERRED_TASK snapshots of one delegate batch, emitted on the agent bus
+   *  in order — core keys every snapshot of a batch under the execution's
+   *  channel id, so the fixture does the same. */
   deferred?: Record<string, DeferredTaskSpec>[];
   /** Drives the compaction status flags like core's compaction does. */
   compaction?: 'succeeded' | 'failed';
@@ -89,8 +91,13 @@ export interface FakeAgentProps {
   contextUsages?: EmittedUsage[];
   /** Keeps `submitMessage` pending until `release` resolves it. */
   hold?: boolean;
+  /** Makes `submitMessage` throw with this message, as a failed turn does. */
+  failure?: string;
   /** An input request issued after the tool messages, as approvals do. */
   inputRequest?: Omit<UserInputRequest, 'channelId' | 'sessionId'>;
+  /** An input request issued before the turn produces any output, so the
+   *  turn starts blocked on user action. */
+  inputRequestAtStart?: Omit<UserInputRequest, 'channelId' | 'sessionId'>;
   /** Skills preloaded by `loadSkills`, as discovery would return them. */
   skills?: AgentSkill[];
   /** The scripted traffic of delegated tasks, emitted when the turn runs. */
@@ -105,6 +112,9 @@ const FAKE_MODEL = {
 
 export class FakeAgent extends EventEmitter {
   readonly sessionId: string;
+  /** Mirrors AgentBase's `cwd`: protocol handlers read it back (e.g.
+   *  `session/list`). */
+  readonly cwd: string;
   readonly received: string[] = [];
   readonly receivedFiles: FilePath[][] = [];
   readonly status = new BitSet<StatusFlag>(StatusFlag.NONE);
@@ -123,13 +133,17 @@ export class FakeAgent extends EventEmitter {
   private readonly _compaction?: FakeAgentProps['compaction'];
   private readonly _contextUsages: EmittedUsage[];
   private _hold: boolean;
+  private readonly _failure?: string;
   private readonly _inputRequest?: FakeAgentProps['inputRequest'];
+  private readonly _inputRequestAtStart?: FakeAgentProps['inputRequestAtStart'];
   private readonly _subagents: FakeSubagent[];
   private _release?: () => void;
+  private _pendingInput?: AbortController;
   private readonly _pendingChildSettles: Array<() => void> = [];
 
   public constructor({
     signal,
+    cwd = '',
     sessionId,
     script = [],
     noise = [],
@@ -140,12 +154,15 @@ export class FakeAgent extends EventEmitter {
     contextWindow,
     contextUsages = [],
     hold = false,
+    failure,
     inputRequest,
+    inputRequestAtStart,
     skills = [],
     subagents = [],
   }: FakeAgentProps) {
     super();
     this.sessionId = sessionId ?? crypto.randomUUID();
+    this.cwd = cwd;
     this._script = script;
     this._noise = noise;
     this._tools = tools;
@@ -154,7 +171,9 @@ export class FakeAgent extends EventEmitter {
     this._compaction = compaction;
     this._contextUsages = [...contextUsages];
     this._hold = hold;
+    this._failure = failure;
     this._inputRequest = inputRequest;
+    this._inputRequestAtStart = inputRequestAtStart;
     this._subagents = subagents;
     this._preloadedSkills = skills;
     if (contextWindow !== undefined) {
@@ -246,6 +265,17 @@ export class FakeAgent extends EventEmitter {
     this.received.push(message);
     this.receivedFiles.push(options?.referencedFiles ?? []);
     this._streaming = true;
+    if (this._failure !== undefined) {
+      throw new Error(this._failure);
+    }
+    if (this._inputRequestAtStart) {
+      const answer = await this.awaitInputRequest(this._inputRequestAtStart);
+      if (answer === undefined) {
+        this._streaming = false;
+        return;
+      }
+      this.inputAnswer = answer;
+    }
     this._reasoning.forEach(delta =>
       this.emit(AgentEvents.REASONING_DELTA, delta)
     );
@@ -267,11 +297,12 @@ export class FakeAgent extends EventEmitter {
       } satisfies Message);
     }
     if (this._inputRequest) {
-      this.inputAnswer = await requestUserInput({
-        ...this._inputRequest,
-        session: this,
-        cancellable: true,
-      });
+      const answer = await this.awaitInputRequest(this._inputRequest);
+      if (answer === undefined) {
+        this._streaming = false;
+        return;
+      }
+      this.inputAnswer = answer;
     }
     const usage = this._contextUsages.shift();
     if (usage) {
@@ -289,10 +320,12 @@ export class FakeAgent extends EventEmitter {
         await runFakeSubagent(this.sessionId, child);
       }
     }
-    this._deferred.forEach((deferredTasks, index) => {
+    // Core keys every snapshot of one delegate batch under the execution's
+    // channel id, so the batch's board keeps a single stable record id.
+    this._deferred.forEach(deferredTasks => {
       this.emit(AgentEvents.MESSAGE, {
         type: MessageType.DEFERRED_TASK,
-        id: `channel-${index}-deferred`,
+        id: 'deferred-batch',
         deferredTasks,
       } satisfies Message);
     });
@@ -344,6 +377,9 @@ export class FakeAgent extends EventEmitter {
 
   interrupt(): void {
     this.emit(AgentEvents.TURN_INTERRUPTED);
+    // Mirrors core: the aborted turn aborts the input request it waits on, so
+    // the pending `requestUserInput` rejects instead of blocking forever.
+    this._pendingInput?.abort();
     this._release?.();
   }
 
@@ -355,6 +391,28 @@ export class FakeAgent extends EventEmitter {
   cancelStreaming(): void {
     this._pendingChildSettles.splice(0).forEach(resolve => resolve());
     this.interrupt();
+  }
+
+  /** Awaits the scripted input request. An interrupted turn aborts it, which
+   *  rejects the promise; like core's approval flow, an aborted request is a
+   *  denial that unwinds the turn, so `undefined` ends the script here. */
+  private async awaitInputRequest(
+    request: NonNullable<FakeAgentProps['inputRequest']>
+  ): Promise<SelectedInputOption[] | undefined> {
+    const abort = new AbortController();
+    this._pendingInput = abort;
+    try {
+      return await requestUserInput({
+        ...request,
+        session: this,
+        cancellable: true,
+        signal: abort.signal,
+      });
+    } catch {
+      return undefined;
+    } finally {
+      this._pendingInput = undefined;
+    }
   }
 
   /** Announces the child, then blocks the turn on the cancel: the terminal

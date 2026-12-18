@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentContext } from '@agentclientprotocol/sdk';
+import type { AgentContext } from '@agentclientprotocol/sdk/experimental/v2';
 import type { Session } from '@eccentric-agent/core';
 import {
   MessagePartType,
@@ -71,7 +71,7 @@ describe('notifyToolCall announcement', () => {
 
     expect(updates).toEqual([
       {
-        sessionUpdate: 'tool_call',
+        sessionUpdate: 'tool_call_update',
         toolCallId: 'call-1',
         name: 'Replace in file',
         kind: 'edit',
@@ -122,7 +122,7 @@ describe('notifyToolCall announcement', () => {
     );
 
     expect(updates[0]).toMatchObject({
-      sessionUpdate: 'tool_call',
+      sessionUpdate: 'tool_call_update',
       name: 'Shell',
       kind: 'execute',
       status: 'pending',
@@ -143,7 +143,7 @@ describe('notifyToolCall announcement', () => {
     );
 
     expect(updates[0]).toMatchObject({
-      sessionUpdate: 'tool_call',
+      sessionUpdate: 'tool_call_update',
       name: 'mystery_tool',
       kind: 'other',
       status: 'pending',
@@ -205,7 +205,7 @@ describe('notifyToolCall announcement', () => {
 });
 
 describe('notifyToolCall completion', () => {
-  it('carries the result as rawOutput and diff parts as diff content blocks', async () => {
+  it('carries the result as rawOutput and diff parts as a v2 diff content block', async () => {
     const updates = await notify(
       toolMessage({
         id: 'call-1',
@@ -232,9 +232,7 @@ describe('notifyToolCall completion', () => {
           },
           {
             type: 'diff',
-            path: 'src/a.ts',
-            oldText: 'const a = 1;',
-            newText: 'const a = 2;',
+            changes: [{ operation: 'modify', path: 'src/a.ts' }],
           },
         ],
         rawOutput: { filePath: 'src/a.ts', matchKind: 'exact', occurrences: 1 },
@@ -242,7 +240,7 @@ describe('notifyToolCall completion', () => {
     ]);
   });
 
-  it('omits oldText for a newly created file', async () => {
+  it('reports a newly created file as an add change', async () => {
     const updates = await notify(
       toolMessage({
         id: 'call-1',
@@ -256,13 +254,12 @@ describe('notifyToolCall completion', () => {
     );
 
     const update = updates[0] as {
-      content: Array<{ type: string; path?: string; oldText?: string }>;
+      content: Array<{ type: string; changes?: unknown }>;
     };
     const diff = update.content.find(block => block.type === 'diff');
     expect(diff).toEqual({
       type: 'diff',
-      path: 'src/b.ts',
-      newText: 'fresh contents',
+      changes: [{ operation: 'add', path: 'src/b.ts' }],
     });
   });
 

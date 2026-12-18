@@ -4,7 +4,8 @@ import {
   type ClientApp,
   type ClientContext,
   type AnyMessage,
-} from '@agentclientprotocol/sdk';
+  type McpServer,
+} from '@agentclientprotocol/sdk/experimental/v2';
 import { type Agent, type SessionMcpServer } from '@eccentric-agent/core';
 import { type FilePath } from '@eccentric-agent/utils';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +21,24 @@ class RecordingAgent extends EventEmitter {
   constructor(props: { mcpServers?: SessionMcpServer[] }) {
     super();
     this.mcpServers = props.mcpServers;
+  }
+
+  // `session/new` reads the advertised command list and config options from
+  // the agent surface.
+  get model(): { id: string; label: string } {
+    return { id: 'fake-model', label: 'Fake model' };
+  }
+
+  get reasoningEffort(): string {
+    return 'medium';
+  }
+
+  get autoApprove(): boolean {
+    return false;
+  }
+
+  get skills(): [] {
+    return [];
   }
 
   get streaming(): boolean {
@@ -95,8 +114,8 @@ function makeHarness(): {
 
 async function initialize(agent: ClientContext): Promise<void> {
   await agent.request('initialize', {
-    protocolVersion: 1,
-    clientInfo: { name: 'test-client', version: '1.0.0' },
+    protocolVersion: 2,
+    info: { name: 'test-client', version: '1.0.0' },
   });
 }
 
@@ -167,16 +186,55 @@ describe('session/new MCP servers', () => {
     const { agent, recorded } = makeHarness();
     await initialize(agent);
 
+    // v2's schema has no `sse` variant, so the wire payload is typed through
+    // the server union the way an untyped client would send it.
+    const sseServer = {
+      type: 'sse',
+      name: 'remote',
+      url: 'https://mcp.example.com',
+      headers: [],
+    } as unknown as McpServer;
+
+    await expect(
+      agent.request('session/new', {
+        cwd: TEST_CWD,
+        mcpServers: [sseServer],
+      })
+    ).rejects.toMatchObject({ code: -32602 });
+
+    expect(recorded).toHaveLength(0);
+  });
+
+  it('rejects a stdio server with a relative command with -32602', async () => {
+    const { agent, recorded } = makeHarness();
+    await initialize(agent);
+
     await expect(
       agent.request('session/new', {
         cwd: TEST_CWD,
         mcpServers: [
           {
-            type: 'sse',
-            name: 'remote',
-            url: 'https://mcp.example.com',
-            headers: [],
+            type: 'stdio',
+            name: 'fixture',
+            command: 'npx',
           },
+        ],
+      })
+    ).rejects.toMatchObject({ code: -32602 });
+
+    expect(recorded).toHaveLength(0);
+  });
+
+  it('rejects a repeated server name with -32602', async () => {
+    const { agent, recorded } = makeHarness();
+    await initialize(agent);
+
+    await expect(
+      agent.request('session/new', {
+        cwd: TEST_CWD,
+        mcpServers: [
+          { type: 'stdio', name: 'fixture', command: '/bin/one' },
+          { type: 'stdio', name: 'fixture', command: '/bin/two' },
         ],
       })
     ).rejects.toMatchObject({ code: -32602 });
@@ -194,15 +252,14 @@ describe('session/new MCP servers', () => {
     expect(recorded[0]?.loadCalls).toEqual([]);
   });
 
-  it('does not advertise mcpCapabilities', async () => {
+  it('advertises only the stdio MCP transport', async () => {
     const { agent } = makeHarness();
 
     const response = await agent.request('initialize', {
-      protocolVersion: 1,
-      clientInfo: { name: 'test-client', version: '1.0.0' },
+      protocolVersion: 2,
+      info: { name: 'test-client', version: '1.0.0' },
     });
 
-    expect(response.agentCapabilities?.mcpCapabilities?.http).toBeFalsy();
-    expect(response.agentCapabilities?.mcpCapabilities?.sse).toBeFalsy();
+    expect(response.capabilities?.session?.mcp).toEqual({ stdio: {} });
   });
 });

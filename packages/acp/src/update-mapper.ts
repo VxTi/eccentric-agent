@@ -1,25 +1,22 @@
 import type {
   AgentContext,
-  ClientSessionCapabilities,
   CompactionStatus,
-  NoticeSeverity,
+  DiffChange,
   PermissionOption,
   PermissionOptionKind,
-  PlanCapabilities,
-  PlanEntry,
-  PlanEntryStatus,
   SessionUpdate,
+  StateUpdate,
   ToolCallContent,
-  ToolCallLocation,
-  ToolCallStatus,
-} from '@agentclientprotocol/sdk';
+} from '@agentclientprotocol/sdk/experimental/v2';
 import {
+  delegateTask,
   type Agent,
   AgentEvents,
   type ContextUsageProps,
   type InputOption,
   type ReasoningDelta,
   type Session,
+  type SessionRef,
   type SomeTool,
   StatusFlag,
   ToolSelectionOption,
@@ -41,31 +38,136 @@ import {
 } from '@eccentric-agent/utils';
 import { isNonEmptyArray, isNonEmptyString, isNotNil } from '@vxti/typed';
 import { logSession } from './logger';
+import { type AcpStopReason } from './types';
 
-/** Everything a turn needs to map agent messages onto `session/update`s. */
+/** The lifecycle snapshot a turn reports, version-neutrally: v2 renders it as
+ *  the `state_update` variants, a version without lifecycle snapshots ignores
+ *  it. */
+export interface SessionStateSnapshot {
+  state: 'running' | 'requires_action' | 'idle';
+  /** Why the foreground work ended; only the idle snapshot carries it. */
+  stopReason?: AcpStopReason;
+  /** The turn failure behind an `error` stop reason, as a plain JSON-RPC
+   *  error object. */
+  error?: { code: number; message: string };
+}
+
+/** A child session's lifecycle mirror on its parent, version-neutrally. */
+export interface SubagentAnnouncement {
+  sessionId: string;
+  title: string;
+  description: string;
+  state: SessionStateSnapshot;
+}
+
+/** The delegation-link tool call's presentation state, version-neutrally: the
+ *  delegating call carries one child reference per announced child and
+ *  completes once every child has. */
+export interface DelegateToolCall {
+  toolCallId: string;
+  childSessionIds: string[];
+  /** Whether the call's identity was already announced. */
+  announced: boolean;
+  /** Whether every announced child has settled. */
+  settled: boolean;
+}
+
+/** A compaction's report, version-neutrally. */
+export interface CompactionReport {
+  compactionId: string;
+  status: 'in_progress' | 'completed' | 'failed' | 'cancelled';
+  error?: string;
+}
+
+/** A plan board entry, version-neutrally; the mapped statuses are the ones
+ *  every version's plan entry status accepts. */
+export interface PlanEntrySnapshot {
+  content: string;
+  priority: 'medium';
+  status: 'pending' | 'in_progress' | 'completed';
+}
+
+/** The update surface a turn emits through, version-neutrally: the neutral
+ *  routing maps agent traffic onto these semantic events, and each protocol
+ *  version's sink renders them as its own wire updates. `session` is a bare
+ *  `SessionRef` so the same sink serves the parent's turn and a child
+ *  session's emission (which has no `Session` object — the child lives inside
+ *  core's sub-agent). */
+export interface UpdateSink {
+  notifyState(
+    session: SessionRef,
+    snapshot: SessionStateSnapshot
+  ): Promise<void>;
+  /** Reports the inserted user message; text beyond one notification's
+   *  length continues as chunks under the same message id. */
+  notifyUserMessage(
+    session: SessionRef,
+    messageId: string,
+    text: string
+  ): Promise<void>;
+  notifyAgentChunk(
+    session: SessionRef,
+    messageId: string,
+    text: string
+  ): Promise<void>;
+  notifyThoughtChunk(
+    session: SessionRef,
+    messageId: string,
+    text: string
+  ): Promise<void>;
+  notifyToolCall(
+    session: SessionRef,
+    message: ToolCallMessage,
+    announced: boolean
+  ): Promise<void>;
+  notifyNotice(session: SessionRef, message: GenericMessage): Promise<void>;
+  notifyPlan(
+    session: SessionRef,
+    planId: string,
+    entries: PlanEntrySnapshot[]
+  ): Promise<void>;
+  notifyPlanRemoved(session: SessionRef, planId: string): Promise<void>;
+  notifyUsage(session: Session, usage: ContextUsageProps): Promise<void>;
+  notifyCompaction(
+    session: SessionRef,
+    report: CompactionReport
+  ): Promise<void>;
+  /** Mirrors a child session's lifecycle snapshot on its parent. */
+  notifySubagentState(
+    session: SessionRef,
+    announcement: SubagentAnnouncement
+  ): Promise<void>;
+  /** Reports the delegating tool call that presents announced children. */
+  notifyDelegateToolCall(
+    session: SessionRef,
+    call: DelegateToolCall
+  ): Promise<void>;
+}
+
+/** Everything the message routing needs to map agent messages onto updates.
+ *  The `track` call and the sink come from the owning turn; `session` is a
+ *  bare `SessionRef` so the same routing serves a child session's emission. */
 export interface ForwardMessageState {
-  client: AgentContext;
-  session: Session;
+  sink: UpdateSink;
   track: (notification: Promise<void>) => void;
+  session: SessionRef;
   forwarded: Map<string, number>;
   announcedToolCalls: Set<string>;
-  /** The client's `session.*` capabilities; absent means no support, in
-   *  which case GENERIC notices stay plain assistant text. */
-  sessionCapabilities?: ClientSessionCapabilities;
-  /** The client's `plan` capability advertised at `initialize`; absent means
-   *  no plan updates are sent at all. */
-  planCapability?: PlanCapabilities;
+  /** Plan boards reported but not yet settled: a plan update replaces the
+   *  whole board under its id, so only a removal takes a board away — the
+   *  owning turn sweeps this on termination. */
+  openPlans: Set<string>;
 }
 
 export function forwardMessage(
   message: Message,
   state: ForwardMessageState
 ): void {
-  const { announcedToolCalls, client, forwarded, session, track } = state;
+  const { announcedToolCalls, forwarded, session, sink, track } = state;
   if (message.type === MessageType.TOOL_CALL) {
     const announced = announcedToolCalls.has(message.id);
     announcedToolCalls.add(message.id);
-    track(notifyToolCall(client, session, message, announced));
+    track(sink.notifyToolCall(session, message, announced));
     return;
   }
   if (message.type === MessageType.DEFERRED_TASK) {
@@ -80,16 +182,12 @@ export function forwardMessage(
   const delta = takeUnseenSuffix(forwarded, message.id, message.content);
   if (delta.length === 0) return;
 
-  // A client advertising `session.notices` receives GENERIC messages as
-  // `notice` updates — never as assistant text.
-  if (
-    message.type === MessageType.GENERIC &&
-    isNotNil(state.sessionCapabilities?.notices)
-  ) {
-    track(notifyNotice(client, session, message));
+  // A GENERIC message is always a notice update, never assistant text.
+  if (message.type === MessageType.GENERIC) {
+    track(sink.notifyNotice(session, message));
     return;
   }
-  track(notifyChunk(client, session, message.id, delta));
+  track(sink.notifyAgentChunk(session, message.id, delta));
 }
 
 /** The unseen suffix of an accumulated content block under `id`, advancing
@@ -117,34 +215,47 @@ function isForwardableMessage(
   );
 }
 
-/** Maps a `delegate_task` batch's DEFERRED_TASK record onto `plan` updates for
- *  a client that advertised `plan`. One entry per task (`content` = the task
- *  goal; deferred tasks carry no priority, so every entry is `medium`), with
- *  statuses mapped `pending`→`pending`, `running`→`in_progress` and
- *  `succeeded`/`failed`→`completed` — `PlanEntryStatus` has no failure state,
- *  so a failed task settles as `completed` and carries its report in the
- *  content instead. Each record is a full snapshot, so the plain `plan`
- *  variant is used: no id-addressed `plan_update` is needed, and a
- *  `plan_removed` could not address an id-less plan. When every task has
- *  settled the batch is over and the board is emptied with an empty `plan`
- *  (the official spec: a finished plan doesn't need removal, but the plain
- *  variant has no id to remove). */
+/** Maps a `delegate_task` batch's DEFERRED_TASK record onto plan updates.
+ *  One entry per task (`content` = the task goal; deferred tasks carry no
+ *  priority, so every entry is `medium`), with statuses mapped
+ *  `pending`→`pending`, `running`→`in_progress` and
+ *  `succeeded`/`failed`→`completed` — plan statuses have no failure state, so
+ *  a failed task settles as `completed` and carries its report in the content
+ *  instead. Each record is a full snapshot, so every update replaces the
+ *  whole plan with that record's id: core keys every snapshot of a delegate
+ *  batch under the execution's channel id (`delegate-task.ts` mints
+ *  `${channel.channelId}-deferred` once per batch), so one board keeps one
+ *  planId for its lifetime. When every task has settled the batch is over and
+ *  the board goes away with a removal; a batch the turn terminates early is
+ *  swept by `removeOpenPlans`. */
 function forwardPlan(
   message: DeferredTaskMessage,
   state: ForwardMessageState
 ): void {
-  const { client, planCapability, session, track } = state;
-  if (planCapability === undefined) return;
+  const { openPlans, session, sink, track } = state;
 
   const entries = planEntries(message.deferredTasks);
   if (entries.length === 0) return;
-  track(notifyPlan(client, session, entries));
+  openPlans.add(message.id);
+  track(sink.notifyPlan(session, message.id, entries));
   if (entries.every(entry => entry.status === 'completed')) {
-    track(notifyPlan(client, session, []));
+    openPlans.delete(message.id);
+    track(sink.notifyPlanRemoved(session, message.id));
   }
 }
 
-function planEntries(tasks: Record<string, DeferredTask>): PlanEntry[] {
+/** Removes every plan board the turn leaves open at its end — a batch whose
+ *  settled snapshot never arrived, because the turn was cancelled or failed.
+ *  Returns the removal notifications for the caller to track. */
+export function removeOpenPlans(state: ForwardMessageState): Promise<void>[] {
+  const removals = [...state.openPlans].map(planId =>
+    state.sink.notifyPlanRemoved(state.session, planId)
+  );
+  state.openPlans.clear();
+  return removals;
+}
+
+function planEntries(tasks: Record<string, DeferredTask>): PlanEntrySnapshot[] {
   return Object.values(tasks).map(task => ({
     content: planEntryContent(task),
     priority: 'medium',
@@ -152,7 +263,9 @@ function planEntries(tasks: Record<string, DeferredTask>): PlanEntry[] {
   }));
 }
 
-function planEntryStatus(status: DeferredTaskStatus): PlanEntryStatus {
+function planEntryStatus(
+  status: DeferredTaskStatus
+): PlanEntrySnapshot['status'] {
   switch (status) {
     case DeferredTaskStatus.PENDING:
       return 'pending';
@@ -171,155 +284,10 @@ function planEntryContent(task: DeferredTask): string {
     : task.goal;
 }
 
-async function notifyPlan(
-  client: AgentContext,
-  session: Session,
-  entries: PlanEntry[]
-): Promise<void> {
-  await client.notify('session/update', {
-    sessionId: session.sessionId,
-    update: { sessionUpdate: 'plan', entries },
-  });
-}
-
-export async function notifyChunk(
-  client: AgentContext,
-  session: Session,
-  messageId: string,
-  text: string
-): Promise<void> {
-  await client.notify('session/update', {
-    sessionId: session.sessionId,
-    update: {
-      sessionUpdate: 'agent_message_chunk',
-      messageId,
-      content: { type: 'text', text },
-    },
-  });
-}
-
-export async function notifyThoughtChunk(
-  client: AgentContext,
-  session: Session,
-  messageId: string,
-  text: string
-): Promise<void> {
-  await client.notify('session/update', {
-    sessionId: session.sessionId,
-    update: {
-      sessionUpdate: 'agent_thought_chunk',
-      messageId,
-      content: { type: 'text', text },
-    },
-  });
-}
-
-/** What the reasoning forwarder needs to deliver `agent_thought_chunk`s. */
-export interface ReasoningForwardState {
-  client: AgentContext;
-  session: Session;
-}
-
-/** Maps the agent's `REASONING_DELTA` stream onto `agent_thought_chunk`
- *  updates. ACP has no capability for thought chunks, so they are always sent
- *  — a client that renders them poorly owns that rendering. Core carries the
- *  accumulated reasoning text under a stable per-block id (the MESSAGE
- *  pattern), so the same per-id suffix-diff forwards only the unseen suffix.
- *  Core emits no reasoning-end event, so a block's tracking is reset when the
- *  next block id appears: reasoning blocks are strictly sequential, and ids
- *  never repeat, so the stale entry could never be needed again. Returns the
- *  detach function. */
-export function forwardReasoning(
-  agent: Agent,
-  state: ReasoningForwardState
-): () => void {
-  const { client, session } = state;
-  const forwarded = new Map<string, number>();
-  const onReasoningDelta = (delta: ReasoningDelta): void => {
-    const text = takeUnseenSuffix(forwarded, delta.id, delta.content);
-    if (text.length === 0) return;
-    notifyThoughtChunk(client, session, delta.id, text).catch(error =>
-      logSession(
-        session.sessionId,
-        'failed to deliver session/update to client',
-        'sessionId',
-        session.sessionId,
-        'error',
-        error
-      )
-    );
-  };
-  agent.on(AgentEvents.REASONING_DELTA, onReasoningDelta);
-  return () => agent.off(AgentEvents.REASONING_DELTA, onReasoningDelta);
-}
-
-/** Maps core's per-call tool messages onto ACP's tool-call lifecycle: the
- *  first message announces the call as `pending` (queued, before approval)
- *  with the tool's display name, kind, file locations and raw arguments;
- *  a later loading message reports `in_progress`, and completion carries the
- *  tool's output as text content, raw output and diff blocks. */
-export async function notifyToolCall(
-  client: AgentContext,
-  session: Session,
-  message: ToolCallMessage,
-  announced: boolean
-): Promise<void> {
-  const status = toolCallStatus(message, announced);
-  const tool = toolDefinition(message.toolCallId);
-  const locations = toolLocations(message);
-  const update: SessionUpdate = announced
-    ? {
-        sessionUpdate: 'tool_call_update',
-        toolCallId: message.id,
-        status,
-        content: toolCallContent(message),
-        ...(isNonEmptyArray(locations) ? { locations } : {}),
-        ...(isNotNil(message.output) ? { rawOutput: message.output } : {}),
-      }
-    : {
-        sessionUpdate: 'tool_call',
-        toolCallId: message.id,
-        name: tool.hasValue() ? tool.value().name : message.toolCallId,
-        kind: tool.hasValue() ? (tool.value().acpKind ?? 'other') : 'other',
-        title: message.content,
-        status,
-        ...(isNonEmptyArray(locations) ? { locations } : {}),
-        ...(isNotNil(message.input) ? { rawInput: message.input } : {}),
-      };
-  logSession(
-    session.sessionId,
-    'session/update',
-    'sessionId',
-    session.sessionId,
-    'toolCallId',
-    message.id,
-    'status',
-    status
-  );
-  await client.notify('session/update', {
-    sessionId: session.sessionId,
-    update,
-  });
-}
-
-/** Maps core's per-step primary context snapshot onto ACP's `usage_update`:
- *  `used` is the absolute occupancy of the primary context window (the step's
- *  prompt plus its appended reply), `size` the active model's context window.
- *  Core has no pricing source, so `cost` is never sent. */
-export async function notifyUsageUpdate(
-  client: AgentContext,
-  session: Session,
-  usage: ContextUsageProps
-): Promise<void> {
-  await client.notify('session/update', {
-    sessionId: session.sessionId,
-    update: {
-      sessionUpdate: 'usage_update',
-      used: usage.input + usage.output,
-      size: session.agent.model.contextWindow,
-    },
-  });
-}
+/** The longest user-message text one notification carries; a longer prompt
+ *  continues as chunks (which append under the same `messageId`), so no
+ *  single session/update has to carry the whole message. */
+export const MAX_USER_MESSAGE_NOTIFICATION_LENGTH = 4_096;
 
 const PERMISSION_KINDS: Record<ToolSelectionOption, PermissionOptionKind> = {
   [ToolSelectionOption.ALLOW]: 'allow_once',
@@ -339,10 +307,10 @@ export function toPermissionOption(
 
 /** A queued call (the first message, sent before approval) is `pending`; once
  *  running it is `in_progress`, and a completed message settles the call. */
-function toolCallStatus(
+export function toolCallStatus(
   message: ToolCallMessage,
   announced: boolean
-): ToolCallStatus {
+): 'pending' | 'in_progress' | 'completed' | 'failed' {
   if (message.loading === true) return announced ? 'in_progress' : 'pending';
   return message.failure ? 'failed' : 'completed';
 }
@@ -355,28 +323,20 @@ function toolDefinition(internalName: string): Optional<SomeTool> {
   );
 }
 
-/** Text content first, then one `diff` block per diff part that knows the
- *  changed contents. Terminal content is never sent: shell output stays text. */
-function toolCallContent(message: ToolCallMessage): ToolCallContent[] {
-  const content: ToolCallContent[] = [
-    {
-      type: 'content',
-      content: { type: 'text', text: message.content },
-    },
-  ];
-  for (const part of message.parts ?? []) {
-    if (part.type !== MessagePartType.DIFF || part.newText === undefined) {
-      continue;
-    }
-    content.push({
-      type: 'diff',
-      path: part.path,
-      // ACP renders a diff without `oldText` as a new file.
-      ...(isNonEmptyString(part.oldText) ? { oldText: part.oldText } : {}),
-      newText: part.newText,
-    });
-  }
-  return content;
+/** The identity fields of a first-seen tool call: the display name and kind
+ *  come from the tool's registry definition, falling back to the internal
+ *  name and the `other` kind. */
+export function toToolCallIdentity(message: ToolCallMessage): {
+  name: string;
+  kind: string;
+  title: string;
+} {
+  const tool = toolDefinition(message.toolCallId);
+  return {
+    name: tool.hasValue() ? tool.value().name : message.toolCallId,
+    kind: tool.hasValue() ? (tool.value().acpKind ?? 'other') : 'other',
+    title: message.content,
+  };
 }
 
 /** Built-in tools whose input names the file they touch: `create_file` uses
@@ -388,7 +348,10 @@ const PATH_INPUT_TOOLS: ReadonlySet<string> = new Set([
   'find_in_file',
 ]);
 
-function toolLocations(message: ToolCallMessage): ToolCallLocation[] {
+/** The file locations a tool call's input names, when it names any. */
+export function toolLocations(
+  message: ToolCallMessage
+): Array<{ path: string; line?: number }> {
   const { input } = message;
   if (!PATH_INPUT_TOOLS.has(message.toolCallId) || !isRecord(input)) return [];
 
@@ -421,42 +384,149 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** A failure GENERIC message surfaces as an error notice; everything else —
  *  interruptions, compaction end, load notices — as info. */
-function noticeSeverity(message: GenericMessage): NoticeSeverity {
+export function noticeSeverity(message: GenericMessage): 'info' | 'error' {
   return message.failure ? 'error' : 'info';
 }
 
-/** Sends a GENERIC message as a live `notice`; only called for clients that
- *  advertised `session.notices`. */
-export async function notifyNotice(
+/** Maps core's per-call tool messages onto the v2 tool-call lifecycle. v2 has
+ *  no `tool_call` announce variant: every message is a `tool_call_update`
+ *  upsert. The first message announces the call as `pending` (queued, before
+ *  approval) with the tool's display name, kind, title, file locations and
+ *  raw arguments; a later loading message reports `in_progress`, and
+ *  completion carries the tool's output as text content, raw output and diff
+ *  blocks. */
+export async function notifyToolCall(
   client: AgentContext,
-  session: Session,
-  message: GenericMessage
+  session: SessionRef,
+  message: ToolCallMessage,
+  announced: boolean
 ): Promise<void> {
+  const status = toolCallStatus(message, announced);
+  const locations = toolLocations(message);
+  const update: SessionUpdate = announced
+    ? {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: message.id,
+        status,
+        content: toolCallContent(message),
+        ...(isNonEmptyArray(locations) ? { locations } : {}),
+        ...(isNotNil(message.output) ? { rawOutput: message.output } : {}),
+      }
+    : {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: message.id,
+        ...toToolCallIdentity(message),
+        status,
+        ...(isNonEmptyArray(locations) ? { locations } : {}),
+        ...(isNotNil(message.input) ? { rawInput: message.input } : {}),
+      };
+  logSession(
+    session.sessionId,
+    'session/update',
+    'sessionId',
+    session.sessionId,
+    'toolCallId',
+    message.id,
+    'status',
+    status
+  );
   await client.notify('session/update', {
     sessionId: session.sessionId,
-    update: {
-      sessionUpdate: 'notice',
-      severity: noticeSeverity(message),
-      title: message.content,
-    },
+    update,
   });
 }
 
-export async function notifyCompactionUpdate(
+/** Text content first, then one `diff` block carrying every diff part that
+ *  knows the changed contents as structured changes: `oldText` absent means
+ *  `add`, otherwise `modify` (no part ever deletes or moves a file). Terminal
+ *  content is never sent: shell output stays text. The renderable `patch` is
+ *  omitted — core's edit tools report the changed contents (`oldText` /
+ *  `newText`), not a git patch, and synthesizing hunks with correct line
+ *  numbers is not cheap; clients MUST handle a patchless diff. */
+function toolCallContent(message: ToolCallMessage): ToolCallContent[] {
+  const content: ToolCallContent[] = [
+    {
+      type: 'content',
+      content: { type: 'text', text: message.content },
+    },
+  ];
+  const changes = (message.parts ?? []).flatMap((part): DiffChange[] => {
+    if (part.type !== MessagePartType.DIFF || part.newText === undefined) {
+      return [];
+    }
+    // A diff without `oldText` adds the file; otherwise it modifies it.
+    return [
+      isNonEmptyString(part.oldText)
+        ? { operation: 'modify', path: part.path }
+        : { operation: 'add', path: part.path },
+    ];
+  });
+  if (isNonEmptyArray(changes)) {
+    content.push({ type: 'diff', changes });
+  }
+  return content;
+}
+
+/** Sends the session lifecycle snapshot — `running` when foreground work
+ *  starts, `idle` with a `stopReason` when it ends. */
+export async function notifyStateUpdate(
   client: AgentContext,
-  session: Session,
-  props: { compactionId: string; status: CompactionStatus; error?: string }
+  session: SessionRef,
+  state: StateUpdate
 ): Promise<void> {
-  const { compactionId, status, error } = props;
+  // The cast is a boundary cast: the SDK's unknown-variant arms make a
+  // union-typed snapshot unassignable to the `state_update` arm, though every
+  // snapshot this agent builds is a known variant.
+  const update = { ...state, sessionUpdate: 'state_update' } as SessionUpdate;
   await client.notify('session/update', {
     sessionId: session.sessionId,
-    update: {
-      sessionUpdate: 'compaction_update',
-      compactionId,
-      status,
-      ...(error === undefined ? {} : { error }),
-    },
+    update,
   });
+}
+
+/** What the reasoning forwarder needs to deliver thought chunks. */
+export interface ReasoningForwardState {
+  sink: UpdateSink;
+  session: SessionRef;
+  /** Signals that the agent produced reasoning, so a turn-scoped subscriber
+   *  can lead its lifecycle snapshot before the first thought chunk. */
+  onActivity?: () => void;
+}
+
+/** Maps the agent's `REASONING_DELTA` stream onto thought chunk updates.
+ *  ACP has no capability for thought chunks, so they are always sent — a
+ *  client that renders them poorly owns that rendering. Core carries the
+ *  accumulated reasoning text under a stable per-block id (the MESSAGE
+ *  pattern), so the same per-id suffix-diff forwards only the unseen suffix.
+ *  Core emits no reasoning-end event, so a block's tracking is reset when the
+ *  next block id appears: reasoning blocks are strictly sequential, and ids
+ *  never repeat, so the stale entry could never be needed again. Returns the
+ *  detach function. */
+export function forwardReasoning(
+  agent: Agent,
+  state: ReasoningForwardState
+): () => void {
+  const { onActivity, session, sink } = state;
+  const forwarded = new Map<string, number>();
+  const onReasoningDelta = (delta: ReasoningDelta): void => {
+    const text = takeUnseenSuffix(forwarded, delta.id, delta.content);
+    if (text.length === 0) return;
+    onActivity?.();
+    sink
+      .notifyThoughtChunk(session, delta.id, text)
+      .catch(error =>
+        logSession(
+          session.sessionId,
+          'failed to deliver session/update to client',
+          'sessionId',
+          session.sessionId,
+          'error',
+          error
+        )
+      );
+  };
+  agent.on(AgentEvents.REASONING_DELTA, onReasoningDelta);
+  return () => agent.off(AgentEvents.REASONING_DELTA, onReasoningDelta);
 }
 
 /** Just the surface of `AgentBase` the compaction forwarder needs. */
@@ -465,10 +535,10 @@ interface StatusReportingAgent {
   readonly status: BitSet<StatusFlag>;
 }
 
-/** What the compaction forwarder needs to deliver `compaction_update`s. */
+/** What the compaction forwarder needs to deliver compaction updates. */
 export interface CompactionForwardState {
-  client: AgentContext;
-  session: Session;
+  sink: UpdateSink;
+  session: SessionRef;
   track: (notification: Promise<void>) => void;
   /** Agent-owned id of the compaction this turn reports; unique within the
    *  session. */
@@ -476,24 +546,28 @@ export interface CompactionForwardState {
   /** Reports whether the turn was aborted, which marks a stopped compaction
    *  as `cancelled` instead of `completed`. */
   isCancelled: () => boolean;
+  /** Signals that a compaction update is about to go out, so a turn-scoped
+   *  subscriber can lead its lifecycle snapshot before it. */
+  onActivity?: () => void;
 }
 
-/** Maps the agent's compaction status flags onto `compaction_update`s for a
- *  client that advertised `session.compaction`: the COMPACTING_CONTEXT bit
- *  opens the compaction, the COMPACTING_CONTEXT_FAILED bit fails it, and the
- *  bit being cleared again completes it (or cancels it when the turn was
- *  aborted mid-compaction). Returns the detach function. */
+/** Maps the agent's compaction status flags onto compaction updates: the
+ *  COMPACTING_CONTEXT bit opens the compaction, the
+ *  COMPACTING_CONTEXT_FAILED bit fails it, and the bit being cleared again
+ *  completes it (or cancels it when the turn was aborted mid-compaction).
+ *  Returns the detach function. */
 export function forwardCompactionStatus(
   agent: StatusReportingAgent,
   state: CompactionForwardState
 ): () => void {
-  const { client, compactionId, isCancelled, session, track } = state;
+  const { compactionId, isCancelled, onActivity, session, sink, track } = state;
   let compacting = false;
   return agent.status.onFlagChange(flags => {
     if ((flags & StatusFlag.COMPACTING_CONTEXT_FAILED) !== 0) {
       compacting = false;
+      onActivity?.();
       track(
-        notifyCompactionUpdate(client, session, {
+        sink.notifyCompaction(session, {
           compactionId,
           status: 'failed',
           error: 'Context compaction failed',
@@ -503,8 +577,9 @@ export function forwardCompactionStatus(
     }
     if ((flags & StatusFlag.COMPACTING_CONTEXT) !== 0) {
       compacting = true;
+      onActivity?.();
       track(
-        notifyCompactionUpdate(client, session, {
+        sink.notifyCompaction(session, {
           compactionId,
           status: 'in_progress',
         })
@@ -513,11 +588,190 @@ export function forwardCompactionStatus(
     }
     if (!compacting) return;
     compacting = false;
+    onActivity?.();
     track(
-      notifyCompactionUpdate(client, session, {
+      sink.notifyCompaction(session, {
         compactionId,
         status: isCancelled() ? 'cancelled' : 'completed',
       })
     );
   });
+}
+
+/** The v2 sink: renders the neutral update events as v2 `session/update`
+ *  notifications on the connection's client context. */
+export class V2UpdateSink implements UpdateSink {
+  constructor(private readonly client: AgentContext) {}
+
+  public notifyState(
+    session: SessionRef,
+    snapshot: SessionStateSnapshot
+  ): Promise<void> {
+    return notifyStateUpdate(this.client, session, toStateUpdate(snapshot));
+  }
+
+  public async notifyUserMessage(
+    session: SessionRef,
+    messageId: string,
+    text: string
+  ): Promise<void> {
+    const head = text.slice(0, MAX_USER_MESSAGE_NOTIFICATION_LENGTH);
+    await this.send(session, {
+      sessionUpdate: 'user_message',
+      messageId,
+      ...(isNonEmptyString(head)
+        ? { content: [{ type: 'text', text: head }] }
+        : {}),
+    });
+    for (
+      let start = MAX_USER_MESSAGE_NOTIFICATION_LENGTH;
+      start < text.length;
+      start += MAX_USER_MESSAGE_NOTIFICATION_LENGTH
+    ) {
+      await this.send(session, {
+        sessionUpdate: 'user_message_chunk',
+        messageId,
+        content: {
+          type: 'text',
+          text: text.slice(start, start + MAX_USER_MESSAGE_NOTIFICATION_LENGTH),
+        },
+      });
+    }
+  }
+
+  public notifyAgentChunk(
+    session: SessionRef,
+    messageId: string,
+    text: string
+  ): Promise<void> {
+    return this.send(session, {
+      sessionUpdate: 'agent_message_chunk',
+      messageId,
+      content: { type: 'text', text },
+    });
+  }
+
+  public notifyThoughtChunk(
+    session: SessionRef,
+    messageId: string,
+    text: string
+  ): Promise<void> {
+    return this.send(session, {
+      sessionUpdate: 'agent_thought_chunk',
+      messageId,
+      content: { type: 'text', text },
+    });
+  }
+
+  public notifyToolCall(
+    session: SessionRef,
+    message: ToolCallMessage,
+    announced: boolean
+  ): Promise<void> {
+    return notifyToolCall(this.client, session, message, announced);
+  }
+
+  public notifyNotice(
+    session: SessionRef,
+    message: GenericMessage
+  ): Promise<void> {
+    return this.send(session, {
+      sessionUpdate: 'notice',
+      severity: noticeSeverity(message),
+      title: message.content,
+    });
+  }
+
+  public notifyPlan(
+    session: SessionRef,
+    planId: string,
+    entries: PlanEntrySnapshot[]
+  ): Promise<void> {
+    return this.send(session, {
+      sessionUpdate: 'plan_update',
+      plan: { type: 'items', planId, entries },
+    });
+  }
+
+  public notifyPlanRemoved(session: SessionRef, planId: string): Promise<void> {
+    return this.send(session, { sessionUpdate: 'plan_removed', planId });
+  }
+
+  public notifyUsage(
+    session: Session,
+    usage: ContextUsageProps
+  ): Promise<void> {
+    return this.send(session, {
+      sessionUpdate: 'usage_update',
+      used: usage.input + usage.output,
+      size: session.agent.model.contextWindow,
+    });
+  }
+
+  public notifyCompaction(
+    session: SessionRef,
+    report: CompactionReport
+  ): Promise<void> {
+    return this.send(session, {
+      sessionUpdate: 'compaction_update',
+      compactionId: report.compactionId,
+      status: report.status as CompactionStatus,
+      ...(report.error === undefined ? {} : { error: report.error }),
+    });
+  }
+
+  public notifySubagentState(
+    session: SessionRef,
+    announcement: SubagentAnnouncement
+  ): Promise<void> {
+    return this.send(session, {
+      sessionUpdate: 'subagent_update',
+      sessionId: announcement.sessionId,
+      title: announcement.title,
+      description: announcement.description,
+      state: toStateUpdate(announcement.state),
+    });
+  }
+
+  public notifyDelegateToolCall(
+    session: SessionRef,
+    call: DelegateToolCall
+  ): Promise<void> {
+    const content: ToolCallContent[] = call.childSessionIds.map(sessionId => ({
+      type: 'session',
+      sessionId,
+    }));
+    return this.send(session, {
+      sessionUpdate: 'tool_call_update',
+      toolCallId: call.toolCallId,
+      ...(call.announced
+        ? {}
+        : {
+            name: delegateTask.name,
+            kind: delegateTask.acpKind ?? 'other',
+            title: delegateTask.name,
+          }),
+      status: call.announced
+        ? call.settled
+          ? 'completed'
+          : 'in_progress'
+        : 'in_progress',
+      content,
+    });
+  }
+
+  private send(session: SessionRef, update: SessionUpdate): Promise<void> {
+    return this.client.notify('session/update', {
+      sessionId: session.sessionId,
+      update,
+    });
+  }
+}
+
+/** Renders a neutral lifecycle snapshot as the v2 state update the SDK's
+ *  unions expect. The cast is a boundary cast: the SDK's unknown-variant arms
+ *  and its literal unions reject a string enum's members, though every value
+ *  this agent builds is a known variant. */
+function toStateUpdate(snapshot: SessionStateSnapshot): StateUpdate {
+  return { ...snapshot } as StateUpdate;
 }

@@ -2,136 +2,133 @@ import {
   PROTOCOL_VERSION,
   agent,
   type AgentApp,
+  type AgentConnectOptions,
   type AgentConnection,
+  assertSupportedMcpServers,
   ClientApp,
   RequestError,
-  type ClientSessionCapabilities,
-  type ElicitationCapabilities,
-  type PlanCapabilities,
-  type SessionConfigOptionsCapabilities,
+  type PromptCapabilities,
   type Stream,
-  type SubagentCapabilities,
-} from '@agentclientprotocol/sdk';
-import { Agent, AgentMetadata, SessionManager } from '@eccentric-agent/core';
-import { isNil, isNonEmptyArray, isNotNil } from '@vxti/typed';
+} from '@agentclientprotocol/sdk/experimental/v2';
+import { AgentMetadata } from '@eccentric-agent/core';
+import { AgentEngine } from './agent-engine';
 import {
   applyConfigOption,
   buildConfigOptions,
-  watchConfigOptions,
+  toV2ConfigOptions,
 } from './config-options';
-import { PROMPT_CAPABILITIES } from './content-blocks';
-import { notifyAvailableCommands, watchSkillCommands } from './commands';
+import { notifyAvailableCommands, toAvailableCommands } from './commands';
 import { log, logSession } from './logger';
-import { toSessionMcpServers } from './mcp-servers';
+import {
+  closeSession,
+  listSessions,
+  rejectChildSession,
+  resumeSession,
+  setupSession,
+  type LifecycleOptions,
+} from './lifecycle';
+import { MCP_CAPABILITIES, toSessionMcpServers } from './mcp-servers';
 import { runPrompt } from './prompt-turn';
 import { type AcpAgentFactory } from './types';
-import { forwardReasoning } from './update-mapper';
 import { PACKAGE_VERSION } from './version';
+
+/** The prompt capabilities advertised at `initialize` (v2): text and
+ *  `resource_link` blocks are the baseline, nothing else is advertised, so
+ *  nothing else is accepted by `session/prompt`. */
+const PROMPT_CAPABILITIES: PromptCapabilities = {};
 
 export interface AcpParams {
   agentFactory?: AcpAgentFactory;
+  /** An engine to serve on instead of a private one: the dual-stack router
+   *  builds the version adapters over one engine, so its registries and
+   *  connection state stay shared. */
+  engine?: AgentEngine;
 }
 
+/** The v2 app: the thin adapter that registers the v2 handlers over the
+ *  version-neutral engine and serves the engine's turns through the v2
+ *  update sink. */
 export class Acp {
   private readonly app: AgentApp;
-  private readonly factory: AcpAgentFactory;
-  private readonly sessions: SessionManager;
-  private connection?: AgentConnection;
-  /** The config-option capability the client advertised at `initialize`;
-   *  nothing means the client gets no config options and no updates. */
-  private configOptionsCapability?: SessionConfigOptionsCapabilities;
-  /** The client's `session.*` capabilities advertised at `initialize`;
-   *  nothing means GENERIC notices stay plain text and no compaction
-   *  updates are sent. */
-  private sessionCapabilities?: ClientSessionCapabilities;
-  /** The client's elicitation capability advertised at `initialize`;
-   *  nothing means non-tool input requests are answered as cancelled. */
-  private elicitationCapability?: ElicitationCapabilities;
-  /** The client's `plan` capability advertised at `initialize`; nothing means
-   *  no plan updates are sent. */
-  private planCapability?: PlanCapabilities;
-  /** The client's `subagents` capability advertised at `initialize`; nothing
-   *  means delegated tasks stay flattened into the parent session. */
-  private subagentsCapability?: SubagentCapabilities;
+  private readonly engine: AgentEngine;
 
   constructor(params: AcpParams = {}) {
-    this.factory = params.agentFactory ?? (props => new Agent(props));
-    this.sessions = new SessionManager(this.factory);
+    this.engine = params.engine ?? new AgentEngine(params);
     this.app = agent({ name: AgentMetadata.NAME });
     this.registerHandlers();
   }
 
-  connect(target: Stream | ClientApp): AgentConnection {
+  connect(
+    target: Stream | ClientApp,
+    options?: AgentConnectOptions
+  ): AgentConnection {
     // The branches are intentionally identical: `instanceof` narrowing only
     // lets each call match a distinct `AgentApp.connect` overload.
     return target instanceof ClientApp
       ? this.app.connect(target)
-      : this.app.connect(target);
+      : // The SDK's public `connect` overloads omit `options`, but the runtime
+        // accepts `deferConnectHandlers`; the router needs it forwarded so its
+        // `startConnectHandlers()` runs the connect handlers exactly once.
+        (
+          this.app.connect as (
+            stream: Stream,
+            options?: AgentConnectOptions
+          ) => AgentConnection
+        )(target, options);
+  }
+
+  /** Closes the live connection, ending `serve()` on its `closed` promise.
+   *  A no-op when no connection is live. */
+  shutdown(): void {
+    this.engine.shutdown();
   }
 
   private registerHandlers(): void {
-    this.app.onConnect(connection => {
-      // An ACP agent is a subprocess of exactly one client: a second
-      // connection while the first is still alive is refused outright.
-      const previous = this.connection;
-      if (isNotNil(previous) && !previous.signal.aborted) {
-        log('connection refused: this agent serves a single client connection');
-        connection.close(
-          new Error('ACP: this agent serves a single client connection')
-        );
-        return;
-      }
-      this.connection = connection;
-      this.configOptionsCapability = undefined;
-      this.sessionCapabilities = undefined;
-      this.planCapability = undefined;
-      this.elicitationCapability = undefined;
-      this.subagentsCapability = undefined;
-      connection.signal.addEventListener(
-        'abort',
-        () => {
-          this.sessions.teardownAll();
-          this.connection = undefined;
-          this.configOptionsCapability = undefined;
-          this.sessionCapabilities = undefined;
-          this.planCapability = undefined;
-          this.elicitationCapability = undefined;
-          this.subagentsCapability = undefined;
-        },
-        { once: true }
-      );
-    });
+    this.app.onConnect(connection =>
+      this.engine.attachConnection(connection, this)
+    );
 
     this.app.onRequest('initialize', ctx => {
       // The client name is operational metadata; never log the full params.
-      const clientName = isNil(ctx.params.clientInfo)
-        ? undefined
-        : ctx.params.clientInfo.name;
-      log('initialize', 'client', clientName);
-      this.configOptionsCapability =
-        ctx.params.clientCapabilities?.session?.configOptions ?? undefined;
-      this.sessionCapabilities =
-        ctx.params.clientCapabilities?.session ?? undefined;
-      this.planCapability = ctx.params.clientCapabilities?.plan ?? undefined;
-      this.elicitationCapability =
-        ctx.params.clientCapabilities?.elicitation ?? undefined;
-      this.subagentsCapability =
-        ctx.params.clientCapabilities?.subagents ?? undefined;
+      const clientName = ctx.params.info.name;
+      const elicitationCapability =
+        ctx.params.capabilities?.elicitation ?? undefined;
+      log(
+        'initialize',
+        'client',
+        clientName,
+        'protocolVersion',
+        PROTOCOL_VERSION,
+        'elicitationCapability',
+        elicitationCapability
+      );
+      this.engine.captureElicitationCapability(elicitationCapability);
       return {
         protocolVersion: PROTOCOL_VERSION,
-        agentInfo: {
+        info: {
           name: AgentMetadata.NAME,
           title: AgentMetadata.TITLE,
           version: PACKAGE_VERSION,
         },
-        agentCapabilities: { promptCapabilities: PROMPT_CAPABILITIES },
+        capabilities: {
+          session: {
+            prompt: PROMPT_CAPABILITIES,
+            mcp: MCP_CAPABILITIES,
+          },
+        },
         authMethods: [],
       };
     });
 
     this.app.onRequest('session/new', async ctx => {
-      const mcpServers = toSessionMcpServers(ctx.params.mcpServers);
-      const session = this.sessions.create({ cwd: ctx.params.cwd, mcpServers });
+      const mcpServers = ctx.params.mcpServers ?? [];
+      // Duplicate names, unadvertised transports (v1's `sse` included) and
+      // relative stdio commands are rejected before any session is created.
+      assertSupportedMcpServers(mcpServers, MCP_CAPABILITIES);
+      const session = this.engine.sessions.create({
+        cwd: ctx.params.cwd,
+        mcpServers: toSessionMcpServers(mcpServers),
+      });
       logSession(
         session.sessionId,
         'session/new',
@@ -142,123 +139,43 @@ export class Acp {
         'mcpServers',
         mcpServers.length
       );
-      // Reasoning streams as `agent_thought_chunk`s for as long as the session
-      // lives. ACP has no capability for thought chunks, so the subscription
-      // is unconditional — a client that renders them poorly owns that.
-      const detachThoughts = forwardReasoning(session.agent, {
-        client: ctx.client,
-        session,
-      });
-      // The forwarder lives as long as the session: it is detached on
-      // teardown alongside the agent it listens to.
-      session.lifetimeController.signal.addEventListener(
-        'abort',
-        detachThoughts,
-        { once: true }
-      );
-      // The servers are started before the response so the tools they expose
-      // are already available to the first turn of the session. A failed
-      // startup is reported to core's status flags but must not fail the
-      // session, so it is only logged here.
-      if (isNonEmptyArray(mcpServers)) {
-        const loaded = await session.agent.loadMcpServers();
-        if (!loaded) {
-          logSession(
-            session.sessionId,
-            'session/new',
-            'one or more mcp servers failed to start'
-          );
-        }
-      }
-      // Skills are discovered per session, as the TUI does: their names are
-      // slash commands, so they must be loaded before the command list is
-      // advertised. A failed discovery does not fail the session either.
-      const skillsLoaded = await session.agent.loadSkills();
-      if (!skillsLoaded) {
-        logSession(session.sessionId, 'session/new', 'skill discovery failed');
-      }
-      // The advertised slash commands follow the skills: re-sent on every
-      // skill change, and sent once here, after the agent is fully set up.
-      const detachSkills = watchSkillCommands(
-        session.agent,
-        session.sessionId,
-        () =>
-          notifyAvailableCommands(ctx.client, session.agent, session.sessionId)
-      );
-      session.lifetimeController.signal.addEventListener(
-        'abort',
-        detachSkills,
-        { once: true }
-      );
-      // The SDK serializes all writes on one queue and writes a request's
-      // response only after its handler resolves, so a notification awaited
-      // here is written BEFORE the `session/new` response. Clients should not
-      // receive an update for a session they have not seen confirmed yet, so
-      // the first command list is deferred past the response instead.
-      setTimeout(() => {
-        void notifyAvailableCommands(
-          ctx.client,
-          session.agent,
-          session.sessionId
-        ).catch(error =>
-          logSession(
-            session.sessionId,
-            'failed to deliver available_commands_update to client',
-            'sessionId',
-            session.sessionId,
-            'error',
-            error
-          )
-        );
-      }, 0);
-      const capability = this.configOptionsCapability;
-      if (isNil(capability)) return { sessionId: session.sessionId };
-
-      const supportsBoolean = isNotNil(capability.boolean);
-      const detach = watchConfigOptions(
-        session.agent,
-        supportsBoolean,
-        options =>
+      await setupSession(session, mcpServers.length, {
+        notifyCommands: () =>
+          notifyAvailableCommands(ctx.client, session.agent, session.sessionId),
+        // Config options are baseline in v2: always advertised and always
+        // watched for changes.
+        notifyConfigOptions: options =>
           ctx.client.notify('session/update', {
             sessionId: session.sessionId,
             update: {
               sessionUpdate: 'config_option_update',
-              configOptions: options,
+              configOptions: toV2ConfigOptions(options),
             },
-          })
-      );
-      // The watcher lives as long as the session: it is detached on teardown
-      // alongside the agent it listens to.
-      session.lifetimeController.signal.addEventListener('abort', detach, {
-        once: true,
+          }),
       });
+      // The first command list rides the response itself: v2 lets the
+      // `session/new` response carry `availableCommands`, which replaces any
+      // list from earlier updates, so no deferral past the response is needed.
       return {
         sessionId: session.sessionId,
-        configOptions: buildConfigOptions(session.agent, supportsBoolean),
+        configOptions: buildConfigOptions(session.agent),
+        availableCommands: toAvailableCommands(session.agent),
       };
     });
 
     this.app.onRequest('session/set_config_option', ctx => {
-      const lookup = this.sessions.get(ctx.params.sessionId);
+      rejectChildSession(
+        this.engine.childSessions,
+        ctx.params.sessionId,
+        'session/set_config_option'
+      );
+      const lookup = this.engine.sessions.get(ctx.params.sessionId);
       if (!lookup.hasValue()) {
         throw RequestError.sessionNotFound(ctx.params.sessionId);
       }
-      const capability = this.configOptionsCapability;
-      if (isNil(capability)) {
-        throw RequestError.invalidParams(
-          undefined,
-          'The client did not advertise config option support.'
-        );
-      }
       const session = lookup.value();
-      const supportsBoolean = isNotNil(capability.boolean);
       const agent = session.agent;
-      applyConfigOption(
-        agent,
-        ctx.params.configId,
-        ctx.params.value,
-        supportsBoolean
-      );
+      applyConfigOption(agent, ctx.params);
       logSession(
         session.sessionId,
         'session/set_config_option',
@@ -267,20 +184,42 @@ export class Acp {
         'configId',
         ctx.params.configId
       );
-      return { configOptions: buildConfigOptions(agent, supportsBoolean) };
+      return { configOptions: buildConfigOptions(agent) };
     });
 
-    this.app.onRequest('session/prompt', ctx =>
-      runPrompt(this.sessions, ctx, {
-        sessionCapabilities: this.sessionCapabilities,
-        planCapability: this.planCapability,
-        elicitationCapability: this.elicitationCapability,
-        subagentsCapability: this.subagentsCapability,
-      })
-    );
+    this.app.onRequest('session/prompt', ctx => {
+      rejectChildSession(
+        this.engine.childSessions,
+        ctx.params.sessionId,
+        'session/prompt'
+      );
+      const lookup = this.engine.sessions.get(ctx.params.sessionId);
+      if (!lookup.hasValue()) {
+        throw RequestError.sessionNotFound(ctx.params.sessionId);
+      }
+      const session = lookup.value();
+      return runPrompt(
+        session,
+        this.engine.ensurePromptRegistry(session),
+        ctx,
+        {
+          elicitationCapability: this.engine.elicitationCapability,
+          childSessions: this.engine.childSessions,
+        }
+      );
+    });
 
     this.app.onNotification('session/cancel', ctx => {
-      const lookup = this.sessions.get(ctx.params.sessionId);
+      if (this.engine.childSessions.isChildSession(ctx.params.sessionId)) {
+        // Children advertise no `capabilities.cancel`, so v2 says ignore the
+        // cancel rather than disturb the parent's work.
+        logSession(
+          ctx.params.sessionId,
+          'session/cancel ignored for a child session'
+        );
+        return;
+      }
+      const lookup = this.engine.sessions.get(ctx.params.sessionId);
       if (!lookup.hasValue()) return;
       const session = lookup.value();
       logSession(
@@ -289,9 +228,38 @@ export class Acp {
         'sessionId',
         session.sessionId
       );
+      // Prompts received before the cancel but not yet inserted are answered
+      // with `-32800` — the v2 `session/prompt` contract. A prompt arriving
+      // after the cancel is not rejected: it is held until the cancelled work
+      // has reported idle, which `Session.enqueueTurn` already guarantees by
+      // serializing turns.
+      this.engine.prompts.get(session.sessionId)?.dropAllHeld();
       // Every live turn is interrupted, queued ones included; a prompt sent
       // after the cancel ran is untouched and starts a fresh turn.
       session.interruptTurns();
     });
+
+    this.app.onRequest('session/list', ctx =>
+      listSessions(this.lifecycleOptions(), ctx.params)
+    );
+
+    this.app.onRequest('session/resume', ctx =>
+      resumeSession(this.lifecycleOptions(), ctx)
+    );
+
+    this.app.onRequest('session/close', ctx =>
+      closeSession(this.lifecycleOptions(), ctx)
+    );
+  }
+
+  /** The shared state of the baseline lifecycle handlers: they act on the
+   *  same session registry, prompt registries and child-session registry as
+   *  the other handlers. */
+  private lifecycleOptions(): LifecycleOptions {
+    return {
+      sessions: this.engine.sessions,
+      prompts: this.engine.prompts,
+      childSessions: this.engine.childSessions,
+    };
   }
 }

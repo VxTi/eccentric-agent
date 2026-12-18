@@ -193,6 +193,73 @@ describe('Session.interruptTurns', () => {
   });
 });
 
+describe('SessionManager.list', () => {
+  it('lists the sessions the manager currently holds', () => {
+    const manager = new SessionManager(stubAgentFactory());
+    const first = manager.create({ cwd: 'first-session' });
+    const second = manager.create({ cwd: 'second-session' });
+
+    const listed = manager.list();
+
+    expect(listed).toEqual([first, second]);
+  });
+
+  it('lists no sessions once they are torn down', () => {
+    const manager = new SessionManager(stubAgentFactory());
+    manager.create({ cwd: 'first-session' });
+
+    manager.teardownAll();
+
+    expect(manager.list()).toEqual([]);
+  });
+});
+
+describe('SessionManager.teardown', () => {
+  it('aborts the session lifetime controller and drops only that session', () => {
+    const manager = new SessionManager(stubAgentFactory());
+    const first = manager.create({ cwd: 'first-session' });
+    const second = manager.create({ cwd: 'second-session' });
+
+    manager.teardown(first.sessionId);
+
+    expect(first.lifetimeController.signal.aborted).toBe(true);
+    expect(second.lifetimeController.signal.aborted).toBe(false);
+    expect(manager.get(first.sessionId).hasValue()).toBe(false);
+    expect(manager.get(second.sessionId).hasValue()).toBe(true);
+  });
+
+  it('leaves the registry unchanged for an unknown sessionId', () => {
+    const manager = new SessionManager(stubAgentFactory());
+    const only = manager.create({ cwd: 'only-session' });
+
+    manager.teardown('unknown');
+
+    expect(only.lifetimeController.signal.aborted).toBe(false);
+    expect(manager.get(only.sessionId).hasValue()).toBe(true);
+  });
+});
+
+describe('Session.hasPendingTurns', () => {
+  it('reports whether a turn is queued or running', async () => {
+    const session = new SessionManager(stubAgentFactory()).create({
+      cwd: 'pending-turns',
+    });
+    const gate = deferred();
+
+    expect(session.hasPendingTurns).toBe(false);
+
+    const run = session.enqueueTurn(async () => {
+      await gate.promise;
+    });
+    await vi.waitFor(() => expect(session.hasPendingTurns).toBe(true));
+
+    gate.resolve();
+    await run;
+
+    expect(session.hasPendingTurns).toBe(false);
+  });
+});
+
 describe('SessionManager.teardownAll', () => {
   it('aborts every session lifetime controller and empties the registry', () => {
     const manager = new SessionManager(stubAgentFactory());

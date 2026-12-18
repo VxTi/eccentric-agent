@@ -5,8 +5,8 @@ import {
   type ClientContext,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
-  type SessionNotification,
-} from '@agentclientprotocol/sdk';
+  type UpdateSessionNotification,
+} from '@agentclientprotocol/sdk/experimental/v2';
 import {
   type Agent,
   emitEvent,
@@ -40,7 +40,7 @@ afterEach(teardownApplicationLogFixture);
 interface Harness {
   acp: Acp;
   agent: ClientContext;
-  updates: SessionNotification[];
+  updates: UpdateSessionNotification[];
   permissionRequests: RequestPermissionRequest[];
   fakes: FakeAgent[];
   close: () => void;
@@ -109,7 +109,7 @@ function makeHarness(
     },
   });
 
-  const updates: SessionNotification[] = [];
+  const updates: UpdateSessionNotification[] = [];
   const clientApp = client({ name: 'test-client' });
   clientApp.onNotification('session/update', ctx => {
     updates.push(ctx.params);
@@ -134,8 +134,8 @@ function makeHarness(
 
 async function initialize(agent: ClientContext): Promise<void> {
   await agent.request('initialize', {
-    protocolVersion: 1,
-    clientInfo: { name: 'test-client', version: '1.0.0' },
+    protocolVersion: 2,
+    info: { name: 'test-client', version: '1.0.0' },
   });
 }
 
@@ -147,13 +147,43 @@ async function newSession(agent: ClientContext): Promise<string> {
   return response.sessionId;
 }
 
-function toolUpdatesOf(updates: SessionNotification[]) {
+function toolUpdatesOf(updates: UpdateSessionNotification[]) {
   return updates
     .map(update => update.update)
     .filter(
       (update): update is Extract<typeof update, { toolCallId: string }> =>
         'toolCallId' in update
     );
+}
+
+type StateUpdateUpdate = Extract<
+  UpdateSessionNotification['update'],
+  { sessionUpdate: 'state_update' }
+>;
+
+function stateUpdatesOf(
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): StateUpdateUpdate[] {
+  return updates
+    .filter(update => update.sessionId === sessionId)
+    .map(update => update.update)
+    .filter(
+      (update): update is StateUpdateUpdate =>
+        update.sessionUpdate === 'state_update'
+    );
+}
+
+/** The insertion ack resolves before the turn finishes: the turn's last
+ *  update is its final idle snapshot, so waiting for it keeps assertions
+ *  about the turn's traffic deterministic. */
+async function awaitTurnEnd(
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): Promise<void> {
+  await vi.waitFor(() =>
+    expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
+  );
 }
 
 /** A tool-call lifecycle message as core emits it on the global bus. */
@@ -226,6 +256,8 @@ describe('ACP multi-session routing', () => {
     fakeA.release();
     fakeB.release();
     await Promise.all([turnA, turnB]);
+    await awaitTurnEnd(updates, sessionIdA);
+    await awaitTurnEnd(updates, sessionIdB);
 
     const updatesA = updates.filter(update => update.sessionId === sessionIdA);
     const updatesB = updates.filter(update => update.sessionId === sessionIdB);
@@ -277,8 +309,9 @@ describe('ACP multi-session routing', () => {
     // B's pending permission is still answerable after A's cancel.
     releaseBPermission({ outcome: { outcome: 'selected', optionId: 'allow' } });
 
-    expect((await turnA).stopReason).toBe('cancelled');
-    expect((await turnB).stopReason).toBe('end_turn');
+    expect((await turnA).messageId).toBeTruthy();
+    expect((await turnB).messageId).toBeTruthy();
+    await awaitTurnEnd(updates, sessionIdB);
     expect(fakeB.inputAnswer).toEqual([
       { label: 'Approve', value: ToolSelectionOption.ALLOW },
     ]);

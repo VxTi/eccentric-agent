@@ -3,8 +3,8 @@ import {
   type AnyMessage,
   type ClientApp,
   type ClientContext,
-  type SessionNotification,
-} from '@agentclientprotocol/sdk';
+  type UpdateSessionNotification,
+} from '@agentclientprotocol/sdk/experimental/v2';
 import { type Agent } from '@eccentric-agent/core';
 import {
   FakeAgent,
@@ -31,7 +31,7 @@ afterEach(teardownApplicationLogFixture);
 
 interface Harness {
   agent: ClientContext;
-  updates: SessionNotification[];
+  updates: UpdateSessionNotification[];
   fakes: FakeAgent[];
   close: () => void;
 }
@@ -87,7 +87,7 @@ function makeHarness(configs: FakeAgentProps[]): Harness {
     },
   });
 
-  const updates: SessionNotification[] = [];
+  const updates: UpdateSessionNotification[] = [];
   const clientApp = client({ name: 'test-client' });
   clientApp.onNotification('session/update', ctx => {
     updates.push(ctx.params);
@@ -99,8 +99,8 @@ function makeHarness(configs: FakeAgentProps[]): Harness {
 
 async function initialize(agent: ClientContext): Promise<void> {
   await agent.request('initialize', {
-    protocolVersion: 1,
-    clientInfo: { name: 'test-client', version: '1.0.0' },
+    protocolVersion: 2,
+    info: { name: 'test-client', version: '1.0.0' },
   });
 }
 
@@ -112,15 +112,15 @@ async function newSession(agent: ClientContext): Promise<string> {
   return response.sessionId;
 }
 
-type UsageUpdateNotification = SessionNotification & {
+type UsageUpdateNotification = UpdateSessionNotification & {
   update: Extract<
-    SessionNotification['update'],
+    UpdateSessionNotification['update'],
     { sessionUpdate: 'usage_update' }
   >;
 };
 
 function usageUpdatesOf(
-  updates: SessionNotification[]
+  updates: UpdateSessionNotification[]
 ): UsageUpdateNotification[] {
   return updates.filter(
     (notification): notification is UsageUpdateNotification =>
@@ -128,11 +128,46 @@ function usageUpdatesOf(
   );
 }
 
-function prompt(agent: ClientContext, sessionId: string): Promise<unknown> {
-  return agent.request('session/prompt', {
+type StateUpdateUpdate = Extract<
+  UpdateSessionNotification['update'],
+  { sessionUpdate: 'state_update' }
+>;
+
+function stateUpdatesOf(
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): StateUpdateUpdate[] {
+  return updates
+    .filter(update => update.sessionId === sessionId)
+    .map(update => update.update)
+    .filter(
+      (update): update is StateUpdateUpdate =>
+        update.sessionUpdate === 'state_update'
+    );
+}
+
+/** The insertion ack resolves before the turn finishes: the turn's last
+ *  update is its final idle snapshot, so waiting for it keeps assertions
+ *  about the turn's traffic deterministic. */
+async function awaitTurnEnd(
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): Promise<void> {
+  await vi.waitFor(() =>
+    expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
+  );
+}
+
+async function prompt(
+  agent: ClientContext,
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): Promise<void> {
+  await agent.request('session/prompt', {
     sessionId,
     prompt: [{ type: 'text', text: 'hi' }],
   });
+  await awaitTurnEnd(updates, sessionId);
 }
 
 describe('ACP usage_update mapping', () => {
@@ -149,8 +184,8 @@ describe('ACP usage_update mapping', () => {
     const sessionIdA = await newSession(agent);
     const sessionIdB = await newSession(agent);
 
-    const turnA = prompt(agent, sessionIdA);
-    const turnB = prompt(agent, sessionIdB);
+    const turnA = prompt(agent, updates, sessionIdA);
+    const turnB = prompt(agent, updates, sessionIdB);
     await vi.waitFor(() => expect(fakes[0]!.streaming).toBe(true));
     await vi.waitFor(() => expect(fakes[1]!.streaming).toBe(true));
 
@@ -180,7 +215,7 @@ describe('ACP usage_update mapping', () => {
     await initialize(agent);
     const sessionIdA = await newSession(agent);
 
-    await prompt(agent, sessionIdA);
+    await prompt(agent, updates, sessionIdA);
 
     expect(usageUpdatesOf(updates)).toEqual([]);
     close();
@@ -201,8 +236,8 @@ describe('ACP usage_update mapping', () => {
     await initialize(agent);
     const sessionIdA = await newSession(agent);
 
-    await prompt(agent, sessionIdA);
-    await prompt(agent, sessionIdA);
+    await prompt(agent, updates, sessionIdA);
+    await prompt(agent, updates, sessionIdA);
 
     const usageUpdates = usageUpdatesOf(updates);
     expect(usageUpdates).toHaveLength(2);
@@ -224,7 +259,7 @@ describe('ACP usage_update mapping', () => {
     await initialize(agent);
     const sessionIdA = await newSession(agent);
 
-    await prompt(agent, sessionIdA);
+    await prompt(agent, updates, sessionIdA);
 
     const usageUpdates = usageUpdatesOf(updates);
     expect(usageUpdates).toHaveLength(1);

@@ -6,8 +6,9 @@ import {
   type ContentBlock,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
-  type SessionNotification,
-} from '@agentclientprotocol/sdk';
+  type TextContent,
+  type UpdateSessionNotification,
+} from '@agentclientprotocol/sdk/experimental/v2';
 import {
   type Agent,
   getApplicationLogFilePath,
@@ -50,7 +51,7 @@ afterEach(teardownApplicationLogFixture);
 interface Harness {
   acp: Acp;
   agent: ClientContext;
-  updates: SessionNotification[];
+  updates: UpdateSessionNotification[];
   permissionRequests: RequestPermissionRequest[];
   fakes: FakeAgent[];
   props: Array<{ cwd: string; signal: AbortSignal }>;
@@ -121,7 +122,7 @@ function makeHarness(
     },
   });
 
-  const updates: SessionNotification[] = [];
+  const updates: UpdateSessionNotification[] = [];
   const clientApp = client({ name: 'test-client' });
   clientApp.onNotification('session/update', ctx => {
     updates.push(ctx.params);
@@ -147,8 +148,8 @@ function makeHarness(
 
 async function initialize(agent: ClientContext): Promise<void> {
   await agent.request('initialize', {
-    protocolVersion: 1,
-    clientInfo: { name: 'test-client', version: '1.0.0' },
+    protocolVersion: 2,
+    info: { name: 'test-client', version: '1.0.0' },
   });
 }
 
@@ -160,16 +161,69 @@ async function newSession(agent: ClientContext): Promise<string> {
   return response.sessionId;
 }
 
-function textChunksOf(updates: SessionNotification[]): string[] {
+type MessageChunkUpdate = Extract<
+  UpdateSessionNotification['update'],
+  { sessionUpdate: 'agent_message_chunk' }
+>;
+
+type StateUpdateUpdate = Extract<
+  UpdateSessionNotification['update'],
+  { sessionUpdate: 'state_update' }
+>;
+
+function stateUpdatesOf(
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): StateUpdateUpdate[] {
+  return updates
+    .filter(update => update.sessionId === sessionId)
+    .map(update => update.update)
+    .filter(
+      (update): update is StateUpdateUpdate =>
+        update.sessionUpdate === 'state_update'
+    );
+}
+
+/** The insertion ack resolves before the turn finishes: the turn's last
+ *  update is its final idle snapshot, so waiting for it keeps assertions
+ *  about the turn's traffic deterministic. */
+async function awaitTurnEnd(
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): Promise<void> {
+  await vi.waitFor(() =>
+    expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
+  );
+}
+
+// The v2 union keeps unknown future variants with index signatures, which
+// defeats narrowing on the discriminants; these casts name the variant the
+// agent actually sends.
+function textOfChunk(chunk: MessageChunkUpdate): string | undefined {
+  if (chunk.content.type !== 'text') return undefined;
+  return (chunk.content as TextContent).text;
+}
+
+type NoticeUpdate = Extract<
+  UpdateSessionNotification['update'],
+  { sessionUpdate: 'notice' }
+>;
+
+function noticesOf(updates: UpdateSessionNotification[]): NoticeUpdate[] {
+  return updates
+    .filter(update => update.update.sessionUpdate === 'notice')
+    .map(update => update.update as NoticeUpdate);
+}
+
+function textChunksOf(updates: UpdateSessionNotification[]): string[] {
   return updates.flatMap(update => {
     if (update.update.sessionUpdate !== 'agent_message_chunk') return [];
-
-    const content = update.update.content;
-    return content.type === 'text' ? [content.text] : [];
+    const text = textOfChunk(update.update as MessageChunkUpdate);
+    return text === undefined ? [] : [text];
   });
 }
 
-function toolUpdatesOf(updates: SessionNotification[]) {
+function toolUpdatesOf(updates: UpdateSessionNotification[]) {
   return updates
     .map(update => update.update)
     .filter(
@@ -259,14 +313,15 @@ describe('ACP.initialize', () => {
     const { agent, close } = makeHarness();
 
     const response = await agent.request('initialize', {
-      protocolVersion: 1,
-      clientInfo: { name: 'test-client', version: '1.0.0' },
+      protocolVersion: 2,
+      info: { name: 'test-client', version: '1.0.0' },
     });
 
-    expect(response.protocolVersion).toBe(1);
-    expect(response.agentInfo?.name).toBe('eccentric-agent');
-    expect(response.agentInfo?.title).toBe('Eccentric Agent');
-    expect(response.agentCapabilities?.promptCapabilities).toEqual({});
+    expect(response.protocolVersion).toBe(2);
+    expect(response.info.name).toBe('eccentric-agent');
+    expect(response.info.title).toBe('Eccentric Agent');
+    expect(response.capabilities?.session?.prompt).toEqual({});
+    expect(response.capabilities?.session?.mcp).toEqual({ stdio: {} });
     expect(response.authMethods).toEqual([]);
     close();
   });
@@ -275,11 +330,11 @@ describe('ACP.initialize', () => {
     const { agent, close } = makeHarness();
 
     const response = await agent.request('initialize', {
-      protocolVersion: 1,
-      clientInfo: { name: 'test-client', version: '1.0.0' },
+      protocolVersion: 2,
+      info: { name: 'test-client', version: '1.0.0' },
     });
 
-    expect(response.agentInfo?.version).toBe(packageManifest.version);
+    expect(response.info.version).toBe(packageManifest.version);
     close();
   });
 
@@ -311,7 +366,7 @@ describe('ACP.session/new', () => {
 });
 
 describe('ACP.session/prompt', () => {
-  it('returns end_turn and streams assistant output as diffs, not cumulative content', async () => {
+  it('acknowledges the prompt with a messageId and streams assistant output as diffs, not cumulative content', async () => {
     const { agent, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
@@ -320,15 +375,16 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
-    expect(response.stopReason).toBe('end_turn');
+    expect(response.messageId).toBeTruthy();
     expect(textChunksOf(updates)).toEqual(['Hello', ', ', 'world']);
     expect(textChunksOf(updates).join('')).toBe('Hello, world');
     close();
   });
 
   it('joins the text blocks of a prompt into the submitted message', async () => {
-    const { agent, fakes, close } = makeHarness();
+    const { agent, fakes, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -339,13 +395,14 @@ describe('ACP.session/prompt', () => {
         { type: 'text', text: 'second part' },
       ],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(requireFake(fakes).received).toEqual(['first part\nsecond part']);
     close();
   });
 
   it('includes resource_link blocks as link lines in the submitted message', async () => {
-    const { agent, fakes, close } = makeHarness();
+    const { agent, fakes, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -361,6 +418,7 @@ describe('ACP.session/prompt', () => {
         },
       ],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(requireFake(fakes).received).toEqual([
       'look at this\n- [Notes](file:///tmp/notes.md)',
@@ -369,7 +427,7 @@ describe('ACP.session/prompt', () => {
   });
 
   it('falls back to the name when a resource_link carries no title', async () => {
-    const { agent, fakes, close } = makeHarness();
+    const { agent, fakes, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -383,6 +441,7 @@ describe('ACP.session/prompt', () => {
         },
       ],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(requireFake(fakes).received).toEqual([
       '- [notes.md](file:///tmp/notes.md)',
@@ -418,7 +477,7 @@ describe('ACP.session/prompt', () => {
   );
 
   it('keeps the session usable after a rejected prompt', async () => {
-    const { agent, fakes, close } = makeHarness();
+    const { agent, fakes, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -433,14 +492,15 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'after the rejection' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
-    expect(response.stopReason).toBe('end_turn');
+    expect(response.messageId).toBeTruthy();
     expect(requireFake(fakes).received).toEqual(['after the rejection']);
     close();
   });
 
   it('passes local file resource_link uris to core as referenced files', async () => {
-    const { agent, fakes, close } = makeHarness();
+    const { agent, fakes, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -456,6 +516,7 @@ describe('ACP.session/prompt', () => {
         },
       ],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const fake = requireFake(fakes);
     expect(fake.received).toEqual([
@@ -466,7 +527,7 @@ describe('ACP.session/prompt', () => {
   });
 
   it('keeps a non-file resource_link as a markdown link only', async () => {
-    const { agent, fakes, close } = makeHarness();
+    const { agent, fakes, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -480,6 +541,7 @@ describe('ACP.session/prompt', () => {
         },
       ],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const fake = requireFake(fakes);
     expect(fake.received).toEqual([
@@ -498,12 +560,12 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const messageIds = new Set(
       updates
-        .map(update => update.update)
-        .filter(update => update.sessionUpdate === 'agent_message_chunk')
-        .map(update => update.messageId)
+        .filter(update => update.update.sessionUpdate === 'agent_message_chunk')
+        .map(update => (update.update as MessageChunkUpdate).messageId)
     );
     expect(messageIds.size).toBe(1);
     expect([...messageIds][0]).toBeTruthy();
@@ -530,13 +592,14 @@ describe('ACP.session/prompt', () => {
         sessionId,
         prompt: [{ type: 'text', text: 'hi' }],
       });
+      await awaitTurnEnd(updates, sessionId);
 
       expect(textChunksOf(updates)).toEqual(['answer']);
       close();
     }
   );
 
-  it('forwards tool-call messages as tool_call and tool_call_update notifications', async () => {
+  it('forwards tool-call messages as tool_call_update upserts: identity on the first, result on the last', async () => {
     const { agent, updates, close } = makeHarness(fake => ({
       ...fake,
       script: ['done'],
@@ -560,11 +623,12 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
-    expect(response.stopReason).toBe('end_turn');
+    expect(response.messageId).toBeTruthy();
     expect(toolUpdatesOf(updates)).toEqual([
       {
-        sessionUpdate: 'tool_call',
+        sessionUpdate: 'tool_call_update',
         toolCallId: 'call-1',
         name: 'Read file',
         kind: 'read',
@@ -606,9 +670,10 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(toolUpdatesOf(updates)[0]).toMatchObject({
-      sessionUpdate: 'tool_call',
+      sessionUpdate: 'tool_call_update',
       name: 'Save memory',
       kind: 'other',
       status: 'pending',
@@ -641,6 +706,7 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const updates1 = toolUpdatesOf(updates);
     expect(updates1.at(-1)).toMatchObject({
@@ -658,7 +724,7 @@ describe('ACP.session/prompt', () => {
   });
 
   it('asks the client for permission on a gated tool call and relays the chosen option', async () => {
-    const { agent, fakes, permissionRequests, close } = makeHarness(
+    const { agent, fakes, updates, permissionRequests, close } = makeHarness(
       fake => ({
         ...fake,
         tools: [
@@ -675,11 +741,13 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(permissionRequests).toEqual([
       {
         sessionId,
-        toolCall: { toolCallId: 'call-1' },
+        title: 'Approval required',
+        subject: { type: 'tool_call', toolCall: { toolCallId: 'call-1' } },
         options: [
           { optionId: 'allow', name: 'Approve', kind: 'allow_once' },
           {
@@ -698,7 +766,7 @@ describe('ACP.session/prompt', () => {
   });
 
   it('answers a cancelled permission outcome as a cancelled input', async () => {
-    const { agent, fakes, close } = makeHarness(fake => ({
+    const { agent, fakes, updates, close } = makeHarness(fake => ({
       ...fake,
       inputRequest: approvalRequest('call-1'),
     }));
@@ -709,16 +777,19 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(requireFake(fakes).inputAnswer).toEqual([{ cancelled: true }]);
     close();
   });
 
   it('cancels an input request that gates no tool call without asking the client', async () => {
-    const { agent, fakes, permissionRequests, close } = makeHarness(fake => ({
-      ...fake,
-      inputRequest: { ...approvalRequest('call-1'), toolCallId: undefined },
-    }));
+    const { agent, fakes, updates, permissionRequests, close } = makeHarness(
+      fake => ({
+        ...fake,
+        inputRequest: { ...approvalRequest('call-1'), toolCallId: undefined },
+      })
+    );
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -726,13 +797,14 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(permissionRequests).toEqual([]);
     expect(requireFake(fakes).inputAnswer).toEqual([{ cancelled: true }]);
     close();
   });
 
-  it('forwards a generic notice only once even when re-emitted', async () => {
+  it('forwards a generic message as a notice update exactly once even when re-emitted', async () => {
     const notice: Message = {
       type: MessageType.GENERIC,
       id: 'notice-1',
@@ -750,8 +822,21 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
-    expect(textChunksOf(updates)).toEqual(['mind the gap']);
+    expect(textChunksOf(updates)).toEqual([]);
+    expect(
+      updates.filter(update => update.update.sessionUpdate === 'notice')
+    ).toEqual([
+      {
+        sessionId,
+        update: {
+          sessionUpdate: 'notice',
+          severity: 'info',
+          title: 'mind the gap',
+        },
+      },
+    ]);
     close();
   });
 
@@ -769,7 +854,7 @@ describe('ACP.session/prompt', () => {
     close();
   });
 
-  it('reports cancelled when the turn is interrupted mid-turn', async () => {
+  it('acknowledges a prompt that is interrupted mid-turn', async () => {
     const { agent, fakes, close } = makeHarness(fake => ({
       ...fake,
       hold: true,
@@ -787,7 +872,7 @@ describe('ACP.session/prompt', () => {
 
     const response = await turn;
 
-    expect(response.stopReason).toBe('cancelled');
+    expect(response.messageId).toBeTruthy();
     close();
   });
 
@@ -809,7 +894,7 @@ describe('ACP.session/prompt', () => {
     await vi.waitFor(() => expect(fake.streaming).toBe(true));
     await agent.notify('session/cancel', { sessionId });
 
-    expect((await first).stopReason).toBe('cancelled');
+    expect((await first).messageId).toBeTruthy();
     expect(lifetimeSignal.aborted).toBe(false);
 
     const second = await agent.request('session/prompt', {
@@ -817,12 +902,12 @@ describe('ACP.session/prompt', () => {
       prompt: [{ type: 'text', text: 'second' }],
     });
 
-    expect(second.stopReason).toBe('end_turn');
+    expect(second.messageId).toBeTruthy();
     expect(fake.received).toEqual(['first', 'second']);
     close();
   });
 
-  it('cancels a prompt queued behind a held turn when the session is cancelled', async () => {
+  it('answers a prompt queued behind a held turn with -32800 when the session is cancelled', async () => {
     const { agent, fakes, close } = makeHarness(fake => ({
       ...fake,
       hold: true,
@@ -842,8 +927,12 @@ describe('ACP.session/prompt', () => {
     });
     await agent.notify('session/cancel', { sessionId });
 
-    expect((await first).stopReason).toBe('cancelled');
-    expect((await second).stopReason).toBe('cancelled');
+    // The inserted prompt resolves with its message id; the queued one was
+    // never inserted, so it is answered as a cancelled request.
+    await expect(first).resolves.toMatchObject({
+      messageId: expect.any(String),
+    });
+    await expect(second).rejects.toMatchObject({ code: -32800 });
     expect(fake.received).toEqual(['first']);
     close();
   });
@@ -869,8 +958,8 @@ describe('ACP connection teardown', () => {
 
     await expect(
       secondPipe.agent.request('initialize', {
-        protocolVersion: 1,
-        clientInfo: { name: 'second-client', version: '1.0.0' },
+        protocolVersion: 2,
+        info: { name: 'second-client', version: '1.0.0' },
       })
     ).rejects.toThrow();
 
@@ -902,7 +991,7 @@ describe('ACP logging', () => {
   });
 
   it('logs the prompt block count and the end_turn stop reason to the session log', async () => {
-    const { agent, close } = makeHarness();
+    const { agent, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -910,8 +999,9 @@ describe('ACP logging', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
-    expect(response.stopReason).toBe('end_turn');
+    expect(response.messageId).toBeTruthy();
     const output = sessionLogOutput(sessionId);
     expect(output).toContain(` session/prompt sessionId=${sessionId} blocks=1`);
     expect(output).toContain(
@@ -921,7 +1011,7 @@ describe('ACP logging', () => {
   });
 
   it('logs forwarded tool calls with the tool call id and status to the session log', async () => {
-    const { agent, close } = makeHarness(fake => ({
+    const { agent, updates, close } = makeHarness(fake => ({
       ...fake,
       script: [],
       tools: [
@@ -939,6 +1029,7 @@ describe('ACP logging', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(sessionLogOutput(sessionId)).toContain(
       ` session/update sessionId=${sessionId} toolCallId=call-1 status=pending`
@@ -947,8 +1038,8 @@ describe('ACP logging', () => {
   });
 });
 
-describe('ACP.available_commands_update', () => {
-  it('sends the agent commands and the toggleable skills once after session/new', async () => {
+describe('ACP.availableCommands', () => {
+  it('returns the agent commands and the toggleable skills in the session/new response', async () => {
     const { agent, updates, close } = makeHarness(fake => ({
       ...fake,
       skills: [
@@ -957,54 +1048,51 @@ describe('ACP.available_commands_update', () => {
       ],
     }));
     await initialize(agent);
-    const sessionId = await newSession(agent);
 
-    // The first command list is deferred past the session/new response.
-    await vi.waitFor(() =>
-      expect(
-        updates.some(
-          update => update.update.sessionUpdate === 'available_commands_update'
-        )
-      ).toBe(true)
-    );
-    const commandUpdates = updates.filter(
-      update => update.update.sessionUpdate === 'available_commands_update'
-    );
-    expect(commandUpdates).toEqual([
+    const response = await agent.request('session/new', {
+      cwd: TEST_CWD,
+      mcpServers: [],
+    });
+
+    expect(response.availableCommands).toEqual([
       {
-        sessionId,
-        update: {
-          sessionUpdate: 'available_commands_update',
-          availableCommands: [
-            { name: 'clear', description: 'Clears the context window' },
-            {
-              name: 'compact',
-              description:
-                'Summarizes the conversation to free context window space',
-            },
-            {
-              name: 'effort',
-              description: 'Cycles the reasoning effort level',
-            },
-            {
-              name: 'model',
-              description: 'Selects the model used for inference',
-            },
-            { name: 'tdd', description: 'Description of tdd' },
-          ],
-        },
+        type: 'command',
+        name: 'clear',
+        description: 'Clears the context window',
       },
+      {
+        type: 'command',
+        name: 'compact',
+        description: 'Summarizes the conversation to free context window space',
+      },
+      {
+        type: 'command',
+        name: 'effort',
+        description: 'Cycles the reasoning effort level',
+      },
+      {
+        type: 'command',
+        name: 'model',
+        description: 'Selects the model used for inference',
+      },
+      { type: 'command', name: 'tdd', description: 'Description of tdd' },
     ]);
+    // The initial list rides the response; no deferral update is sent.
+    expect(
+      updates.filter(
+        update => update.update.sessionUpdate === 'available_commands_update'
+      )
+    ).toEqual([]);
     close();
   });
 
-  it('re-sends the command list when a skill changes', async () => {
+  it('re-sends the command list as an available_commands_update when a skill changes', async () => {
     const { agent, fakes, updates, close } = makeHarness(fake => ({
       ...fake,
       skills: [makeSkill({ name: 'tdd' })],
     }));
     await initialize(agent);
-    await newSession(agent);
+    const sessionId = await newSession(agent);
     updates.length = 0;
 
     requireFake(fakes).activateSkill('tdd');
@@ -1016,6 +1104,42 @@ describe('ACP.available_commands_update', () => {
         )
       ).toBe(true)
     );
+    expect(
+      updates.filter(
+        update => update.update.sessionUpdate === 'available_commands_update'
+      )
+    ).toEqual([
+      {
+        sessionId,
+        update: {
+          sessionUpdate: 'available_commands_update',
+          availableCommands: [
+            {
+              type: 'command',
+              name: 'clear',
+              description: 'Clears the context window',
+            },
+            {
+              type: 'command',
+              name: 'compact',
+              description:
+                'Summarizes the conversation to free context window space',
+            },
+            {
+              type: 'command',
+              name: 'effort',
+              description: 'Cycles the reasoning effort level',
+            },
+            {
+              type: 'command',
+              name: 'model',
+              description: 'Selects the model used for inference',
+            },
+            { type: 'command', name: 'tdd', description: 'Description of tdd' },
+          ],
+        },
+      },
+    ]);
     close();
   });
 });
@@ -1031,8 +1155,9 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/clear' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
-    expect(response.stopReason).toBe('end_turn');
+    expect(response.messageId).toBeTruthy();
     expect(fake.cleared).toBe(true);
     expect(fake.received).toEqual([]);
     expect(textChunksOf(updates)).toEqual([]);
@@ -1048,6 +1173,7 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/clear' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(
       updates.find(update => update.update.sessionUpdate === 'usage_update')
@@ -1057,7 +1183,7 @@ describe('ACP slash commands', () => {
   });
 
   it('compacts the context on /compact instead of submitting a prompt', async () => {
-    const { agent, fakes, close } = makeHarness();
+    const { agent, fakes, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
     const fake = requireFake(fakes);
@@ -1066,6 +1192,7 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/compact' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(fake.compacted).toBe(true);
     expect(fake.received).toEqual([]);
@@ -1073,7 +1200,7 @@ describe('ACP slash commands', () => {
   });
 
   it('treats an unrecognized slash prompt as an ordinary prompt', async () => {
-    const { agent, fakes, close } = makeHarness();
+    const { agent, fakes, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -1081,6 +1208,7 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/definitely-not-a-command' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     expect(requireFake(fakes).received).toEqual(['/definitely-not-a-command']);
     close();
@@ -1098,10 +1226,13 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/tdd' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const fake = requireFake(fakes);
     expect(fake.skills.find(skill => skill.name === 'tdd')?.active).toBe(true);
-    expect(textChunksOf(updates)).toEqual(['Using skill `tdd`']);
+    expect(noticesOf(updates)).toEqual([
+      { sessionUpdate: 'notice', severity: 'info', title: 'Using skill `tdd`' },
+    ]);
     close();
   });
 
@@ -1118,10 +1249,17 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/tdd' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const fake = requireFake(fakes);
     expect(fake.skills.find(skill => skill.name === 'tdd')?.active).toBe(false);
-    expect(textChunksOf(updates)).toEqual(['Deactivated skill `tdd`']);
+    expect(noticesOf(updates)).toEqual([
+      {
+        sessionUpdate: 'notice',
+        severity: 'info',
+        title: 'Deactivated skill `tdd`',
+      },
+    ]);
     close();
   });
 
@@ -1134,10 +1272,17 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/effort high' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const fake = requireFake(fakes);
     expect(fake.reasoningEffort).toBe(ReasoningEffort.HIGH);
-    expect(textChunksOf(updates)).toEqual(['Reasoning effort set to `high`']);
+    expect(noticesOf(updates)).toEqual([
+      {
+        sessionUpdate: 'notice',
+        severity: 'info',
+        title: 'Reasoning effort set to `high`',
+      },
+    ]);
     close();
   });
 
@@ -1150,10 +1295,17 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/effort' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const fake = requireFake(fakes);
     expect(fake.reasoningEffort).toBe(ReasoningEffort.HIGH);
-    expect(textChunksOf(updates)).toEqual(['Reasoning effort set to `high`']);
+    expect(noticesOf(updates)).toEqual([
+      {
+        sessionUpdate: 'notice',
+        severity: 'info',
+        title: 'Reasoning effort set to `high`',
+      },
+    ]);
     close();
   });
 
@@ -1166,10 +1318,17 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/effort bogus' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const fake = requireFake(fakes);
     expect(fake.reasoningEffort).toBe(ReasoningEffort.MEDIUM);
-    expect(textChunksOf(updates)).toEqual(['Unknown reasoning effort `bogus`']);
+    expect(noticesOf(updates)).toEqual([
+      {
+        sessionUpdate: 'notice',
+        severity: 'error',
+        title: 'Unknown reasoning effort `bogus`',
+      },
+    ]);
     close();
   });
 
@@ -1182,10 +1341,17 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/model openai/gpt-6-luna' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const fake = requireFake(fakes);
     expect(fake.model.id).toBe('openai/gpt-6-luna');
-    expect(textChunksOf(updates)).toEqual(['Model set to `GPT-6 Luna Fast`']);
+    expect(noticesOf(updates)).toEqual([
+      {
+        sessionUpdate: 'notice',
+        severity: 'info',
+        title: 'Model set to `GPT-6 Luna Fast`',
+      },
+    ]);
     close();
   });
 
@@ -1198,10 +1364,37 @@ describe('ACP slash commands', () => {
       sessionId,
       prompt: [{ type: 'text', text: '/model bogus/model' }],
     });
+    await awaitTurnEnd(updates, sessionId);
 
     const fake = requireFake(fakes);
     expect(fake.model.id).toBe('fake-model');
-    expect(textChunksOf(updates)).toEqual(['Unknown model `bogus/model`']);
+    expect(noticesOf(updates)).toEqual([
+      {
+        sessionUpdate: 'notice',
+        severity: 'error',
+        title: 'Unknown model `bogus/model`',
+      },
+    ]);
     close();
+  });
+});
+
+describe('ACP.shutdown', () => {
+  it('closes the live connection so the client stops being served', async () => {
+    const { acp, agent, close } = makeHarness();
+    await initialize(agent);
+
+    acp.shutdown();
+
+    await expect(
+      agent.request('session/new', { cwd: TEST_CWD, mcpServers: [] })
+    ).rejects.toThrow();
+    close();
+  });
+
+  it('is a no-op when no connection is live', () => {
+    const acp = new Acp();
+
+    expect(() => acp.shutdown()).not.toThrow();
   });
 });

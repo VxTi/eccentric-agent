@@ -1,4 +1,4 @@
-import { ndJsonStream } from '@agentclientprotocol/sdk';
+import { ndJsonStream } from '@agentclientprotocol/sdk/experimental/v2';
 import { Readable, Writable } from 'node:stream';
 import { loadEnv } from '@eccentric-agent/utils';
 import { serve } from './serve-agent';

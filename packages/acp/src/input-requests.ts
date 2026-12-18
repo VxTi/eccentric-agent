@@ -1,18 +1,19 @@
 import {
-  type AgentContext,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
-  type ElicitationCapabilities,
   type ElicitationPropertySchema,
   type ElicitationSchema,
   type EnumOption,
-} from '@agentclientprotocol/sdk';
+  type PermissionOption,
+  type RequestPermissionResponse,
+  type SendRequestOptions,
+} from '@agentclientprotocol/sdk/experimental/v2';
 import {
   FREE_TEXT_INPUT_ID,
   type CancelledOptionResult,
   type InputOption,
   type SelectedInputOptionResult,
-  type Session,
+  type SessionRef,
   type ToolSelectionOption,
   type UserInputRequest,
 } from '@eccentric-agent/core';
@@ -25,6 +26,7 @@ import {
 } from '@vxti/typed';
 import { logSession } from './logger';
 import { toPermissionOption } from './update-mapper';
+import { type ElicitationCapability } from './types';
 
 export type InputResponseOptions =
   | NonEmptyArray<SelectedInputOptionResult>
@@ -41,22 +43,77 @@ type AcceptedElicitation = Extract<
   { action: 'accept' }
 >;
 
+/** The client surface the input requests go out on, structurally: both
+ *  protocol versions' `AgentContext` satisfy it, so the same answering
+ *  plumbing serves every version. The replies are re-typed at the two call
+ *  sites — the elicitation wire shapes are declared identical in both
+ *  versions, and the permission outcome is too. */
+export interface InputRequestClient {
+  request<Response = unknown>(
+    method: string,
+    params: unknown,
+    options?: SendRequestOptions
+  ): Promise<Response>;
+}
+
+/** Builds the `session/request_permission` payload for a tool-gated request.
+ *  This is the version seam: v2 sends the `title` and the identified
+ *  `subject`, v1 sends the announced tool call itself (`toolCall:
+ *  ToolCallUpdate`). The permission options are mapped before the builder
+ *  runs — `PermissionOption` is identical in both versions. */
+export type PermissionPayloadBuilder = (
+  session: SessionRef,
+  request: UserInputRequest<ToolSelectionOption>,
+  permissionOptions: PermissionOption[]
+) => unknown;
+
+/** The v2 payload: the request's own title describes the call, and the
+ *  subject applies the identified tool call to the client's records — the
+ *  call itself is already announced through its own tool-call updates, so
+ *  only the id is needed here. */
+const toV2PermissionPayload: PermissionPayloadBuilder = (
+  session,
+  request,
+  permissionOptions
+) => ({
+  sessionId: session.sessionId,
+  title: request.title ?? 'Permission required',
+  subject: { type: 'tool_call', toolCall: { toolCallId: request.toolCallId } },
+  options: permissionOptions,
+});
+
+/** What answering an input request needs beyond the request itself. */
+export interface AnswerInputRequestOptions {
+  /** The client's form-elicitation capability, when advertised at
+   *  `initialize`. */
+  elicitation?: ElicitationCapability;
+  /** The owning turn's abort signal: aborting it sends `$/cancel_request`
+   *  for the pending request (v2 §7) and rejects the pending promise with
+   *  `-32800`, which lands here as the same cancelled answer. */
+  cancellationSignal?: AbortSignal;
+  /** The `session/request_permission` payload builder; defaults to the v2
+   *  shape. */
+  toPermissionPayload?: PermissionPayloadBuilder;
+}
+
 /** Answers a core `REQUEST_INPUT` over ACP. A request that gates a tool call
  *  maps to `session/request_permission`. Any other request maps to
  *  `elicitation/create` when the client advertised form elicitation, and is
  *  reported as cancelled otherwise — core treats a cancellation as a denial,
  *  so the turn always continues either way. */
 export async function answerInputRequest(
-  client: AgentContext,
-  session: Session,
+  client: InputRequestClient,
+  session: SessionRef,
   request: UserInputRequest,
-  elicitation?: ElicitationCapabilities
+  options: AnswerInputRequestOptions = {}
 ): Promise<InputResponseOptions> {
+  const { elicitation, cancellationSignal } = options;
   if (isNotNil(request.toolCallId)) {
     return requestPermissionFromClient(
       client,
       session,
-      request as UserInputRequest<ToolSelectionOption>
+      request as UserInputRequest<ToolSelectionOption>,
+      options
     );
   }
   if (isNil(elicitation?.form)) {
@@ -69,9 +126,13 @@ export async function answerInputRequest(
     return CANCELLED_INPUT;
   }
   try {
-    const reply = await client.request(
+    const reply = await client.request<CreateElicitationResponse>(
       'elicitation/create',
-      toElicitationRequest(session, request)
+      toElicitationRequest(session, request),
+      // `stopWaitingOnCancel` turns the abort into an immediate `-32800`
+      // rejection instead of leaving the turn waiting on a user who will
+      // never answer cancelled work.
+      { cancellationSignal, stopWaitingOnCancel: true }
     );
     logSession(
       session.sessionId,
@@ -99,11 +160,12 @@ export async function answerInputRequest(
  *  answered that way is reported as cancelled, which core treats as a
  *  denial, so the turn always continues. */
 export async function requestPermissionFromClient(
-  client: AgentContext,
-  session: Session,
-  request: UserInputRequest<ToolSelectionOption>
+  client: InputRequestClient,
+  session: SessionRef,
+  request: UserInputRequest<ToolSelectionOption>,
+  options: AnswerInputRequestOptions = {}
 ): Promise<InputResponseOptions> {
-  const { toolCallId, options } = request;
+  const { toolCallId, options: requestOptions } = request;
   if (isNil(toolCallId)) {
     logSession(
       session.sessionId,
@@ -113,12 +175,36 @@ export async function requestPermissionFromClient(
     );
     return CANCELLED_INPUT;
   }
+  const toPermissionPayload =
+    options.toPermissionPayload ?? toV2PermissionPayload;
   try {
-    const { outcome } = await client.request('session/request_permission', {
-      sessionId: session.sessionId,
-      toolCall: { toolCallId },
-      options: options.map(toPermissionOption),
-    });
+    const { outcome } = await client.request<RequestPermissionResponse>(
+      'session/request_permission',
+      toPermissionPayload(
+        session,
+        request,
+        requestOptions.map(toPermissionOption)
+      ),
+      // Same contract as the elicitation path: the abort sends
+      // `$/cancel_request` and stops the wait (v2 §7).
+      {
+        cancellationSignal: options.cancellationSignal,
+        stopWaitingOnCancel: true,
+      }
+    );
+    if (outcome.outcome !== 'selected') {
+      logSession(
+        session.sessionId,
+        'session/request_permission',
+        'sessionId',
+        session.sessionId,
+        'toolCallId',
+        toolCallId,
+        'outcome',
+        outcome.outcome
+      );
+      return CANCELLED_INPUT;
+    }
     logSession(
       session.sessionId,
       'session/request_permission',
@@ -127,10 +213,9 @@ export async function requestPermissionFromClient(
       'toolCallId',
       toolCallId,
       'outcome',
-      outcome.outcome === 'selected' ? outcome.optionId : outcome.outcome
+      outcome.optionId
     );
-    if (outcome.outcome === 'cancelled') return CANCELLED_INPUT;
-    const selected = options.find(
+    const selected = requestOptions.find(
       option => option.value === (outcome.optionId as ToolSelectionOption)
     );
     return isNil(selected) ? CANCELLED_INPUT : [selected];
@@ -153,7 +238,7 @@ export async function requestPermissionFromClient(
  *  single-choice request becomes a select property, `allowMultiple` a
  *  multi-select, and `allowTextInput` an additional free-text property. */
 function toElicitationRequest(
-  session: Session,
+  session: SessionRef,
   request: UserInputRequest
 ): CreateElicitationRequest {
   const properties: Record<string, ElicitationPropertySchema> = {};

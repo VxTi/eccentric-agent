@@ -20,6 +20,12 @@ export class Session {
     return this.agent.sessionId;
   }
 
+  /** Whether a turn is queued or running; queued turns have not started, so
+   *  this reports pending foreground work, not necessarily running work. */
+  public get hasPendingTurns(): boolean {
+    return this._pendingTurns.size > 0;
+  }
+
   constructor({
     agent,
     lifetimeController,
@@ -32,7 +38,8 @@ export class Session {
   }
 
   /** Serializes a turn behind the session's live turn chain; concurrent turns
-   *  never interleave and a failing turn does not break the chain. */
+   *  never interleave and a failing turn does not break the chain. Awaiting
+   *  the returned promise implies the turn is no longer pending. */
   public enqueueTurn<T>(
     work: (turn: AbortController) => Promise<T>
   ): Promise<T> {
@@ -40,10 +47,8 @@ export class Session {
     this._pendingTurns.add(turn);
     const run = this._turnChain.then(() => work(turn));
     // Keep the chain alive even when a turn fails, so later turns still run.
-    this._turnChain = run
-      .catch(() => undefined)
-      .finally(() => this._pendingTurns.delete(turn));
-    return run;
+    this._turnChain = run.catch(() => undefined);
+    return run.finally(() => this._pendingTurns.delete(turn));
   }
 
   /** Interrupts every live turn, queued ones included; a turn sent after the
@@ -85,6 +90,19 @@ export class SessionManager {
 
   public get(sessionId: string): Optional<Session> {
     return optional(this._sessions.get(sessionId));
+  }
+
+  /** The sessions the manager currently holds. Read-only view for consumers
+   *  that enumerate sessions (e.g. a protocol `session/list` handler). */
+  public list(): Session[] {
+    return [...this._sessions.values()];
+  }
+
+  /** Tears one session down and drops it from the registry; an unknown
+   *  sessionId leaves the registry unchanged. */
+  public teardown(sessionId: string): void {
+    this._sessions.get(sessionId)?.lifetimeController.abort();
+    this._sessions.delete(sessionId);
   }
 
   /** Tears every session down once the client connection is gone. */

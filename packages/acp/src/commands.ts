@@ -1,7 +1,7 @@
 import {
   type AgentContext,
   type AvailableCommand,
-} from '@agentclientprotocol/sdk';
+} from '@agentclientprotocol/sdk/experimental/v2';
 import {
   AgentEvents,
   ConfigKey,
@@ -24,12 +24,30 @@ import {
 import { isNil } from '@vxti/typed';
 import { logSession } from './logger';
 
-/** The commands advertised to the client for a session: the agent-level
- *  commands shared with the TUI plus one command per toggleable skill. */
+/** A session command as the versions share it: v2's `AvailableCommand` adds
+ *  the `type: 'command'` discriminator on top. */
+export interface AgentCommand {
+  name: string;
+  description: string;
+}
+
+/** The commands advertised to the client for a session, version-neutrally:
+ *  the agent-level commands shared with the TUI plus one command per
+ *  toggleable skill. */
+export function toAgentCommands(agent: AgentBase): AgentCommand[] {
+  return getAgentCommands(agent).map(({ name, description }) => ({
+    name,
+    description,
+  }));
+}
+
+/** The commands advertised to the client for a session, in the v2 wire
+ *  shape. */
 export function toAvailableCommands(agent: AgentBase): AvailableCommand[] {
-  return getAgentCommands(agent).map(command => ({
-    name: command.name,
-    description: command.description,
+  return toAgentCommands(agent).map(command => ({
+    ...command,
+    // v2 entries carry a `type` discriminator in their serialized form.
+    type: 'command' as const,
   }));
 }
 

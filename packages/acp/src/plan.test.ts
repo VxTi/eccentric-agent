@@ -2,12 +2,11 @@ import {
   client,
   type AnyMessage,
   type ClientApp,
-  type ClientCapabilities,
   type ClientContext,
-  type Plan,
   type PlanEntry,
-  type SessionNotification,
-} from '@agentclientprotocol/sdk';
+  type PlanUpdate,
+  type UpdateSessionNotification,
+} from '@agentclientprotocol/sdk/experimental/v2';
 import { type Agent } from '@eccentric-agent/core';
 import { DeferredTaskStatus } from '@eccentric-agent/utils';
 import {
@@ -33,11 +32,12 @@ const TEST_CWD = '/tmp/acp-plan-test-cwd';
 beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
 
-const PLAN_ONLY: ClientCapabilities = { plan: {} };
+/** The plan updates this agent sends are always `items` plans. */
+type ItemsPlanUpdate = Extract<PlanUpdate['plan'], { type: 'items' }>;
 
 interface Harness {
   agent: ClientContext;
-  updates: SessionNotification[];
+  updates: UpdateSessionNotification[];
   fakes: FakeAgent[];
   close: () => void;
 }
@@ -91,7 +91,7 @@ function makeHarness(
     },
   });
 
-  const updates: SessionNotification[] = [];
+  const updates: UpdateSessionNotification[] = [];
   const clientApp = client({ name: 'test-client' });
   clientApp.onNotification('session/update', ctx => {
     updates.push(ctx.params);
@@ -101,14 +101,10 @@ function makeHarness(
   return { agent: pipe.agent, updates, fakes, close: pipe.close };
 }
 
-async function initialize(
-  agent: ClientContext,
-  clientCapabilities?: ClientCapabilities
-): Promise<void> {
+async function initialize(agent: ClientContext): Promise<void> {
   await agent.request('initialize', {
-    protocolVersion: 1,
-    clientInfo: { name: 'test-client', version: '1.0.0' },
-    ...(clientCapabilities ? { clientCapabilities } : {}),
+    protocolVersion: 2,
+    info: { name: 'test-client', version: '1.0.0' },
   });
 }
 
@@ -120,20 +116,66 @@ async function newSession(agent: ClientContext): Promise<string> {
   return response.sessionId;
 }
 
-async function prompt(agent: ClientContext, sessionId: string): Promise<void> {
+type StateUpdateUpdate = Extract<
+  UpdateSessionNotification['update'],
+  { sessionUpdate: 'state_update' }
+>;
+
+function stateUpdatesOf(
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): StateUpdateUpdate[] {
+  return updates
+    .filter(update => update.sessionId === sessionId)
+    .map(update => update.update)
+    .filter(
+      (update): update is StateUpdateUpdate =>
+        update.sessionUpdate === 'state_update'
+    );
+}
+
+/** The insertion ack resolves before the turn finishes: the turn's last
+ *  update is its final idle snapshot, so waiting for it keeps assertions
+ *  about the turn's traffic deterministic. */
+async function awaitTurnEnd(
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): Promise<void> {
+  await vi.waitFor(() =>
+    expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
+  );
+}
+
+async function prompt(
+  agent: ClientContext,
+  updates: UpdateSessionNotification[],
+  sessionId: string
+): Promise<void> {
   await agent.request('session/prompt', {
     sessionId,
     prompt: [{ type: 'text', text: 'hi' }],
   });
+  await awaitTurnEnd(updates, sessionId);
 }
 
 function planUpdatesOf(
-  updates: SessionNotification[]
-): Array<SessionNotification & { update: Plan }> {
+  updates: UpdateSessionNotification[]
+): Array<
+  UpdateSessionNotification & { update: PlanUpdate & { plan: ItemsPlanUpdate } }
+> {
   return updates.filter(
-    (update): update is SessionNotification & { update: Plan } =>
-      update.update.sessionUpdate === 'plan'
+    (
+      update
+    ): update is UpdateSessionNotification & {
+      update: PlanUpdate & { plan: ItemsPlanUpdate };
+    } => update.update.sessionUpdate === 'plan_update'
   );
+}
+
+function planRemovalsOf(updates: UpdateSessionNotification[]) {
+  return updates
+    .filter(update => update.update.sessionUpdate === 'plan_removed')
+    .map(update => update.update);
 }
 
 function entry(
@@ -171,22 +213,60 @@ describe('ACP plan updates', () => {
       ],
     }));
 
-    await initialize(agent, PLAN_ONLY);
+    await initialize(agent);
     const sessionId = await newSession(agent);
-    await prompt(agent, sessionId);
+    await prompt(agent, updates, sessionId);
 
     const planUpdates = planUpdatesOf(updates);
-    expect(planUpdates).toHaveLength(5);
+    expect(planUpdates).toHaveLength(4);
     for (const update of planUpdates) {
       expect(update.sessionId).toBe(sessionId);
-      expect(update.update.sessionUpdate).toBe('plan');
+      expect(update.update.plan.type).toBe('items');
     }
-    expect(planUpdates.map(update => update.update.entries)).toEqual([
+    expect(planUpdates.map(update => update.update.plan.entries)).toEqual([
       [entry(GOAL_A, 'pending'), entry(GOAL_B, 'pending')],
       [entry(GOAL_A, 'in_progress'), entry(GOAL_B, 'pending')],
       [entry(GOAL_A, 'completed'), entry(GOAL_B, 'in_progress')],
       [entry(GOAL_A, 'completed'), entry(GOAL_B, 'completed')],
-      [],
+    ]);
+    // One delegate batch is one board: every snapshot of the batch addresses
+    // the same planId, and the settled board is removed by that id.
+    expect(planUpdates.map(update => update.update.plan.planId)).toEqual([
+      'deferred-batch',
+      'deferred-batch',
+      'deferred-batch',
+      'deferred-batch',
+    ]);
+    expect(planRemovalsOf(updates)).toEqual([
+      { sessionUpdate: 'plan_removed', planId: 'deferred-batch' },
+    ]);
+    close();
+  });
+
+  it('removes a board a cancelled turn leaves open', async () => {
+    const { agent, updates, close } = makeHarness(fake => ({
+      ...fake,
+      deferred: [
+        {
+          a: { goal: GOAL_A, status: DeferredTaskStatus.PENDING },
+          b: { goal: GOAL_B, status: DeferredTaskStatus.PENDING },
+        },
+      ],
+      hold: true,
+    }));
+
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: 'hi' }],
+    });
+    await vi.waitFor(() => expect(planUpdatesOf(updates)).toHaveLength(1));
+    await agent.notify('session/cancel', { sessionId });
+    await awaitTurnEnd(updates, sessionId);
+
+    expect(planRemovalsOf(updates)).toEqual([
+      { sessionUpdate: 'plan_removed', planId: 'deferred-batch' },
     ]);
     close();
   });
@@ -207,36 +287,19 @@ describe('ACP plan updates', () => {
       ],
     }));
 
-    await initialize(agent, PLAN_ONLY);
+    await initialize(agent);
     const sessionId = await newSession(agent);
-    await prompt(agent, sessionId);
+    await prompt(agent, updates, sessionId);
 
     const planUpdates = planUpdatesOf(updates);
-    expect(planUpdates).toHaveLength(2);
-    expect(planUpdates[0]?.update.entries).toEqual([
+    expect(planUpdates).toHaveLength(1);
+    expect(planUpdates[0]?.update.plan.entries).toEqual([
       entry(GOAL_A, 'completed', `${GOAL_A} — ${report}`),
       entry(GOAL_B, 'completed'),
     ]);
-    expect(planUpdates[1]?.update.entries).toEqual([]);
-    close();
-  });
-
-  it('sends no plan updates to a client without the plan capability', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
-      deferred: [
-        {
-          a: { goal: GOAL_A, status: DeferredTaskStatus.PENDING },
-          b: { goal: GOAL_B, status: DeferredTaskStatus.SUCCEEDED },
-        },
-      ],
-    }));
-
-    await initialize(agent);
-    const sessionId = await newSession(agent);
-    await prompt(agent, sessionId);
-
-    expect(planUpdatesOf(updates)).toEqual([]);
+    expect(planRemovalsOf(updates)).toEqual([
+      { sessionUpdate: 'plan_removed', planId: 'deferred-batch' },
+    ]);
     close();
   });
 });

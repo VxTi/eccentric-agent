@@ -4,8 +4,8 @@ import {
   type AnyMessage,
   type ClientApp,
   type ClientContext,
-  type SessionNotification,
-} from '@agentclientprotocol/sdk';
+  type UpdateSessionNotification,
+} from '@agentclientprotocol/sdk/experimental/v2';
 import {
   ConfigKey,
   DEFAULT_MODEL,
@@ -45,6 +45,11 @@ afterEach(teardownApplicationLogFixture);
 class FakeAgent extends EventEmitter {
   readonly sessionId: string;
   private readonly _config = new Map<ConfigKey, unknown>();
+
+  /** `session/new` reads the advertised command list, built from skills. */
+  get skills(): [] {
+    return [];
+  }
 
   constructor({
     signal,
@@ -100,7 +105,7 @@ class FakeAgent extends EventEmitter {
 interface Harness {
   acp: Acp;
   agent: ClientContext;
-  updates: SessionNotification[];
+  updates: UpdateSessionNotification[];
   fakes: FakeAgent[];
   close: () => void;
 }
@@ -153,7 +158,7 @@ function makeHarness(): Harness {
     },
   });
 
-  const updates: SessionNotification[] = [];
+  const updates: UpdateSessionNotification[] = [];
   const clientApp = client({ name: 'test-client' });
   clientApp.onNotification('session/update', ctx => {
     updates.push(ctx.params);
@@ -170,14 +175,10 @@ function makeHarness(): Harness {
   };
 }
 
-async function initialize(
-  agent: ClientContext,
-  capabilities: Record<string, unknown> | undefined
-): Promise<void> {
+async function initialize(agent: ClientContext): Promise<void> {
   await agent.request('initialize', {
-    protocolVersion: 1,
-    clientInfo: { name: 'test-client', version: '1.0.0' },
-    ...(capabilities === undefined ? {} : { clientCapabilities: capabilities }),
+    protocolVersion: 2,
+    info: { name: 'test-client', version: '1.0.0' },
   });
 }
 
@@ -189,28 +190,24 @@ async function newSession(agent: ClientContext): Promise<string> {
   return response.sessionId;
 }
 
-function configOptionUpdatesOf(updates: SessionNotification[]) {
+function configOptionUpdatesOf(updates: UpdateSessionNotification[]) {
   return updates
     .map(update => update.update)
     .filter(
       (
         update
       ): update is Extract<
-        SessionNotification['update'],
+        UpdateSessionNotification['update'],
         { sessionUpdate: 'config_option_update' }
       > => update.sessionUpdate === 'config_option_update'
     );
 }
 
-const CONFIG_CAPABILITY = {
-  session: { configOptions: { boolean: {} } },
-};
-
 describe('ACP config options', () => {
   describe('session/new', () => {
-    it('returns the model, reasoning effort and auto-approve options for a capable client', async () => {
+    it('returns the model, reasoning effort and auto-approve options to every client', async () => {
       const { agent, close } = makeHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
+      await initialize(agent);
 
       const response = await agent.request('session/new', {
         cwd: TEST_CWD,
@@ -225,7 +222,7 @@ describe('ACP config options', () => {
       );
       expect(response.configOptions).toEqual([
         {
-          id: 'model',
+          configId: 'model',
           name: 'Model',
           category: 'model',
           type: 'select',
@@ -236,7 +233,7 @@ describe('ACP config options', () => {
           })),
         },
         {
-          id: 'reasoning_effort',
+          configId: 'reasoning_effort',
           name: 'Reasoning effort',
           category: 'thought_level',
           type: 'select',
@@ -252,41 +249,13 @@ describe('ACP config options', () => {
           ],
         },
         {
-          id: 'auto_approve',
+          configId: 'auto_approve',
           name: 'Auto-approve',
           type: 'boolean',
+          description: 'Run tool calls without asking for approval.',
           currentValue: false,
         },
       ]);
-      close();
-    });
-
-    it('omits the boolean option when the client did not advertise boolean support', async () => {
-      const { agent, close } = makeHarness();
-      await initialize(agent, { session: { configOptions: {} } });
-
-      const response = await agent.request('session/new', {
-        cwd: TEST_CWD,
-        mcpServers: [],
-      });
-
-      expect(response.configOptions?.map(option => option.id)).toEqual([
-        'model',
-        'reasoning_effort',
-      ]);
-      close();
-    });
-
-    it('returns no config options for a client without the capability', async () => {
-      const { agent, close } = makeHarness();
-      await initialize(agent, undefined);
-
-      const response = await agent.request('session/new', {
-        cwd: TEST_CWD,
-        mcpServers: [],
-      });
-
-      expect(response.configOptions).toBeUndefined();
       close();
     });
   });
@@ -294,19 +263,20 @@ describe('ACP config options', () => {
   describe('session/set_config_option', () => {
     it('applies a model selection to the agent and echoes it in the response', async () => {
       const { agent, fakes, close } = makeHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
+      await initialize(agent);
       const sessionId = await newSession(agent);
 
       const response = await agent.request('session/set_config_option', {
         sessionId,
         configId: 'model',
+        type: 'id',
         value: 'anthropic/claude-opus-4.6',
       });
 
       const fake = fakes[0];
       expect(fake).toBeDefined();
       expect(
-        response.configOptions.find(option => option.id === 'model')
+        response.configOptions.find(option => option.configId === 'model')
       ).toMatchObject({ currentValue: 'anthropic/claude-opus-4.6' });
       expect(fake!.model.id).toBe('anthropic/claude-opus-4.6');
       close();
@@ -314,19 +284,22 @@ describe('ACP config options', () => {
 
     it('applies a reasoning effort selection to the agent and echoes it in the response', async () => {
       const { agent, fakes, close } = makeHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
+      await initialize(agent);
       const sessionId = await newSession(agent);
 
       const response = await agent.request('session/set_config_option', {
         sessionId,
         configId: 'reasoning_effort',
+        type: 'id',
         value: 'high',
       });
 
       const fake = fakes[0];
       expect(fake).toBeDefined();
       expect(
-        response.configOptions.find(option => option.id === 'reasoning_effort')
+        response.configOptions.find(
+          option => option.configId === 'reasoning_effort'
+        )
       ).toMatchObject({ currentValue: 'high' });
       expect(fake!.reasoningEffort).toBe('high');
       close();
@@ -334,7 +307,7 @@ describe('ACP config options', () => {
 
     it('applies the auto-approve toggle to the agent and echoes it in the response', async () => {
       const { agent, fakes, close } = makeHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
+      await initialize(agent);
       const sessionId = await newSession(agent);
 
       const response = await agent.request('session/set_config_option', {
@@ -347,20 +320,101 @@ describe('ACP config options', () => {
       const fake = fakes[0];
       expect(fake).toBeDefined();
       expect(
-        response.configOptions.find(option => option.id === 'auto_approve')
+        response.configOptions.find(
+          option => option.configId === 'auto_approve'
+        )
       ).toMatchObject({ currentValue: true });
       expect(fake!.autoApprove).toBe(true);
       close();
     });
 
+    it('rejects a boolean payload for a select option with invalid params', async () => {
+      const { agent, close } = makeHarness();
+      await initialize(agent);
+      const sessionId = await newSession(agent);
+
+      await expect(
+        agent.request('session/set_config_option', {
+          sessionId,
+          configId: 'reasoning_effort',
+          type: 'boolean',
+          value: true,
+        })
+      ).rejects.toMatchObject({ code: -32602 });
+
+      close();
+    });
+
+    it('rejects a value-id payload for the boolean option with invalid params', async () => {
+      const { agent, fakes, close } = makeHarness();
+      await initialize(agent);
+      const sessionId = await newSession(agent);
+
+      await expect(
+        agent.request('session/set_config_option', {
+          sessionId,
+          configId: 'auto_approve',
+          type: 'id',
+          value: 'on',
+        })
+      ).rejects.toMatchObject({ code: -32602 });
+
+      expect(fakes[0]!.autoApprove).toBe(false);
+      close();
+    });
+
+    it('rejects an unknown option id with invalid params', async () => {
+      const { agent, close } = makeHarness();
+      await initialize(agent);
+      const sessionId = await newSession(agent);
+
+      await expect(
+        agent.request('session/set_config_option', {
+          sessionId,
+          configId: 'ignored_files',
+          type: 'id',
+          value: 'node_modules',
+        })
+      ).rejects.toMatchObject({ code: -32602 });
+
+      close();
+    });
+
+    it('rejects an unknown select value with invalid params', async () => {
+      const { agent, close } = makeHarness();
+      await initialize(agent);
+      const sessionId = await newSession(agent);
+
+      await expect(
+        agent.request('session/set_config_option', {
+          sessionId,
+          configId: 'model',
+          type: 'id',
+          value: 'not-a-model',
+        })
+      ).rejects.toMatchObject({ code: -32602 });
+
+      await expect(
+        agent.request('session/set_config_option', {
+          sessionId,
+          configId: 'reasoning_effort',
+          type: 'id',
+          value: 'ultra',
+        })
+      ).rejects.toMatchObject({ code: -32602 });
+
+      close();
+    });
+
     it('emits a config_option_update carrying the new full option set', async () => {
       const { agent, updates, close } = makeHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
+      await initialize(agent);
       const sessionId = await newSession(agent);
 
       await agent.request('session/set_config_option', {
         sessionId,
         configId: 'reasoning_effort',
+        type: 'id',
         value: 'low',
       });
 
@@ -371,102 +425,11 @@ describe('ACP config options', () => {
       expect(update).toMatchObject({
         sessionUpdate: 'config_option_update',
         configOptions: [
-          { id: 'model', type: 'select' },
-          { id: 'reasoning_effort', type: 'select', currentValue: 'low' },
-          { id: 'auto_approve', type: 'boolean', currentValue: false },
+          { configId: 'model', type: 'select' },
+          { configId: 'reasoning_effort', type: 'select', currentValue: 'low' },
+          { configId: 'auto_approve', type: 'boolean', currentValue: false },
         ],
       });
-      close();
-    });
-
-    it('rejects an unknown option id with invalid params', async () => {
-      const { agent, close } = makeHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
-      const sessionId = await newSession(agent);
-
-      await expect(
-        agent.request('session/set_config_option', {
-          sessionId,
-          configId: 'ignored_files',
-          value: ['node_modules'],
-        })
-      ).rejects.toMatchObject({ code: -32602 });
-
-      close();
-    });
-
-    it('rejects an unknown select value with invalid params', async () => {
-      const { agent, close } = makeHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
-      const sessionId = await newSession(agent);
-
-      await expect(
-        agent.request('session/set_config_option', {
-          sessionId,
-          configId: 'model',
-          value: 'not-a-model',
-        })
-      ).rejects.toMatchObject({ code: -32602 });
-
-      await expect(
-        agent.request('session/set_config_option', {
-          sessionId,
-          configId: 'reasoning_effort',
-          value: 'ultra',
-        })
-      ).rejects.toMatchObject({ code: -32602 });
-
-      close();
-    });
-
-    it('rejects a boolean payload for a select option with invalid params', async () => {
-      const { agent, close } = makeHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
-      const sessionId = await newSession(agent);
-
-      await expect(
-        agent.request('session/set_config_option', {
-          sessionId,
-          configId: 'reasoning_effort',
-          type: 'boolean',
-          value: true,
-        })
-      ).rejects.toMatchObject({ code: -32602 });
-
-      close();
-    });
-
-    it('rejects setting the boolean option without boolean capability', async () => {
-      const { agent, close } = makeHarness();
-      await initialize(agent, { session: { configOptions: {} } });
-      const sessionId = await newSession(agent);
-
-      await expect(
-        agent.request('session/set_config_option', {
-          sessionId,
-          configId: 'auto_approve',
-          type: 'boolean',
-          value: true,
-        })
-      ).rejects.toMatchObject({ code: -32602 });
-
-      close();
-    });
-
-    it('rejects set_config_option for a client without the capability', async () => {
-      const { agent, updates, close } = makeHarness();
-      await initialize(agent, undefined);
-      const sessionId = await newSession(agent);
-
-      await expect(
-        agent.request('session/set_config_option', {
-          sessionId,
-          configId: 'model',
-          value: 'anthropic/claude-opus-4.6',
-        })
-      ).rejects.toMatchObject({ code: -32602 });
-
-      expect(updates).toEqual([]);
       close();
     });
   });
@@ -474,7 +437,7 @@ describe('ACP config options', () => {
   describe('config change forwarding', () => {
     it('forwards a MODEL_CHANGE raised outside a request as config_option_update', async () => {
       const { agent, fakes, updates, close } = makeHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
+      await initialize(agent);
       const sessionId = await newSession(agent);
 
       const model = getModelCatalog().find(
@@ -489,21 +452,9 @@ describe('ACP config options', () => {
       expect(updates[0]!.sessionId).toBe(sessionId);
       expect(
         configOptionUpdatesOf(updates)[0]!.configOptions.find(
-          option => option.id === 'model'
+          option => option.configId === 'model'
         )
       ).toMatchObject({ currentValue: 'xai/grok-4' });
-      close();
-    });
-
-    it('sends no config_option_update to a client without the capability', async () => {
-      const { agent, fakes, updates, close } = makeHarness();
-      await initialize(agent, undefined);
-      await newSession(agent);
-
-      fakes[0]!.setConfigValue(ConfigKey.AUTO_APPROVE, true);
-      fakes[0]!.model = DEFAULT_MODEL;
-
-      expect(updates).toEqual([]);
       close();
     });
   });
@@ -542,7 +493,7 @@ describe('ACP config options', () => {
 
     it('changes the model used by the next turn', async () => {
       const { agent, close } = realAgentHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
+      await initialize(agent);
       const sessionId = await newSession(agent);
       await agent.request('session/prompt', {
         sessionId,
@@ -554,6 +505,7 @@ describe('ACP config options', () => {
       await agent.request('session/set_config_option', {
         sessionId,
         configId: 'model',
+        type: 'id',
         value: 'anthropic/claude-opus-4.6',
       });
       await agent.request('session/prompt', {
@@ -568,7 +520,7 @@ describe('ACP config options', () => {
 
     it('changes the streamText reasoning effort of the next turn', async () => {
       const { agent, close } = realAgentHarness();
-      await initialize(agent, CONFIG_CAPABILITY);
+      await initialize(agent);
       const sessionId = await newSession(agent);
       await agent.request('session/prompt', {
         sessionId,
@@ -580,6 +532,7 @@ describe('ACP config options', () => {
       await agent.request('session/set_config_option', {
         sessionId,
         configId: 'reasoning_effort',
+        type: 'id',
         value: 'high',
       });
       await agent.request('session/prompt', {
