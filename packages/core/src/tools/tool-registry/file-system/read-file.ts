@@ -15,6 +15,7 @@ const MIN_LINE_NUMBER_OFFSET = 1;
 
 export const readFile = createTool({
   internalName: 'read_file',
+  acpKind: 'read',
   name: 'Read file',
   description:
     'Read one whole UTF-8 file off disk. One string back. Each line prefixed by its 1-based' +

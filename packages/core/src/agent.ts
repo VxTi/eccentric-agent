@@ -39,6 +39,7 @@ import {
 import { contextCompactionNotice } from './context-compaction';
 import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
 import { toolRegistry } from './tools/registry';
+import type { SessionMcpServer } from './mcp/registry';
 
 const STREAMING_LINES_PER_SECOND = 10;
 const STREAMING_LINES_INTERVAL_MS = 1000 / STREAMING_LINES_PER_SECOND;
@@ -61,6 +62,7 @@ interface AgentProps {
   cwd: string;
   gitIgnore?: Set<string>;
   sessionId?: string;
+  mcpServers?: SessionMcpServer[];
 }
 
 export class Agent extends AgentBase {
@@ -74,8 +76,9 @@ export class Agent extends AgentBase {
     signal,
     gitIgnore = new Set(),
     cwd,
+    mcpServers,
   }: AgentProps) {
-    super({ signal, cwd, sessionId, toolset: {} });
+    super({ signal, cwd, sessionId, toolset: {}, mcpServers });
     this._toolset = makeToolSet(
       toolRegistry,
       this._notifier,

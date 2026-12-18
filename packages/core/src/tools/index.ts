@@ -1,3 +1,7 @@
 export * from './tool-registry';
 export * from './registry';
-export { ToolSelectionOption } from './tool-definition';
+export {
+  ToolSelectionOption,
+  type AcpToolKind,
+  type SomeTool,
+} from './tool-definition';

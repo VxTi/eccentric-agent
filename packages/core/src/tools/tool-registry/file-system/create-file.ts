@@ -13,6 +13,7 @@ import { createTool } from '../../tool-definition';
 export const createFile = createTool({
   internalName: 'create_file',
   name: 'Create File',
+  acpKind: 'edit',
   description:
     'Creates a new file at the specified absolute path with the given textual content. By default fails if a' +
     ' file already exists at that path; pass `overwrite: true` to replace it. Missing parent directories' +

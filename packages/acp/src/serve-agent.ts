@@ -9,7 +9,13 @@ export async function serve(stream: Stream): Promise<AgentConnection> {
   const shutdown = (): void => connection.close();
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
-  await connection.closed;
+  try {
+    await connection.closed;
+  } finally {
+    // Repeated serve() calls (tests) must not stack signal handlers.
+    process.off('SIGINT', shutdown);
+    process.off('SIGTERM', shutdown);
+  }
   log('connection closed');
   return connection;
 }

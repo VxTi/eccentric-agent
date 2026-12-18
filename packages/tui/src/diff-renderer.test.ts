@@ -59,6 +59,7 @@ const part = (
   language?: string
 ): DiffMessagePart => ({
   type: MessagePartType.DIFF,
+  path: 'src/file.ts',
   rows,
   lineCounts: { previous: lineCount(previous), current: lineCount(current) },
   language,

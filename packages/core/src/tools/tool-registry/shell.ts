@@ -15,6 +15,7 @@ import { createTool, ToolSelectionOption } from '../tool-definition';
 
 export const shell = createTool({
   internalName: 'shell',
+  acpKind: 'execute',
   name: 'Shell',
   description:
     'Executes a command and returns its stdout, stderr, and exit code. For' +

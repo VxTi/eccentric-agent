@@ -10,8 +10,10 @@ export const enum EventName {
   REQUEST_VIEW = 'request-view',
   AGENT_MESSAGE = 'agent-message',
   AGENT_REASONING = 'agent-reasoning',
+  AGENT_REASONING_DELTA = 'agent-reasoning-delta',
   RESPONSE_TOKENS = 'response-tokens',
   CONTEXT_USAGE = 'context-usage',
+  SUBAGENT = 'subagent-state',
 }
 
 export interface CancelledOptionResult {
@@ -131,6 +133,48 @@ export class AgentReasoningEvent extends CustomEvent<
   }
 }
 
+/** Accumulated reasoning text under a stable per-block id — the same shape as
+ *  the instance-level reasoning delta, carried on the global bus so consumers
+ *  that hold no agent reference (e.g. a sub-agent's ACP child session) can
+ *  forward it. */
+export interface ReasoningText {
+  id: string;
+  content: string;
+}
+
+export class AgentReasoningDeltaEvent extends CustomEvent<
+  ReasoningText & { sessionId: string }
+> {
+  constructor(sessionId: string, detail: ReasoningText) {
+    super(EventName.AGENT_REASONING_DELTA, {
+      detail: { ...detail, sessionId },
+    });
+  }
+}
+
+/** Lifecycle state of a sub-agent session, announced on the process-wide bus
+ *  so consumers can present each delegated task as its own session under its
+ *  parent. */
+export interface SubagentState {
+  /** The child session the record describes. */
+  sessionId: string;
+  /** The session whose delegated task spawned the child. */
+  parentSessionId: string;
+  /** The delegating tool execution's id (its per-call channel id). */
+  toolCallId: string;
+  title: string;
+  description: string;
+  state: 'running' | 'idle';
+  /** Why the child's foreground work stopped; only present on idle. */
+  stopReason?: 'end_turn' | 'error' | 'cancelled';
+}
+
+export class SubagentStateEvent extends CustomEvent<SubagentState> {
+  constructor(detail: SubagentState) {
+    super(EventName.SUBAGENT, { detail });
+  }
+}
+
 /**
  * Response tokens produced since the last reset, summed across every agent
  * (primary and sub-agents). Cumulative — consumers add to their running total;
@@ -174,8 +218,10 @@ const EventConstructorRegistry = {
   [EventName.REQUEST_VIEW]: RequestAppViewEvent,
   [EventName.AGENT_MESSAGE]: AgentMessageEvent,
   [EventName.AGENT_REASONING]: AgentReasoningEvent,
+  [EventName.AGENT_REASONING_DELTA]: AgentReasoningDeltaEvent,
   [EventName.RESPONSE_TOKENS]: ResponseTokensEvent,
   [EventName.CONTEXT_USAGE]: ContextUsageEvent,
+  [EventName.SUBAGENT]: SubagentStateEvent,
 } as const satisfies Record<EventName, any>;
 
 type EventRegistry = {
@@ -184,8 +230,10 @@ type EventRegistry = {
   [EventName.REQUEST_VIEW]: RequestAppViewEvent;
   [EventName.AGENT_MESSAGE]: AgentMessageEvent;
   [EventName.AGENT_REASONING]: AgentReasoningEvent;
+  [EventName.AGENT_REASONING_DELTA]: AgentReasoningDeltaEvent;
   [EventName.RESPONSE_TOKENS]: ResponseTokensEvent;
   [EventName.CONTEXT_USAGE]: ContextUsageEvent;
+  [EventName.SUBAGENT]: SubagentStateEvent;
 };
 
 export function subscribeEvent<TEventName extends EventName>(

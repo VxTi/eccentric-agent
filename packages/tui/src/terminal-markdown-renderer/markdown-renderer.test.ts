@@ -25,6 +25,7 @@ const current = 'line 1\nchanged\nline 3\n';
 
 const diffPart: DiffMessagePart = {
   type: MessagePartType.DIFF,
+  path: 'src/file.ts',
   rows: generateSideBySideDiff(previous, current),
   lineCounts: { previous: lineCount(previous), current: lineCount(current) },
 };

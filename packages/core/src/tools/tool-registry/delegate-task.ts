@@ -35,6 +35,9 @@ import { webSearch } from './web-search';
 export const delegateTask = createTool({
   internalName: 'delegate_task',
   name: 'Delegate Task',
+  // ACP `think`: the tool orchestrates sub-agents that reason and plan rather
+  // than being a single mechanical operation.
+  acpKind: 'think',
   description:
     'Delegates concrete, self-contained units of work — above all any work that WRITES — to sub-agents' +
     ' that can read, search, edit files and run shell commands. THIS IS THE DEFAULT TOOL FOR ALL' +
@@ -176,6 +179,7 @@ export const delegateTask = createTool({
           if (!task) return;
           const result = await runTaskAgent({
             goal: task.goal,
+            title: task.name,
             channel,
             signal,
             complexity: task.complexity,
@@ -326,6 +330,7 @@ interface TaskAgentRun {
   cwd: string;
   primaryAgent: AgentBase;
   onStatusChange: (status: string) => void;
+  title: string;
 }
 
 async function runTaskAgent({
@@ -337,6 +342,7 @@ async function runTaskAgent({
   cwd,
   primaryAgent,
   onStatusChange,
+  title,
 }: TaskAgentRun): Promise<Result<string, Error>> {
   return new Promise(resolve => {
     const controller = new AbortController();
@@ -352,6 +358,7 @@ async function runTaskAgent({
 
     new SubAgent({
       goal,
+      title,
       onStatusChange,
       callback: result => {
         signal.removeEventListener('abort', abort);

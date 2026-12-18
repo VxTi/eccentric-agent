@@ -23,8 +23,8 @@ vi.mock('node:fs', async importOriginal => {
 import {
   getApplicationLogFilePath,
   getSessionLogFilePath,
-  resetApplicationDirectoryCache,
 } from '@eccentric-agent/core';
+import { resetApplicationDirectoryCache } from '@eccentric-agent/core/src/app-dirs';
 import { log, logSession } from './logger';
 
 const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);

@@ -5,6 +5,7 @@ import { createTool } from '../tool-definition';
 
 export const reportTaskStatus = createTool({
   internalName: 'report_task_status',
+  acpKind: 'other',
   name: 'Report Task Status',
   description:
     'Call this whenever your focus shifts to report what you are currently' +

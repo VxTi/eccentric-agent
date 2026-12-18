@@ -70,6 +70,17 @@ describe('SessionManager.create', () => {
     expect(session.lifetimeController.signal.aborted).toBe(false);
     expect(manager.get(session.agent.sessionId).hasValue()).toBe(true);
   });
+
+  it('rejects a factory that returns an already-registered sessionId', () => {
+    const manager = new SessionManager(stubAgentFactory());
+    const first = manager.create({ cwd: 'first-session' });
+
+    expect(() => manager.create({ cwd: 'first-session' })).toThrow(
+      'already registered'
+    );
+    expect(manager.get('first-session').hasValue()).toBe(true);
+    expect(first.lifetimeController.signal.aborted).toBe(false);
+  });
 });
 
 describe('SessionManager.get', () => {
@@ -182,7 +193,7 @@ describe('Session.interruptTurns', () => {
   });
 });
 
-describe('SessionManager.prune', () => {
+describe('SessionManager.teardownAll', () => {
   it('aborts every session lifetime controller and empties the registry', () => {
     const manager = new SessionManager(stubAgentFactory());
     const first = manager.create({ cwd: 'first-session' });
