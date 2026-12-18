@@ -47,6 +47,7 @@ const fileLocks = new Map<string, Promise<void>>();
 export const replaceInFile = createTool({
   internalName: 'replace_in_file',
   name: 'Replace in file',
+  acpKind: 'edit',
   description:
     'Replaces an exact occurrence of `oldString` in `filePath` with `newString`. Copy' +
     ' `oldString` verbatim from file content already in context — `read_file` output' +

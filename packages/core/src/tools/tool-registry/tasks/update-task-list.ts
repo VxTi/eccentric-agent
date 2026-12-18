@@ -6,6 +6,7 @@ import { createTool } from '../../tool-definition';
 
 export const updateTaskList = createTool({
   internalName: 'update_task_list',
+  acpKind: 'other',
   name: 'Update Task List',
   description:
     'Updates the status of one or more tasks in the current task list. Pass an array of updates, each' +

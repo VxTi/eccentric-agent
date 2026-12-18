@@ -6,6 +6,7 @@ import { createTool } from '../tool-definition';
 
 export const useSkill = createTool({
   internalName: USE_SKILL_TOOL,
+  acpKind: 'other',
   name: 'Use a skill',
   description: `
     Use a skill to perform a task. Accepts a single argument of which tool to invoke.

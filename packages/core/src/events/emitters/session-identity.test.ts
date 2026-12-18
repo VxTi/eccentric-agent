@@ -202,7 +202,7 @@ describe('requestUserInput', () => {
     expect(await pending).toEqual([{ label: 'Option A', value: 'a' }]);
   });
 
-  it("a response carrying another session's id cannot resolve the request", async () => {
+  it('rejects a response carrying another session id', async () => {
     const requests = captureRequests();
     const pending = requestUserInput({
       session: { sessionId: 'session-a' },
@@ -221,7 +221,7 @@ describe('requestUserInput', () => {
     await expect(pending).rejects.toThrow(/timed out/);
   });
 
-  it('a response for session B cannot resolve a request owned by session A', async () => {
+  it('does not let a response for session A resolve a request owned by session B', async () => {
     const requests = captureRequests();
     const option = { label: 'Option A', value: 'a' };
     const pendingA = requestUserInput({

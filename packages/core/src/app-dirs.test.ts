@@ -104,6 +104,38 @@ describe('application directory', () => {
     expect(fakeFs.directories.has(sessionDirectory)).toBe(true);
   });
 
+  it('creates the session directory only once across repeated calls', () => {
+    const sessionDirectory = path.join(
+      darwinAppRoot,
+      APPLICATION_DIRECTORY_NAME,
+      SESSION_DIRECTORY_NAME,
+      'session-1'
+    );
+
+    const first = getSessionLogFilePath('session-1');
+    const second = getSessionLogFilePath('session-1');
+
+    expect(second).toBe(first);
+    expect(
+      fakeFs.mkdirSync.mock.calls.filter(
+        ([directory]) => directory === sessionDirectory
+      )
+    ).toHaveLength(1);
+  });
+
+  it.each`
+    sessionId
+    ${'../escape'}
+    ${'nested/path'}
+    ${'..\\escape'}
+    ${'has space'}
+    ${''}
+  `('rejects the traversal-unsafe session id "$sessionId"', ({ sessionId }) => {
+    expect(() => getSessionLogFilePath(sessionId)).toThrow(
+      'Invalid session id'
+    );
+  });
+
   it('resolves the Windows app-data root from APPDATA', () => {
     usePlatform('win32');
     vi.stubEnv('APPDATA', 'C:\\Users\\tester\\AppData\\Roaming');

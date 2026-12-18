@@ -1,23 +1,28 @@
 import type { ModelDefinition } from './models/types';
 import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
-import { NotifierChannel } from './events/notifier';
+import type { NotifierChannel } from './events/notifier';
+import { EventName, emitEvent, type SubagentState } from './events';
+import { emitMessage } from './events/emitters/messaging';
 import type { StepUsage } from './events/emitters/token-usage';
 import type { SkillName } from './skills/model';
 import {
   hasToolCall,
+  type AsyncIterableStream,
   type StopCondition,
   streamText,
+  type TextStreamPart,
   tool as createTool,
   type Tool,
   type ToolSet,
 } from 'ai';
 import * as z from 'zod';
 import { isNil, isNotNil } from '@vxti/typed';
+import chalk from 'chalk';
 import { compact } from 'lodash-es';
 import { v7 as uuid } from 'uuid';
-import { sleepFor, Result } from '@eccentric-agent/utils';
+import { Color, MessageType, sleepFor, Result } from '@eccentric-agent/utils';
 import { getModelDefinition, TaskComplexity } from './inference';
-import { approveToolUse } from './tools/core';
+import { approveToolUse, emitToolCallMessage, toRawValue } from './tools/core';
 import { contextCompactionNotice } from './context-compaction';
 import { AgentBase, ConfigKey, HookType, ReasoningEffort } from './agent-base';
 import { subAgentTools } from './tools/sub-agent-tools';
@@ -33,6 +38,9 @@ const GOAL_TOOL_STOP_CONDITION = hasToolCall(PRIMARY_GOAL_TOOL_NAME);
 
 export interface SubAgentOptions {
   goal: string;
+  /** Human-readable task label shown as the child session's title; defaults
+   *  to the goal. */
+  title?: string;
   callback: (data: Result<string, Error>) => void;
   signal: AbortSignal;
   channel: NotifierChannel<ToolChannelParams>;
@@ -79,6 +87,7 @@ export class SubAgent extends AgentBase {
   private stepFailure: unknown;
 
   private readonly goal: string;
+  private readonly title: string;
   /** Public so `report_task_status` can read the hook structurally (and so
    *  the never-internally-read field does not trip `noUnusedLocals`); a
    *  tool-registry module importing this class would create an import cycle. */
@@ -87,12 +96,6 @@ export class SubAgent extends AgentBase {
   private readonly channel: NotifierChannel<ToolChannelParams>;
   /** The delegating agent's session, kept for the sub-agent task (15). */
   public readonly parentSessionId: string;
-  /**
-   * The channel the sub-agent's tools run on: it forwards to the delegating
-   * tool's channel but carries the child session id, so emissions made
-   * through it (approvals, direct tool emits) are attributed to the child.
-   */
-  private readonly toolChannel: NotifierChannel<ToolChannelParams>;
   private readonly complexity: TaskComplexity | undefined;
   private readonly tools: SomeTool[];
   private readonly primaryAgent: AgentBase;
@@ -103,6 +106,7 @@ export class SubAgent extends AgentBase {
 
   constructor({
     goal,
+    title,
     onStatusChange,
     callback,
     signal,
@@ -115,15 +119,11 @@ export class SubAgent extends AgentBase {
   }: SubAgentOptions) {
     super({ signal, cwd, sessionId: uuid() });
     this.goal = goal;
+    this.title = title ?? goal;
     this.callback = callback;
     this.signal = signal;
     this.channel = channel;
     this.parentSessionId = channel.session.sessionId;
-    this.toolChannel = new NotifierChannel<ToolChannelParams>(
-      channel.channelId,
-      this,
-      message => channel.notify(message)
-    );
     this.complexity = complexity;
     this.tools = tools;
     this.requestedSkills = skills;
@@ -139,6 +139,9 @@ export class SubAgent extends AgentBase {
    * constructor so construction stays side-effect free.
    */
   public start(): void {
+    // Announced before any child traffic exists, so consumers can register
+    // the child session before routing its updates.
+    this.emitSubagentState({ state: 'running' });
     this.modelDefinition = getModelDefinition(
       this.complexity ?? TaskComplexity.MEDIUM
     );
@@ -156,6 +159,19 @@ export class SubAgent extends AgentBase {
       .catch((error: Error) => this.settleAgentTaskResult(Result.Error(error)));
   }
 
+  private emitSubagentState(
+    state: Pick<SubagentState, 'state' | 'stopReason'>
+  ): void {
+    emitEvent(EventName.SUBAGENT, {
+      sessionId: this.sessionId,
+      parentSessionId: this.parentSessionId,
+      toolCallId: this.channel.channelId,
+      title: this.title,
+      description: this.goal,
+      ...state,
+    });
+  }
+
   private mirrorPrimaryApprovalConfig(): void {
     this.setConfigValue(ConfigKey.AUTO_APPROVE, this.primaryAgent.autoApprove);
     this.detachPrimaryConfigListener = this.primaryAgent.onConfigChange(
@@ -166,6 +182,14 @@ export class SubAgent extends AgentBase {
 
   private settleAgentTaskResult(result: Result<string, Error>): void {
     this.detachPrimaryConfigListener();
+    this.emitSubagentState({
+      state: 'idle',
+      stopReason: result.ok
+        ? 'end_turn'
+        : this.signal.aborted
+          ? 'cancelled'
+          : 'error',
+    });
     this.callback(result);
   }
 
@@ -221,10 +245,12 @@ export class SubAgent extends AgentBase {
       stopWhen: this.stopConditions,
     });
 
-    // Drain the stream without materializing the steps array. Fatal errors
-    // surface as `onError`/`onStepError` callbacks (and as error parts inside
-    // the stream), not as a rejection of this promise.
-    await result.consumeStream();
+    // Drain the stream without materializing the steps array. The text and
+    // reasoning deltas ride the bus under this child's session id, so a
+    // capable consumer can present them inside the child session. Fatal
+    // errors surface as `onError`/`onStepError` callbacks (and as error parts
+    // inside the stream), not as a rejection of this promise.
+    await this.forwardStream(result.stream);
     this.throwIfAborted();
 
     const failure = this.stepFailure;
@@ -251,6 +277,59 @@ export class SubAgent extends AgentBase {
       RETRY_DELAY_BASE_MS * 2 ** this.consecutiveFailures,
       RETRY_DELAY_MAX_MS
     );
+  }
+
+  /** Consumes the response stream, emitting assistant text and reasoning as
+   *  child-attributed bus events. A thrown stream becomes the step failure
+   *  the loop already knows how to feed back and retry. */
+  private async forwardStream(
+    stream: AsyncIterableStream<TextStreamPart<ToolSet>>
+  ): Promise<void> {
+    const textBlocks = new Map<string, { id: string; content: string }>();
+    const reasoningBlocks = new Map<string, { id: string; content: string }>();
+    try {
+      for await (const part of stream) {
+        switch (part.type) {
+          case 'text-start':
+            textBlocks.set(part.id, { id: uuid(), content: '' });
+            break;
+          case 'text-delta': {
+            const block = textBlocks.get(part.id);
+            const content = (block?.content ?? '') + part.text;
+            const id = block?.id ?? uuid();
+            textBlocks.set(part.id, { id, content });
+            if (content.length > 0) {
+              emitMessage(this, { type: MessageType.ASSISTANT, id, content });
+            }
+            break;
+          }
+          case 'text-end':
+            textBlocks.delete(part.id);
+            break;
+          case 'reasoning-start':
+            reasoningBlocks.set(part.id, { id: uuid(), content: '' });
+            break;
+          case 'reasoning-delta': {
+            const block = reasoningBlocks.get(part.id);
+            const content = (block?.content ?? '') + part.text;
+            const id = block?.id ?? uuid();
+            reasoningBlocks.set(part.id, { id, content });
+            if (content.length > 0) {
+              emitEvent(EventName.AGENT_REASONING_DELTA, this.sessionId, {
+                id,
+                content,
+              });
+            }
+            break;
+          }
+          case 'reasoning-end':
+            reasoningBlocks.delete(part.id);
+            break;
+        }
+      }
+    } catch (error) {
+      this.stepFailure = error;
+    }
   }
 
   private async compactContextIfOverloaded(): Promise<void> {
@@ -339,29 +418,92 @@ export class SubAgent extends AgentBase {
       inputSchema,
       outputSchema,
       execute: async (input: unknown) => {
-        const approvalResult = await approveToolUse({
-          tool,
-          input,
-          channel: this.toolChannel,
-          signal: this.signal,
-          timeoutMs: APPROVAL_TIMEOUT_MS,
-          agent: this,
-        });
-        if (!approvalResult.approved) {
-          return Result.Error(approvalResult.reason);
-        }
-
-        const output = await Result.trySafe(() =>
-          tool.handle({
-            input,
-            channel: this.toolChannel,
-            signal: this.signal,
-            agent: this,
-          })
+        const toolCallId = uuid();
+        const channel = this._notifier.subscribe<ToolChannelParams>(
+          toolCallId,
+          notice =>
+            emitToolCallMessage(this, tool, { input, toolCallId }, notice)
         );
-        if (!output.ok) return output;
+        const quiet = tool.quiet === true;
+        const loadingNotice = tool.inputToString({
+          agent: this,
+          input,
+          channel,
+        });
 
-        return output.data.data;
+        try {
+          // The queued notice goes out before approval, so a permission
+          // request never references a tool call the client has not seen;
+          // the repeated one announces the start of execution after it.
+          if (!quiet) {
+            channel.notify({ loading: true, content: loadingNotice });
+          }
+
+          const approvalResult = await approveToolUse({
+            tool,
+            input,
+            channel,
+            signal: this.signal,
+            timeoutMs: APPROVAL_TIMEOUT_MS,
+            agent: this,
+          });
+          if (!approvalResult.approved) {
+            channel.notify({
+              failure: true,
+              loading: false,
+              content: approvalResult.reason,
+            });
+            return Result.Error(approvalResult.reason);
+          }
+
+          if (!quiet) {
+            channel.notify({ loading: true, content: loadingNotice });
+          }
+
+          const output = await Result.trySafe(() =>
+            tool.handle({
+              input,
+              channel,
+              signal: this.signal,
+              agent: this,
+            })
+          );
+          if (!output.ok) {
+            channel.notify({
+              loading: false,
+              failure: true,
+              content: chalk.red(
+                `\`${tool.name}\` failed: ${output.error.trim()}`
+              ),
+            });
+            return output;
+          }
+
+          const { data: toolOutput, context = {} } = output.data;
+          if (!quiet) {
+            channel.notify({
+              loading: false,
+              content: `${chalk.hex(Color.PRIMARY_FG)('→')} ${tool
+                .outputToString({
+                  agent: this,
+                  output: toolOutput,
+                  channel,
+                  context,
+                })
+                .trim()}`,
+              parts: tool.outputToParts?.({
+                agent: this,
+                output: toolOutput,
+                channel,
+                context,
+              }),
+              output: toRawValue(toolOutput),
+            });
+          }
+          return toolOutput;
+        } finally {
+          this._notifier.unsubscribe(toolCallId);
+        }
       },
     });
   }

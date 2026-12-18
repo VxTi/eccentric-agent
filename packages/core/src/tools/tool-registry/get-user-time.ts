@@ -4,6 +4,7 @@ import { createTool } from '../tool-definition';
 
 export const getUserTime = createTool({
   internalName: 'get_user_time',
+  acpKind: 'other',
   name: 'Get user time',
   description:
     "Returns the user's current local date and time as a human-readable string, along with the" +

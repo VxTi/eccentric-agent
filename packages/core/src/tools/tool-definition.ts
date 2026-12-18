@@ -64,6 +64,23 @@ export type ToolChannelParams = Omit<
 
 export type SomeTool = IToolDefinition;
 
+/**
+ * Coarse ACP tool-call category (mirrors `ToolKind` from
+ * `@agentclientprotocol/sdk`); protocol surfaces map a tool's kind from this
+ * field, so each built-in tool declares one explicitly.
+ */
+export type AcpToolKind =
+  | 'read'
+  | 'edit'
+  | 'delete'
+  | 'move'
+  | 'search'
+  | 'execute'
+  | 'think'
+  | 'fetch'
+  | 'switch_mode'
+  | 'other';
+
 export interface IToolDefinition<
   TIn = unknown,
   TOut extends object = object,
@@ -80,6 +97,12 @@ export interface IToolDefinition<
    * Whether the tool should be executed quietly
    */
   readonly quiet?: boolean;
+
+  /**
+   * Coarse ACP tool-call category reported to protocol clients; `other` when
+   * omitted.
+   */
+  readonly acpKind?: AcpToolKind;
 
   /**
    * Modalities the currently selected model must support for this tool to be

@@ -1,3 +1,5 @@
+import packageManifest from '../package.json';
+
 export const DEFAULT_SYSTEM_PROMPT = `You are an expert at writing, navigating and refactoring codebases.
 You've been in the industry for more than 15 years, and have experienced all frameworks of all kinds.
 You have a ton of experience with languages such as TypeScript, JavaScript, Java, Kotlin, C++, C and Go.
@@ -127,9 +129,8 @@ If the user requests to do nothing (e.g. declines a proposed change or picks a "
 acknowledge briefly — do not summarize what was or wasn't done.
 `;
 
-// TODO: Extract from package.json
 export const AgentMetadata = {
   TITLE: 'Eccentric Agent',
   NAME: 'eccentric-agent',
-  VERSION: '0.1.0',
+  VERSION: packageManifest.version,
 };

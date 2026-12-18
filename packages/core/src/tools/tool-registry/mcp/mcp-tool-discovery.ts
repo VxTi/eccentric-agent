@@ -12,6 +12,7 @@ const NO_MATCH_OPTION = '(none of these tools)';
 
 export const discoverMcpTool = createTool({
   internalName: 'discover_mcp_tool',
+  acpKind: 'search',
   name: 'Discover MCP tool',
   description:
     'Given a natural-language task and an MCP server, identify which tool on that server best fits the task. Use this before `call_mcp_tool` when you are unsure which tool to invoke. Returns the selected tool name and a short reasoning, or null when no tool is a plausible match.',
