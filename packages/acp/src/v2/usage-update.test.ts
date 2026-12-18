@@ -15,7 +15,7 @@ import { Acp } from './acp';
 import {
   teardownApplicationLogFixture,
   useApplicationLogFixture,
-} from './__testutils__';
+} from '../__testutils__';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
@@ -24,7 +24,7 @@ vi.mock('node:fs', async importOriginal => {
   return fakeNodeFsModule(actual);
 });
 
-const TEST_CWD = '/tmp/acp-thought-test-cwd';
+const TEST_CWD = '/tmp/acp-usage-test-cwd';
 
 beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
@@ -37,7 +37,8 @@ interface Harness {
 }
 
 // Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes.
+// side stays open when the peer connection closes, so a dropped client could
+// never be simulated.
 function connectOverPipe(
   acp: Acp,
   clientApp: ClientApp
@@ -111,6 +112,22 @@ async function newSession(agent: ClientContext): Promise<string> {
   return response.sessionId;
 }
 
+type UsageUpdateNotification = UpdateSessionNotification & {
+  update: Extract<
+    UpdateSessionNotification['update'],
+    { sessionUpdate: 'usage_update' }
+  >;
+};
+
+function usageUpdatesOf(
+  updates: UpdateSessionNotification[]
+): UsageUpdateNotification[] {
+  return updates.filter(
+    (notification): notification is UsageUpdateNotification =>
+      notification.update.sessionUpdate === 'usage_update'
+  );
+}
+
 type StateUpdateUpdate = Extract<
   UpdateSessionNotification['update'],
   { sessionUpdate: 'state_update' }
@@ -153,112 +170,100 @@ async function prompt(
   await awaitTurnEnd(updates, sessionId);
 }
 
-type ThoughtChunkNotification = UpdateSessionNotification & {
-  update: Extract<
-    UpdateSessionNotification['update'],
-    { sessionUpdate: 'agent_thought_chunk' }
-  >;
-};
-
-type MessageChunkNotification = UpdateSessionNotification & {
-  update: Extract<
-    UpdateSessionNotification['update'],
-    { sessionUpdate: 'agent_message_chunk' }
-  >;
-};
-
-function thoughtChunksOf(
-  updates: UpdateSessionNotification[]
-): ThoughtChunkNotification[] {
-  return updates.filter(
-    (notification): notification is ThoughtChunkNotification =>
-      notification.update.sessionUpdate === 'agent_thought_chunk'
-  );
-}
-
-function messageChunksOf(
-  updates: UpdateSessionNotification[]
-): MessageChunkNotification[] {
-  return updates.filter(
-    (notification): notification is MessageChunkNotification =>
-      notification.update.sessionUpdate === 'agent_message_chunk'
-  );
-}
-
-describe('ACP agent_thought_chunk streaming', () => {
-  it('maps accumulated reasoning to incremental thought chunks with a distinct message id', async () => {
-    const { agent, updates, close } = makeHarness([
+describe('ACP usage_update mapping', () => {
+  it('maps a CONTEXT_USAGE event for session A to one usage_update on session A only', async () => {
+    const { agent, updates, fakes, close } = makeHarness([
       {
-        reasoning: [
-          { id: 'r1', content: 'a' },
-          { id: 'r1', content: 'ab' },
-          { id: 'r1', content: 'abc' },
-        ],
-        script: ['Hello', ', ', 'world'],
+        hold: true,
+        contextWindow: 163_000,
+        contextUsages: [{ input: 300, output: 120 }],
       },
+      { hold: true },
     ]);
     await initialize(agent);
-    const sessionId = await newSession(agent);
+    const sessionIdA = await newSession(agent);
+    const sessionIdB = await newSession(agent);
 
-    await prompt(agent, updates, sessionId);
+    const turnA = prompt(agent, updates, sessionIdA);
+    const turnB = prompt(agent, updates, sessionIdB);
+    await vi.waitFor(() => expect(fakes[0]!.streaming).toBe(true));
+    await vi.waitFor(() => expect(fakes[1]!.streaming).toBe(true));
 
-    const thoughtChunks = thoughtChunksOf(updates);
-    expect(thoughtChunks.map(chunk => chunk.update.content)).toEqual([
-      { type: 'text', text: 'a' },
-      { type: 'text', text: 'b' },
-      { type: 'text', text: 'c' },
-    ]);
-    for (const chunk of thoughtChunks) {
-      expect(chunk.sessionId).toBe(sessionId);
-      expect(chunk.update.messageId).toBe('r1');
-    }
-    // Regression: the assistant text stream is unchanged, and its message id
-    // is distinct from the reasoning block's.
-    const messageChunks = messageChunksOf(updates);
-    expect(messageChunks.map(chunk => chunk.update.content)).toEqual([
-      { type: 'text', text: 'Hello' },
-      { type: 'text', text: ', ' },
-      { type: 'text', text: 'world' },
-    ]);
-    const assistantMessageId = messageChunks[0]!.update.messageId;
-    for (const chunk of messageChunks) {
-      expect(chunk.update.messageId).toBe(assistantMessageId);
-      expect(chunk.update.messageId).not.toBe('r1');
-    }
+    fakes[0]!.release();
+    fakes[1]!.release();
+    await Promise.all([turnA, turnB]);
+
+    const usageUpdates = usageUpdatesOf(updates);
+    expect(usageUpdates).toHaveLength(1);
+    expect(usageUpdates[0]!.sessionId).toBe(sessionIdA);
+    expect(usageUpdates[0]!.update.used).toBe(420);
+    expect(usageUpdates[0]!.update.size).toBe(163_000);
     close();
   });
 
-  it('resets the thought diff tracking when a reasoning block ends', async () => {
+  it('does not produce a usage_update for a sub-agent CONTEXT_USAGE event', async () => {
     const { agent, updates, close } = makeHarness([
       {
-        // A second block restarts from empty text; without the reset its
-        // chunks would be suppressed as already-forwarded suffixes.
-        reasoning: [
-          { id: 'r1', content: 'a' },
-          { id: 'r1', content: 'ab' },
-          { id: 'r2', content: 'a' },
-          { id: 'r2', content: 'ab' },
+        contextWindow: 163_000,
+        // A sub-agent mints its own session id; its usage never occupies
+        // the primary window.
+        contextUsages: [
+          { input: 300, output: 120, asSessionId: 'sub-agent-1' },
         ],
       },
     ]);
     await initialize(agent);
-    const sessionId = await newSession(agent);
+    const sessionIdA = await newSession(agent);
 
-    await prompt(agent, updates, sessionId);
+    await prompt(agent, updates, sessionIdA);
 
-    const thoughtChunks = thoughtChunksOf(updates);
-    expect(thoughtChunks.map(chunk => chunk.update.content)).toEqual([
-      { type: 'text', text: 'a' },
-      { type: 'text', text: 'b' },
-      { type: 'text', text: 'a' },
-      { type: 'text', text: 'b' },
+    expect(usageUpdatesOf(updates)).toEqual([]);
+    close();
+  });
+
+  it('produces a usage_update with used and size set for each completed step, without summing snapshots', async () => {
+    const { agent, updates, close } = makeHarness([
+      {
+        contextWindow: 163_000,
+        // The second step's snapshot replaces the first instead of
+        // accumulating.
+        contextUsages: [
+          { input: 100, output: 10 },
+          { input: 210, output: 20 },
+        ],
+      },
     ]);
-    expect(thoughtChunks.map(chunk => chunk.update.messageId)).toEqual([
-      'r1',
-      'r1',
-      'r2',
-      'r2',
+    await initialize(agent);
+    const sessionIdA = await newSession(agent);
+
+    await prompt(agent, updates, sessionIdA);
+    await prompt(agent, updates, sessionIdA);
+
+    const usageUpdates = usageUpdatesOf(updates);
+    expect(usageUpdates).toHaveLength(2);
+    expect(usageUpdates[0]!.sessionId).toBe(sessionIdA);
+    expect(usageUpdates[0]!.update.used).toBe(110);
+    expect(usageUpdates[0]!.update.size).toBe(163_000);
+    expect(usageUpdates[1]!.update.used).toBe(230);
+    expect(usageUpdates[1]!.update.size).toBe(163_000);
+    close();
+  });
+
+  it('sends no cost field', async () => {
+    const { agent, updates, close } = makeHarness([
+      {
+        contextWindow: 163_000,
+        contextUsages: [{ input: 300, output: 120 }],
+      },
     ]);
+    await initialize(agent);
+    const sessionIdA = await newSession(agent);
+
+    await prompt(agent, updates, sessionIdA);
+
+    const usageUpdates = usageUpdatesOf(updates);
+    expect(usageUpdates).toHaveLength(1);
+    expect(usageUpdates[0]!.update).not.toHaveProperty('cost');
     close();
   });
 });

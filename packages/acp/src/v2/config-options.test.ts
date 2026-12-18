@@ -19,7 +19,7 @@ import { Acp } from './acp';
 import {
   teardownApplicationLogFixture,
   useApplicationLogFixture,
-} from './__testutils__';
+} from '../__testutils__';
 
 const { streamTextMock } = vi.hoisted(() => ({ streamTextMock: vi.fn() }));
 

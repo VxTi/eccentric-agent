@@ -20,7 +20,7 @@ import { Acp } from './acp';
 import {
   teardownApplicationLogFixture,
   useApplicationLogFixture,
-} from './__testutils__';
+} from '../__testutils__';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();

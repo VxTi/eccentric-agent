@@ -14,7 +14,7 @@ import {
   type SubagentAnnouncement,
   takeUnseenSuffix,
   type UpdateSink,
-} from './update-mapper';
+} from './update-sink';
 
 /** Connection-lifetime registry of announced child sessions, grouped by the
  *  parent that announced them: the ACP handlers answer requests that name a

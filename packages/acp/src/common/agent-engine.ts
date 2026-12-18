@@ -1,7 +1,7 @@
 import { Agent, SessionManager, type Session } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
-import { log } from './logger';
-import { PromptRegistry } from './prompt-turn';
+import { log } from '../logger';
+import { PromptRegistry } from './prompt-registry';
 import { ChildSessionRegistry } from './subagents';
 import { type AcpAgentFactory, type ElicitationCapability } from './types';
 

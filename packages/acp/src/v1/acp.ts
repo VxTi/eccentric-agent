@@ -22,23 +22,30 @@ import {
   type Stream,
 } from '@agentclientprotocol/sdk';
 import { AgentMetadata, type Session } from '@eccentric-agent/core';
-import { AgentEngine } from './agent-engine';
-import { applyConfigOption, toConfigOptions } from './config-options';
-import { toAgentCommands } from './commands';
-import { joinContentBlockText, type PromptContent } from './content-blocks';
-import { listSessions, rejectChildSession, setupSession } from './lifecycle';
-import { log, logSession } from './logger';
-import { toSessionMcpServers } from './mcp-servers';
-import { TurnRunner, type TurnOutcome } from './prompt-turn';
+import { AgentEngine } from '../common/agent-engine';
+import { applyConfigOption, toConfigOptions } from '../common/config-options';
+import { toAgentCommands } from '../common/commands';
+import {
+  joinContentBlockText,
+  type PromptContent,
+} from '../common/content-blocks';
+import {
+  listSessions,
+  rejectChildSession,
+  setupSession,
+} from '../common/lifecycle';
+import { log, logSession } from '../logger';
+import { toSessionMcpServers } from '../common/mcp-servers';
+import { TurnRunner, type TurnOutcome } from '../common/turn-runner';
 import {
   hasSubagentCapability,
   toNeutralConfigOptionRequest,
   toV1ConfigOptions,
   toV1PermissionPayload,
   V1UpdateSink,
-} from './update-mapper-v1';
-import { AcpStopReason, type AcpAgentFactory } from './types';
-import { PACKAGE_VERSION } from './version';
+} from './update-mapper';
+import { AcpStopReason, type AcpAgentFactory } from '../common/types';
+import { PACKAGE_VERSION } from '../version';
 
 /** The prompt capabilities advertised at `initialize` (v1): text and
  *  `resource_link` blocks are the baseline, nothing else is advertised, so

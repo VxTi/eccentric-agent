@@ -7,35 +7,37 @@ import {
   assertSupportedMcpServers,
   ClientApp,
   RequestError,
+  type McpCapabilities,
   type PromptCapabilities,
   type Stream,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import { AgentMetadata } from '@eccentric-agent/core';
-import { AgentEngine } from './agent-engine';
+import { AgentEngine } from '../common/agent-engine';
+import { applyConfigOption } from '../common/config-options';
+import { log, logSession } from '../logger';
+import { toSessionMcpServers } from '../common/mcp-servers';
 import {
-  applyConfigOption,
-  buildConfigOptions,
-  toV2ConfigOptions,
-} from './config-options';
-import { notifyAvailableCommands, toAvailableCommands } from './commands';
-import { log, logSession } from './logger';
-import {
-  closeSession,
   listSessions,
   rejectChildSession,
-  resumeSession,
   setupSession,
   type LifecycleOptions,
-} from './lifecycle';
-import { MCP_CAPABILITIES, toSessionMcpServers } from './mcp-servers';
+} from '../common/lifecycle';
+import { type AcpAgentFactory } from '../common/types';
+import { PACKAGE_VERSION } from '../version';
+import { buildConfigOptions, toV2ConfigOptions } from './config-options';
+import { notifyAvailableCommands, toAvailableCommands } from './commands';
+import { closeSession, resumeSession } from './lifecycle';
 import { runPrompt } from './prompt-turn';
-import { type AcpAgentFactory } from './types';
-import { PACKAGE_VERSION } from './version';
 
 /** The prompt capabilities advertised at `initialize` (v2): text and
  *  `resource_link` blocks are the baseline, nothing else is advertised, so
  *  nothing else is accepted by `session/prompt`. */
 const PROMPT_CAPABILITIES: PromptCapabilities = {};
+
+/** The MCP transports this agent accepts in session lifecycle requests:
+ *  stdio only. `session/new` rejects every other transport through
+ *  `assertSupportedMcpServers`, keyed off this advertisement. */
+const MCP_CAPABILITIES: McpCapabilities = { stdio: {} };
 
 export interface AcpParams {
   agentFactory?: AcpAgentFactory;

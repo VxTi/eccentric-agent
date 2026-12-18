@@ -24,8 +24,8 @@ import {
   isNotNil,
   type NonEmptyArray,
 } from '@vxti/typed';
-import { logSession } from './logger';
-import { toPermissionOption } from './update-mapper';
+import { logSession } from '../logger';
+import { toPermissionOption } from './update-sink';
 import { type ElicitationCapability } from './types';
 
 export type InputResponseOptions =
@@ -67,21 +67,6 @@ export type PermissionPayloadBuilder = (
   permissionOptions: PermissionOption[]
 ) => unknown;
 
-/** The v2 payload: the request's own title describes the call, and the
- *  subject applies the identified tool call to the client's records — the
- *  call itself is already announced through its own tool-call updates, so
- *  only the id is needed here. */
-const toV2PermissionPayload: PermissionPayloadBuilder = (
-  session,
-  request,
-  permissionOptions
-) => ({
-  sessionId: session.sessionId,
-  title: request.title ?? 'Permission required',
-  subject: { type: 'tool_call', toolCall: { toolCallId: request.toolCallId } },
-  options: permissionOptions,
-});
-
 /** What answering an input request needs beyond the request itself. */
 export interface AnswerInputRequestOptions {
   /** The client's form-elicitation capability, when advertised at
@@ -91,9 +76,9 @@ export interface AnswerInputRequestOptions {
    *  for the pending request (v2 §7) and rejects the pending promise with
    *  `-32800`, which lands here as the same cancelled answer. */
   cancellationSignal?: AbortSignal;
-  /** The `session/request_permission` payload builder; defaults to the v2
-   *  shape. */
-  toPermissionPayload?: PermissionPayloadBuilder;
+  /** The `session/request_permission` payload builder; each protocol
+   *  version supplies its own shape. */
+  toPermissionPayload: PermissionPayloadBuilder;
 }
 
 /** Answers a core `REQUEST_INPUT` over ACP. A request that gates a tool call
@@ -105,7 +90,7 @@ export async function answerInputRequest(
   client: InputRequestClient,
   session: SessionRef,
   request: UserInputRequest,
-  options: AnswerInputRequestOptions = {}
+  options: AnswerInputRequestOptions
 ): Promise<InputResponseOptions> {
   const { elicitation, cancellationSignal } = options;
   if (isNotNil(request.toolCallId)) {
@@ -163,7 +148,7 @@ export async function requestPermissionFromClient(
   client: InputRequestClient,
   session: SessionRef,
   request: UserInputRequest<ToolSelectionOption>,
-  options: AnswerInputRequestOptions = {}
+  options: AnswerInputRequestOptions
 ): Promise<InputResponseOptions> {
   const { toolCallId, options: requestOptions } = request;
   if (isNil(toolCallId)) {
@@ -175,12 +160,10 @@ export async function requestPermissionFromClient(
     );
     return CANCELLED_INPUT;
   }
-  const toPermissionPayload =
-    options.toPermissionPayload ?? toV2PermissionPayload;
   try {
     const { outcome } = await client.request<RequestPermissionResponse>(
       'session/request_permission',
-      toPermissionPayload(
+      options.toPermissionPayload(
         session,
         request,
         requestOptions.map(toPermissionOption)

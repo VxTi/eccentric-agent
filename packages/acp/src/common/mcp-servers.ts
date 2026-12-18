@@ -1,11 +1,5 @@
 import { RequestError } from '@agentclientprotocol/sdk';
-import { type McpCapabilities } from '@agentclientprotocol/sdk/experimental/v2';
 import { type SessionMcpServer } from '@eccentric-agent/core';
-
-/** The MCP transports this agent accepts in session lifecycle requests:
- *  stdio only. `session/new` rejects every other transport through
- *  `assertSupportedMcpServers`, keyed off this advertisement. */
-export const MCP_CAPABILITIES: McpCapabilities = { stdio: {} };
 
 /** The MCP server declarations the session lifecycle requests carry,
  *  structurally: both protocol versions' `McpServer` unions assign to this —

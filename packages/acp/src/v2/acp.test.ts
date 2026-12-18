@@ -29,12 +29,12 @@ import {
 } from '@eccentric-agent/core/__testutils__/fake-agent';
 import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import packageManifest from '../package.json';
+import packageManifest from '../../package.json';
 import { Acp } from './acp';
 import {
   teardownApplicationLogFixture,
   useApplicationLogFixture,
-} from './__testutils__';
+} from '../__testutils__';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();

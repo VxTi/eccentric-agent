@@ -30,8 +30,8 @@ import {
   CONFIG_OPTION_IDS,
   type ConfigOption,
   type SetConfigOptionRequest,
-} from './config-options';
-import { type PermissionPayloadBuilder } from './input-requests';
+} from '../common/config-options';
+import { type PermissionPayloadBuilder } from '../common/input-requests';
 import {
   MAX_USER_MESSAGE_NOTIFICATION_LENGTH,
   type CompactionReport,
@@ -44,7 +44,7 @@ import {
   toolLocations,
   toToolCallIdentity,
   type UpdateSink,
-} from './update-mapper';
+} from '../common/update-sink';
 
 /** The `off`/`on` value ids of the select fallback a boolean config option
  *  maps to for v1 clients without the boolean capability. */

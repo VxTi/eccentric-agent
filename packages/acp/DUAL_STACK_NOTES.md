@@ -239,21 +239,41 @@ One version-neutral engine + two thin app adapters + the router:
 ## As-built (2026-12-18)
 
 All four steps landed. Final layout and the decisions the implementation added
-on top of the plan:
+on top of the plan. Since the restructure into version directories, `src/` is
+split into `common/` (the version-neutral engine and interop layer a future v3
+would reuse unchanged), `v1/` (the v1 adapter + v1-only wire mappers) and
+`v2/` (the v2 adapter + v2-only machinery); `serve-agent.ts`, `serve.ts`,
+`logger.ts`, `version.ts` and `index.ts` stay at the top level, and a version
+directory only ever imports from `common/`, never the reverse.
 
-- `agent-engine.ts` — `AgentEngine` owns the `SessionManager`, per-session
-  `PromptRegistry` lifecycle, `ChildSessionRegistry`, elicitation capture and
-  the connection policy; both adapters share ONE engine instance created in
-  `serve-agent.ts`.
-- `acp.ts` (`Acp`, v2) and `acp-v1.ts` (`AcpV1`, v1) are thin adapters over the
+- `common/agent-engine.ts` — `AgentEngine` owns the `SessionManager`,
+  per-session `PromptRegistry` lifecycle (`common/prompt-registry.ts`, shared
+  because the engine and the lifecycle options own it),
+  `ChildSessionRegistry`, elicitation capture and the connection policy; both
+  adapters share ONE engine instance created in `serve-agent.ts`.
+- `v2/acp.ts` (`Acp`) and `v1/acp.ts` (`AcpV1`) are thin adapters over the
   engine; both take `AcpParams { engine?: AgentEngine }` and expose
   `connect(stream | ClientApp)` and `shutdown()`.
-- `update-mapper.ts` holds the `UpdateSink` interface + `V2UpdateSink` and the
-  neutral mappings; `update-mapper-v1.ts` holds `V1UpdateSink` and the v1 wire
-  mappers (announce/update split, flat diffs, capability gates).
-- `prompt-turn.ts` has the neutral `TurnRunner`; the v2 insertion-ack contract
-  settles through `onPromptAccepted`, v1 resolves from the `TurnOutcome` at
-  completion. `childSessionsAdvertised: false` (v1 without the `subagents`
+- `common/update-sink.ts` holds the `UpdateSink` interface, the neutral
+  snapshot types and the neutral mappings; `v2/update-mapper.ts` holds
+  `V2UpdateSink` and the v2 wire helpers; `v1/update-mapper.ts` holds
+  `V1UpdateSink` and the v1 wire mappers (announce/update split, flat diffs,
+  capability gates).
+- The remaining shared pieces live in `common/`: `config-options.ts` (neutral
+  option model; `v2/config-options.ts` adds the v2 wire mapping),
+  `commands.ts` (neutral commands + slash handling; `v2/commands.ts` adds the
+  `type: 'command'` wrapper), `lifecycle.ts` (`listSessions`, `setupSession`,
+  `rejectChildSession`; `v2/lifecycle.ts` adds `resumeSession`/`closeSession`),
+  `mcp-servers.ts` (the v2-shaped `MCP_CAPABILITIES` constant lives in
+  `v2/acp.ts`), `input-requests.ts` (elicitation + the
+  `PermissionPayloadBuilder` seam), `content-blocks.ts`, `subagents.ts` and
+  `types.ts`.
+- `common/turn-runner.ts` has the neutral `TurnRunner`; the v2 insertion-ack
+  contract settles through `onPromptAccepted`, v1 resolves from the
+  `TurnOutcome` at completion. `v2/prompt-turn.ts` holds `runPrompt` (the
+  idempotency handling, the `-32800` drop-on-cancel contract) and the v2
+  permission payload builder.
+  `childSessionsAdvertised: false` (v1 without the `subagents`
   gate) routes a child's input request onto the PARENT session instead of a
   child id the client never saw.
 - Router integration (`serve-agent.ts`): `agentProtocolRouter().withV1(v1)

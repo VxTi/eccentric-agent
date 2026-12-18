@@ -1,5 +1,4 @@
 import { RequestError } from '@agentclientprotocol/sdk';
-import { type SessionConfigOption } from '@agentclientprotocol/sdk/experimental/v2';
 import {
   AgentEvents,
   ConfigKey,
@@ -9,7 +8,7 @@ import {
 } from '@eccentric-agent/core';
 import type { EventCleanupFn } from '@eccentric-agent/utils';
 import { compact, isNil, isNonEmptyString } from '@vxti/typed';
-import { log } from './logger';
+import { log } from '../logger';
 
 /** The config options this agent exposes over ACP. `IGNORED_FILES` is
  *  deliberately absent: it is not a user control in the TUI today. */
@@ -106,21 +105,6 @@ export function toConfigOptions(agent: AgentBase): ConfigOption[] {
       currentValue: agent.autoApprove,
     },
   ];
-}
-
-/** Maps the neutral option set onto the v2 wire shape: `id` becomes
- *  `configId`, everything else is carried over unchanged. */
-export function toV2ConfigOptions(
-  options: ConfigOption[]
-): SessionConfigOption[] {
-  return options.map(({ id, ...option }) => ({ configId: id, ...option }));
-}
-
-/** Builds the full current option set for the session in the v2 wire shape.
- *  Config options are baseline in v2, so every client gets them, with
- *  `auto_approve` always as the boolean option. */
-export function buildConfigOptions(agent: AgentBase): SessionConfigOption[] {
-  return toV2ConfigOptions(toConfigOptions(agent));
 }
 
 /** The `session/set_config_option` payload, version-neutrally: v2 carries

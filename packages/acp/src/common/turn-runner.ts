@@ -1,11 +1,5 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import {
-  type AgentRequestContext,
-  type IdempotencyKey,
-  type PromptRequest,
-  type PromptResponse,
-} from '@agentclientprotocol/sdk/experimental/v2';
-import {
   AgentEvents,
   type ContextUsageEvent,
   type AgentMessageEvent,
@@ -17,9 +11,9 @@ import {
   eventOn,
   type UserInputRequestEvent,
 } from '@eccentric-agent/core';
-import { optional, type Message, type Optional } from '@eccentric-agent/utils';
+import { type Message } from '@eccentric-agent/utils';
 import { isNonEmptyArray } from '@vxti/typed';
-import { joinContentBlockText, type PromptContent } from './content-blocks';
+import { type PromptContent } from './content-blocks';
 import {
   executeAgentCommand,
   isAdvertisedCommand,
@@ -30,7 +24,7 @@ import {
   type InputRequestClient,
   type PermissionPayloadBuilder,
 } from './input-requests';
-import { logSession } from './logger';
+import { logSession } from '../logger';
 import {
   createSubagentForwarder,
   type ChildSessionRegistry,
@@ -42,121 +36,13 @@ import {
   forwardMessage,
   forwardReasoning,
   removeOpenPlans,
-  V2UpdateSink,
   type SessionStateSnapshot,
   type UpdateSink,
-} from './update-mapper';
+} from './update-sink';
 
 /** How long an aborted turn waits for its announced sub-agents to report
  *  their terminal state before the turn's listeners detach. */
 const SUBAGENT_SETTLE_TIMEOUT_MS = 5_000;
-
-/** The pending insertion acknowledgment of one `session/prompt` submission.
- *  Every request carrying the submission's idempotency key awaits the same
- *  acknowledgment, so a retry shares the original's outcome; settling twice
- *  is a no-op because the cancel sweep and the turn's own bookkeeping can
- *  both reach for it. */
-export class PromptAck {
-  public readonly messageId: string;
-  public readonly key: Optional<IdempotencyKey>;
-  /** Resolves with `{ messageId }` once the user message is inserted, or
-   *  rejects with `-32800` when the prompt is dropped before insertion. */
-  public readonly response: Promise<PromptResponse>;
-  private readonly _settle: (response: PromptResponse) => void;
-  private readonly _fail: (error: unknown) => void;
-  private _settled = false;
-
-  constructor(messageId: string, key: Optional<IdempotencyKey>) {
-    this.messageId = messageId;
-    this.key = key;
-    let settleAck!: (response: PromptResponse) => void;
-    let failAck!: (error: unknown) => void;
-    this.response = new Promise<PromptResponse>((resolve, reject) => {
-      settleAck = resolve;
-      failAck = reject;
-    });
-    this._settle = settleAck;
-    this._fail = failAck;
-  }
-
-  /** Resolves the pending requests with the message id. */
-  public insert(): void {
-    if (this._settled) return;
-    this._settled = true;
-    this._settle({ messageId: this.messageId });
-  }
-
-  /** Rejects the pending requests with `Request cancelled`. */
-  public drop(): void {
-    if (this._settled) return;
-    this._settled = true;
-    this._fail(RequestError.requestCancelled());
-  }
-}
-
-/** Per-session bookkeeping for the `session/prompt` insertion contract: the
- *  acknowledgments of prompts received but not yet inserted, and the
- *  idempotency keys recorded with inserted user messages. Recognition is
- *  live-session scoped — the messages are not retained, so v2 only requires
- *  the key while the session stays active on a connection, which is exactly
- *  the registry's lifetime. */
-export class PromptRegistry {
-  /** Acknowledgments received but not yet inserted, keyed by message id. */
-  private readonly _held = new Map<string, PromptAck>();
-  private readonly _heldKeys = new Map<IdempotencyKey, PromptAck>();
-  private readonly _recordedKeys = new Map<IdempotencyKey, string>();
-
-  /** The message id an inserted submission recorded under `key`. */
-  public messageIdOf(key: IdempotencyKey): Optional<string> {
-    return optional(this._recordedKeys.get(key));
-  }
-
-  /** The pending acknowledgment of a held submission with this `key`: a
-   *  retried key shares the first request's outcome instead of queueing a
-   *  second prompt. */
-  public heldAckOf(key: IdempotencyKey): Optional<PromptAck> {
-    return optional(this._heldKeys.get(key));
-  }
-
-  /** Records a received-but-uninserted submission under its key, when given. */
-  public hold(messageId: string, key?: IdempotencyKey): PromptAck {
-    const ack = new PromptAck(messageId, optional(key));
-    this._held.set(messageId, ack);
-    if (ack.key.hasValue()) this._heldKeys.set(ack.key.value(), ack);
-    return ack;
-  }
-
-  /** Settles the acknowledgment: the user message is inserted, so its
-   *  idempotency key is recognized from now on. */
-  public insert(ack: PromptAck): void {
-    // Presence in `_held` is the unsettled mark; the turn whose message this
-    // acknowledgment belongs to inserts exactly once.
-    if (!this._held.delete(ack.messageId)) return;
-    if (ack.key.hasValue()) {
-      const key = ack.key.value();
-      this._heldKeys.delete(key);
-      this._recordedKeys.set(key, ack.messageId);
-    }
-    ack.insert();
-  }
-
-  /** Rejects one held acknowledgment with `-32800`. Its key is freed: the
-   *  message was never inserted, so a retry with the key is a new
-   *  submission. */
-  public dropHeld(ack: PromptAck): void {
-    if (!this._held.delete(ack.messageId)) return;
-    if (ack.key.hasValue() && this._heldKeys.get(ack.key.value()) === ack) {
-      this._heldKeys.delete(ack.key.value());
-    }
-    ack.drop();
-  }
-
-  /** Rejects every held acknowledgment — the `session/cancel` and connection
-   *  close sweep for prompts received but not inserted. */
-  public dropAllHeld(): void {
-    for (const ack of [...this._held.values()]) this.dropHeld(ack);
-  }
-}
 
 /** What a completed turn reports to its adapter: the stop reason and, for a
  *  failed turn, the JSON-RPC error to surface. v2 reports the outcome as the
@@ -183,8 +69,8 @@ export interface TurnRunnerOptions {
   childSessions: ChildSessionRegistry;
   /** Builds the `session/request_permission` payload; the version seam that
    *  lets a v1 adapter send the announced tool call instead of v2's
-   *  `title`/`subject`. Defaults to the v2 shape. */
-  toPermissionPayload?: PermissionPayloadBuilder;
+   *  `title`/`subject`. */
+  toPermissionPayload: PermissionPayloadBuilder;
   /** Signals that the prompt's user message was accepted for the turn: v2
    *  resolves the pending insertion acknowledgment here. A version whose
    *  prompt request completes with the turn has nothing to settle at
@@ -544,108 +430,4 @@ function toTurnError(error: unknown): { code: number; message: string } {
           error instanceof Error ? error.message : String(error)
         );
   return { code: requestError.code, message: requestError.message };
-}
-
-/** Everything `runPrompt` needs beyond the session and its registry. */
-export interface RunPromptOptions {
-  elicitationCapability?: ElicitationCapability;
-  childSessions: ChildSessionRegistry;
-}
-
-/** Serializes a prompt behind the session's live turn chain and acknowledges
- *  it with the id of the user message it inserts. */
-export async function runPrompt(
-  session: Session,
-  prompts: PromptRegistry,
-  ctx: AgentRequestContext<PromptRequest>,
-  options: RunPromptOptions
-): Promise<PromptResponse> {
-  const { elicitationCapability, childSessions } = options;
-  logSession(
-    session.sessionId,
-    'session/prompt',
-    'sessionId',
-    session.sessionId,
-    'blocks',
-    ctx.params.prompt.length
-  );
-  // Validation happens before a submission is recorded, so a rejected prompt
-  // leaves no half-initialised turn behind and leaves its idempotency key
-  // unused for a corrected retry.
-  const prompt = joinContentBlockText(ctx.params.prompt);
-  const key = ctx.params.idempotencyKey ?? undefined;
-  if (key !== undefined) {
-    const inserted = prompts.messageIdOf(key);
-    if (inserted.hasValue()) return { messageId: inserted.value() };
-    // A held submission with the same key shares the first request's
-    // outcome: it resolves or fails with it, without queueing a second turn.
-    const held = prompts.heldAckOf(key);
-    if (held.hasValue()) return held.value().response;
-  }
-  const ack = prompts.hold(crypto.randomUUID(), key);
-  // The turn continues past the acknowledgment — `session/prompt` answers at
-  // insertion, not at completion — so the turn's own outcome is never the
-  // request's: the turn settles the acknowledgment itself and cannot reject.
-  session
-    .enqueueTurn(turn =>
-      runV2Turn(session, ctx, turn, {
-        elicitationCapability,
-        prompt,
-        ack,
-        prompts,
-        childSessions,
-      })
-    )
-    .catch(error =>
-      logSession(
-        session.sessionId,
-        'prompt turn failed before settling its acknowledgment',
-        'sessionId',
-        session.sessionId,
-        'error',
-        error
-      )
-    );
-  return ack.response;
-}
-
-interface V2TurnOptions {
-  elicitationCapability?: ElicitationCapability;
-  prompt: PromptContent;
-  ack: PromptAck;
-  prompts: PromptRegistry;
-  childSessions: ChildSessionRegistry;
-}
-
-/** Runs one v2 prompt turn. A turn queued when the session was cancelled had
- *  its acknowledgment answered with `-32800` by the cancel sweep, so there is
- *  nothing left to run or report; the sweep covers both cancel paths, which
- *  makes this drop a safety net for an acknowledged-but-aborted turn. */
-async function runV2Turn(
-  session: Session,
-  ctx: AgentRequestContext<PromptRequest>,
-  turn: AbortController,
-  options: V2TurnOptions
-): Promise<void> {
-  const { ack, childSessions, elicitationCapability, prompt, prompts } =
-    options;
-  if (turn.signal.aborted) {
-    prompts.dropHeld(ack);
-    logSession(
-      session.sessionId,
-      'session/prompt dropped before insertion',
-      'sessionId',
-      session.sessionId
-    );
-    return;
-  }
-  await new TurnRunner(session, {
-    prompt,
-    promptMessageId: ack.messageId,
-    sink: new V2UpdateSink(ctx.client),
-    client: ctx.client,
-    elicitationCapability,
-    childSessions,
-    onPromptAccepted: () => prompts.insert(ack),
-  }).run(turn);
 }

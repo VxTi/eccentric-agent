@@ -2,9 +2,9 @@ import {
   agentProtocolRouter,
   type Stream,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { Acp } from './acp';
-import { AcpV1 } from './acp-v1';
-import { AgentEngine } from './agent-engine';
+import { Acp } from './v2/acp';
+import { AcpV1 } from './v1/acp';
+import { AgentEngine } from './common/agent-engine';
 import { log } from './logger';
 
 /** Serves both protocol versions over the given transport until the routed
