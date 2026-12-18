@@ -44,7 +44,11 @@ vi.mock('fs/promises', async importOriginal => {
   return fakeNodeFsPromisesModule(actual);
 });
 
-const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
+const channel = new NotifierChannel<ToolChannelParams>(
+  'test',
+  { sessionId: 'test-session' },
+  () => {}
+);
 const signal = new AbortController().signal;
 
 const fixtureDir = '/grep-test';
@@ -127,7 +131,11 @@ async function matchLocations(
 ): Promise<string[]> {
   const result = await grep.handle({
     input: { ...input, directoryPath },
-    channel: new NotifierChannel<ToolChannelParams>('test', () => {}),
+    channel: new NotifierChannel<ToolChannelParams>(
+      'test',
+      { sessionId: 'test-session' },
+      () => {}
+    ),
     signal: new AbortController().signal,
     agent: 0 as never,
   });

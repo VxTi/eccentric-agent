@@ -14,6 +14,7 @@ const MAX_LINE_DISPLAY_LENGTH = 250;
 
 export const grep = createTool({
   internalName: 'grep',
+  acpKind: 'search',
   name: 'Grep',
   description:
     'Searches the contents of files under a directory for a regular expression (or literal substring with' +

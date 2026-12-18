@@ -1,5 +1,6 @@
 import { isNil, isNotNil, type NonEmptyArray } from '@vxti/typed';
 import { v7 as uuid } from 'uuid';
+import type { SessionRef } from '../../session';
 import {
   emitEvent,
   EventName,
@@ -15,7 +16,9 @@ export function requestUserInput<
   T = string,
   TCancellable extends true | false = false,
 >(
-  props: Omit<UserInputRequest<T>, 'channelId'> & {
+  props: Omit<UserInputRequest<T>, 'channelId' | 'sessionId'> & {
+    /** The session issuing the request; its id is stamped onto the payload. */
+    session: SessionRef;
     /**
      * Rejects the promise if no user response arrives within this many
      * milliseconds. Callers must decide how to treat the rejection (e.g. as
@@ -33,7 +36,7 @@ export function requestUserInput<
 ): TCancellable extends true
   ? Promise<NonEmptyArray<SelectedInputOption<T>>>
   : Promise<NonEmptyArray<InputOption<T>>> {
-  const { timeoutMs, signal, ...request } = props;
+  const { timeoutMs, signal, session, ...request } = props;
   const channelId = uuid();
   return new Promise((resolve, reject) => {
     const onAbort = () => {
@@ -54,9 +57,14 @@ export function requestUserInput<
     };
 
     const handler = (event: UserInputResponseEvent<any>) => {
-      // Ensure we don't accept an approval event of another channel
-      if (event.detail.channelId !== channelId) return;
-
+      // Ensure we don't accept a response of another channel or another
+      // session: a session must never answer another session's prompt.
+      if (
+        event.detail.channelId !== channelId ||
+        event.detail.sessionId !== session.sessionId
+      ) {
+        return;
+      }
       cleanup();
       resolve(event.detail.options);
     };
@@ -78,6 +86,10 @@ export function requestUserInput<
 
     subscribeEvent(EventName.INPUT_RESPONSE, handler);
     signal?.addEventListener('abort', onAbort);
-    emitEvent(EventName.REQUEST_INPUT, { ...request, channelId });
+    emitEvent(EventName.REQUEST_INPUT, {
+      ...request,
+      channelId,
+      sessionId: session.sessionId,
+    });
   }) as never;
 }

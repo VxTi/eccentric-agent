@@ -91,9 +91,11 @@ export function AgentProvider({
       setReasoningEffort
     );
 
-    const offAgentMessage = eventOn(EventName.AGENT_MESSAGE, ({ detail }) =>
-      dispatch(setMessage(detail))
-    );
+    const offAgentMessage = eventOn(EventName.AGENT_MESSAGE, ({ detail }) => {
+      // Only this TUI's session drives the message list.
+      if (detail.sessionId !== agent.sessionId) return;
+      dispatch(setMessage(detail.message));
+    });
 
     const onTurnInterrupted = (): void => {
       const updatedMessages = store

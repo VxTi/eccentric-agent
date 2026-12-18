@@ -5,6 +5,7 @@ import { createTool } from '../tool-definition';
 
 export const getUserLocation = createTool({
   internalName: 'get_user_location',
+  acpKind: 'other',
   name: 'Get user location',
   description:
     "Returns the user's approximate geographic location, derived from their public IP address via" +

@@ -39,6 +39,7 @@ import {
 import { contextCompactionNotice } from './context-compaction';
 import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
 import { toolRegistry } from './tools/registry';
+import type { SessionMcpServer } from './mcp/registry';
 
 const STREAMING_LINES_PER_SECOND = 10;
 const STREAMING_LINES_INTERVAL_MS = 1000 / STREAMING_LINES_PER_SECOND;
@@ -61,6 +62,7 @@ interface AgentProps {
   cwd: string;
   gitIgnore?: Set<string>;
   sessionId?: string;
+  mcpServers?: SessionMcpServer[];
 }
 
 export class Agent extends AgentBase {
@@ -68,16 +70,15 @@ export class Agent extends AgentBase {
   // tearing down the process, which the app-lifetime signal does.
   private readonly _messageQueue: Queue<QueuedMessage> =
     new Queue<QueuedMessage>();
-  public readonly sessionId: string;
 
   public constructor({
-    sessionId,
+    sessionId = uuid(),
     signal,
     gitIgnore = new Set(),
     cwd,
+    mcpServers,
   }: AgentProps) {
-    super({ signal, cwd, toolset: {} });
-    this.sessionId = sessionId ?? uuid();
+    super({ signal, cwd, sessionId, toolset: {}, mcpServers });
     this._toolset = makeToolSet(
       toolRegistry,
       this._notifier,
@@ -225,7 +226,7 @@ export class Agent extends AgentBase {
         }),
         reasoning: this.reasoningEffort,
         tools: this._toolset,
-        onStepEnd: step => emitPrimaryStepUsage(step.usage),
+        onStepEnd: step => emitPrimaryStepUsage(this, step.usage),
         onStepStart: () => {},
         stopWhen: isLoopFinished(),
         onError: ({ error }) => {
@@ -356,12 +357,16 @@ export class Agent extends AgentBase {
     const messages = new Map<string, { content: string; messageId: string }>();
 
     // Reasoning is surfaced in the info bar via AGENT_REASONING, not as a
-    // message row.
+    // message row. The text itself is forwarded on REASONING_DELTA with the
+    // accumulated content under a stable block id (the same accumulated-content
+    // pattern as MESSAGE) so consumers such as ACP can reuse their per-id
+    // suffix-diff logic.
+    const reasoningBlocks = new Map<string, { id: string; content: string }>();
     let reasoningActive = false;
     const stopReasoning = (): void => {
       if (!reasoningActive) return;
       reasoningActive = false;
-      emitReasoningState({ active: reasoningActive });
+      emitReasoningState(this, { active: reasoningActive });
     };
 
     try {
@@ -392,9 +397,22 @@ export class Agent extends AgentBase {
           }
           case 'reasoning-start':
             reasoningActive = true;
-            emitReasoningState({ active: reasoningActive });
+            reasoningBlocks.set(part.id, { id: uuid(), content: '' });
+            emitReasoningState(this, { active: reasoningActive });
             break;
+          case 'reasoning-delta': {
+            const block = reasoningBlocks.get(part.id);
+            const updated = (block?.content ?? '') + part.text;
+            const id = block?.id ?? uuid();
+            reasoningBlocks.set(part.id, { id, content: updated });
+
+            if (isNonEmptyString(updated)) {
+              this.emit(AgentEvents.REASONING_DELTA, { id, content: updated });
+            }
+            break;
+          }
           case 'reasoning-end':
+            reasoningBlocks.delete(part.id);
             stopReasoning();
             break;
         }

@@ -4,7 +4,7 @@ import { MessageType } from '@eccentric-agent/utils';
 
 const { connectMock, emitted } = vi.hoisted(() => ({
   connectMock: vi.fn(),
-  emitted: [] as unknown[],
+  emitted: [] as { sessionId: string; message: unknown }[],
 }));
 
 vi.mock('../events/emitters/messaging', () => stubMessaging(emitted));
@@ -89,7 +89,8 @@ describe('loadMcpConfig', () => {
 
     const { servers, failures } = await loadMcpConfig(
       testCwd,
-      new AbortController().signal
+      new AbortController().signal,
+      { sessionId: 'test-session' }
     );
 
     expect(servers.map(server => server.params.name)).toEqual(['weather']);
@@ -102,7 +103,7 @@ describe('loadMcpConfig', () => {
       },
     ]);
     const failureMessage = emitted
-      .map(message => message as { content: string })
+      .map(({ message }) => message as { content: string })
       .find(message => message.content.includes('broken'));
     expect(failureMessage).toMatchObject({
       type: MessageType.GENERIC,
@@ -121,7 +122,8 @@ describe('loadMcpConfig', () => {
 
     const { servers } = await loadMcpConfig(
       testCwd,
-      new AbortController().signal
+      new AbortController().signal,
+      { sessionId: 'test-session' }
     );
 
     expect(servers[0]).toBeInstanceOf(MCP);
@@ -147,7 +149,8 @@ describe('loadMcpConfig', () => {
 
     const { disabled: passed } = await loadMcpConfig(
       testCwd,
-      new AbortController().signal
+      new AbortController().signal,
+      { sessionId: 'test-session' }
     );
 
     expect(passed).toEqual(disabled);

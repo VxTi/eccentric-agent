@@ -96,7 +96,7 @@ export function InputSuggestions(): ReactNode {
 
           startTransition(async () => {
             await processCommand(suggestion, agent).catch(err => {
-              emitMessage({
+              emitMessage(agent, {
                 type: MessageType.GENERIC,
                 failure: true,
                 content: `Failed to execute command '/${suggestion}':\n${String(err)}`,

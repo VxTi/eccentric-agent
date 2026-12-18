@@ -12,6 +12,7 @@ const PNG_MIME_TYPE = 'image/png';
 
 export const screenCapture = createTool({
   internalName: 'screen_capture',
+  acpKind: 'read',
   name: 'Screen capture',
   description:
     'Captures a screenshot and returns it as a PNG image attached to the' +

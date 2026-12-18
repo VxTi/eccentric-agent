@@ -170,11 +170,15 @@ export function makeDiffMessagePart(
   before: string,
   after: string
 ): DiffMessagePart {
-  return makeDiffMessagePartFromRows(
-    filePath,
-    generateSideBySideDiff(before, after),
-    { previous: lineCount(before), current: lineCount(after) }
-  );
+  return {
+    ...makeDiffMessagePartFromRows(
+      filePath,
+      generateSideBySideDiff(before, after),
+      { previous: lineCount(before), current: lineCount(after) }
+    ),
+    oldText: before,
+    newText: after,
+  };
 }
 
 export function makeDiffMessagePartFromRows(
@@ -184,6 +188,7 @@ export function makeDiffMessagePartFromRows(
 ): DiffMessagePart {
   return {
     type: MessagePartType.DIFF,
+    path: filePath,
     rows,
     lineCounts,
     language: diffLanguageForFile(filePath),

@@ -3,7 +3,7 @@ import { Notifier } from './notifier';
 
 describe('notifier', () => {
   it('invokes callback function when channel is notified', () => {
-    const notifier = new Notifier();
+    const notifier = new Notifier({ sessionId: 'test-session' });
     const callbackFn = vi.fn();
     const channel = notifier.subscribe('some channel', callbackFn);
 
@@ -13,8 +13,15 @@ describe('notifier', () => {
     expect(callbackFn).toHaveBeenCalledWith('hey!');
   });
 
+  it('stamps its session id onto subscribed channels', () => {
+    const notifier = new Notifier({ sessionId: 'test-session' });
+    const channel = notifier.subscribe('some channel', () => {});
+
+    expect(channel.session.sessionId).toBe('test-session');
+  });
+
   it('throws an error when trying to subscribe to an already-subscribed channel', () => {
-    const notifier = new Notifier();
+    const notifier = new Notifier({ sessionId: 'test-session' });
     const callbackFn = vi.fn();
     // Should be fine
     notifier.subscribe('some channel', callbackFn);
@@ -27,7 +34,7 @@ describe('notifier', () => {
 
   describe('interception', () => {
     it('intercepts function parameters before final notification', () => {
-      const notifier = new Notifier();
+      const notifier = new Notifier({ sessionId: 'test-session' });
       const interceptor = vi.fn((input: string) => `${input} intercepted`);
 
       const messenger = vi.fn((_input: string) => 'test');

@@ -15,7 +15,7 @@ describe('Events', () => {
     const handler = vi.fn();
 
     subscribeEvent(EventName.AGENT_MESSAGE, handler);
-    emitEvent(EventName.AGENT_MESSAGE, {
+    emitEvent(EventName.AGENT_MESSAGE, 'session-a', {
       type: MessageType.GENERIC,
       content: 'Hello world!',
       id: '123',
@@ -25,9 +25,12 @@ describe('Events', () => {
     expect(handler).toHaveBeenCalledWith(
       expect.objectContaining<Pick<AgentMessageEvent, 'detail'>>({
         detail: {
-          type: MessageType.GENERIC,
-          content: 'Hello world!',
-          id: '123',
+          sessionId: 'session-a',
+          message: {
+            type: MessageType.GENERIC,
+            content: 'Hello world!',
+            id: '123',
+          },
         },
       })
     );

@@ -6,6 +6,7 @@ import { compact, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
+import type { SessionRef } from '../session';
 import {
   getSkillsRootDirPaths,
   type ScopedConfigPaths,
@@ -14,11 +15,16 @@ import { readSkillFile } from './parser';
 
 const SKILL_FILE_NAME = 'SKILL.md';
 
-export async function discoverSkillFiles(cwd: string): Promise<AgentSkill[]> {
+export async function discoverSkillFiles(
+  cwd: string,
+  session: SessionRef
+): Promise<AgentSkill[]> {
   const rootDirPaths = getScopedRootDirs(getSkillsRootDirPaths(cwd));
   if (rootDirPaths.length === 0) return [];
 
-  const skillsPerRoot = await Promise.all(rootDirPaths.map(readSkillsFromPath));
+  const skillsPerRoot = await Promise.all(
+    rootDirPaths.map(dirPath => readSkillsFromPath(dirPath, session))
+  );
 
   return overrideByName(skillsPerRoot);
 }
@@ -41,7 +47,8 @@ function overrideByName(skillGroups: AgentSkill[][]): AgentSkill[] {
 }
 
 async function readSkillsFromPath(
-  directoryPath: FilePath
+  directoryPath: FilePath,
+  session: SessionRef
 ): Promise<AgentSkill[]> {
   const entries = await readdir(directoryPath, { withFileTypes: true });
 
@@ -58,14 +65,17 @@ async function readSkillsFromPath(
 
   const skills = await Promise.all([
     ...skillFilePaths.map(async filePath => await readSkillFile(filePath)),
-    ...skillDirPaths.map(async dirPath => await readDirectorySkill(dirPath)),
+    ...skillDirPaths.map(
+      async dirPath => await readDirectorySkill(dirPath, session)
+    ),
   ]);
 
   return compact(skills);
 }
 
 async function readDirectorySkill(
-  dirPath: FilePath
+  dirPath: FilePath,
+  session: SessionRef
 ): Promise<Nullable<AgentSkill>> {
   const skillFilePath: FilePath = path.join(dirPath, SKILL_FILE_NAME);
   if (!existsSync(skillFilePath)) return;
@@ -74,7 +84,7 @@ async function readDirectorySkill(
   if (isNil(skill)) return;
 
   if (skill.name !== path.basename(dirPath)) {
-    emitMessage({
+    emitMessage(session, {
       type: MessageType.GENERIC,
       content: `Skipping skill directory ${dirPath}: directory name does not match skill name '${skill.name}'`,
     });

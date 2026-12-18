@@ -7,6 +7,7 @@ import { ConfigKey } from '../../../agent-base';
 
 export const callMcpTool = createTool({
   internalName: 'call_mcp_tool',
+  acpKind: 'execute',
   name: 'Call MCP tool',
   description:
     "Invoke a tool on a given MCP (Model Context Protocol) server. If you're not certain the tool exists, call the 'list_mcp_tools' tool first.",

@@ -5,6 +5,7 @@ import { createTool } from '../tool-definition';
 
 export const saveMemory = createTool({
   internalName: 'save_memory',
+  acpKind: 'other',
   name: 'Save memory',
   description:
     'Saves a durable, reusable memory about the user, this project, or their' +

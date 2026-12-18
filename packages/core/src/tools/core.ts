@@ -21,6 +21,7 @@ import { emitMessage } from '../events/emitters/messaging';
 import { requestUserInput } from '../events/emitters/user-input';
 import { Result, Color, MessageType } from '@eccentric-agent/utils';
 import type { AgentBase } from '../agent-base';
+import type { SessionRef } from '../session';
 import {
   type SomeTool,
   type ToolArtifact,
@@ -63,6 +64,7 @@ export async function approveToolUse({
     allowMultiple: false,
     cancellable: true,
     toolCallId: channel.channelId,
+    session: channel.session,
     signal,
     timeoutMs,
   })
@@ -117,6 +119,29 @@ export function makeToolSet(
   );
 }
 
+/** Stamps a tool-channel notice as the tool-call message protocol surfaces
+ *  consume and emits it for the owning session. Shared between the primary
+ *  agent's toolset and sub-agents so both produce identical messages. */
+export function emitToolCallMessage(
+  session: SessionRef,
+  tool: SomeTool,
+  call: { input: unknown; toolCallId: string },
+  message: ToolChannelParams
+): void {
+  emitMessage(session, {
+    ...message,
+    type: MessageType.TOOL_CALL,
+    // Mark every message from a tool channel so the UI can collapse
+    // consecutive completed tool calls into a single line.
+    toolCallId: tool.internalName,
+    content: message.content.trim(),
+    id: call.toolCallId,
+    // Protocol surfaces (ACP rawInput) mirror the arguments on every
+    // lifecycle message; never reaches the model context.
+    input: toRawValue(call.input),
+  });
+}
+
 function makeTool(
   tool: SomeTool,
   notifier: Notifier,
@@ -145,17 +170,13 @@ function makeTool(
 
       const channel = notifier.subscribe(
         toolCallId,
-        (message: ToolChannelParams) => {
-          emitMessage({
-            ...message,
-            type: MessageType.TOOL_CALL,
-            // Mark every message from a tool channel so the UI can collapse
-            // consecutive completed tool calls into a single line.
-            toolCallId: tool.internalName,
-            content: message.content.trim(),
-            id: toolCallId,
-          });
-        }
+        (message: ToolChannelParams) =>
+          emitToolCallMessage(
+            channel.session,
+            tool,
+            { input, toolCallId },
+            message
+          )
       );
 
       // Safety net for a stale toolset reused after a model switch: the
@@ -169,11 +190,12 @@ function makeTool(
       }
 
       const quiet = tool.quiet === true;
+      const loadingNotice = tool.inputToString({ agent, input, channel });
 
       if (!quiet) {
         channel.notify({
           loading: true,
-          content: tool.inputToString({ agent, input, channel }),
+          content: loadingNotice,
         });
       }
 
@@ -195,6 +217,17 @@ function makeTool(
         return Result.Error(approvalResult.reason);
       }
 
+      // The queued notice went out before approval, so announce the start of
+      // execution: protocol surfaces turn the first notice into a `pending`
+      // tool call and this one into `in_progress`. Replacing the message of
+      // the same id leaves the TUI unchanged.
+      if (!quiet) {
+        channel.notify({
+          loading: true,
+          content: loadingNotice,
+        });
+      }
+
       const result = await Result.trySafe(() =>
         tool.handle({ agent, input, channel, signal })
       );
@@ -214,6 +247,7 @@ function makeTool(
             .outputToString({ agent, output, channel, context })
             .trim()}`,
           parts: tool.outputToParts?.({ agent, output, channel, context }),
+          output: toRawValue(output),
         });
       }
 
@@ -278,7 +312,7 @@ function toModelToolOutput({
   }
   const { data, artifacts } = output.data;
   if (!isNonEmptyArray(artifacts)) {
-    return { type: 'json', value: toJsonValue(data) };
+    return { type: 'json', value: serializeToJson(data) };
   }
   return {
     type: 'content',
@@ -290,12 +324,27 @@ function toModelToolOutput({
 }
 
 /**
- * Round-trips through JSON so an arbitrary tool payload satisfies the SDK's
- * `JSONValue`: `JSON.parse` is typed `any`, so this is the single audited
- * boundary where tool output is narrowed to a JSON value.
+ * Round-trips a value through JSON so an arbitrary tool payload satisfies the
+ * SDK's `JSONValue`: `JSON.parse` is typed `any`, so this is the single
+ * audited boundary where tool data is narrowed to a JSON value. Throws when
+ * the value cannot be serialized at all.
  */
-function toJsonValue(value: object): JSONValue {
+function serializeToJson(value: unknown): JSONValue {
   return JSON.parse(JSON.stringify(value)) as JSONValue;
+}
+
+/**
+ * JSON round-trip of a tool payload carried on lifecycle messages (ACP
+ * `rawInput`/`rawOutput`): non-serializable fields are dropped by the
+ * serialization, and a payload that cannot be serialized at all is dropped
+ * entirely.
+ */
+export function toRawValue(value: unknown): unknown {
+  try {
+    return serializeToJson(value);
+  } catch {
+    return undefined;
+  }
 }
 
 function toFileContentPart(artifact: ToolArtifact): FileContentPart {

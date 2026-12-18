@@ -10,8 +10,10 @@ export const enum EventName {
   REQUEST_VIEW = 'request-view',
   AGENT_MESSAGE = 'agent-message',
   AGENT_REASONING = 'agent-reasoning',
+  AGENT_REASONING_DELTA = 'agent-reasoning-delta',
   RESPONSE_TOKENS = 'response-tokens',
   CONTEXT_USAGE = 'context-usage',
+  SUBAGENT = 'subagent-state',
 }
 
 export interface CancelledOptionResult {
@@ -54,6 +56,8 @@ export interface UserInputRequest<T = string> {
   /** When true, the dialog shows a search field that filters the options as the user types. */
   search?: boolean;
   channelId: string;
+  /** The session that issued the request; responses must carry it back. */
+  sessionId: string;
   /** Set when the request gates a tool call: the id its messages carry. */
   toolCallId?: string;
   options: InputOption<T>[];
@@ -73,14 +77,18 @@ export class UserInputResponseEvent<T = string> extends CustomEvent<{
     | NonEmptyArray<SelectedInputOptionResult<T>>
     | [CancelledOptionResult];
   channelId: string;
+  sessionId: string;
 }> {
   constructor(
     options:
       | NonEmptyArray<SelectedInputOptionResult<T>>
       | [CancelledOptionResult],
-    channelId: string
+    channelId: string,
+    sessionId: string
   ) {
-    super(EventName.INPUT_RESPONSE, { detail: { options, channelId } });
+    super(EventName.INPUT_RESPONSE, {
+      detail: { options, channelId, sessionId },
+    });
   }
 }
 
@@ -94,9 +102,18 @@ export function requestAppView(view: AppView) {
   emitEvent(EventName.REQUEST_VIEW, view);
 }
 
-export class AgentMessageEvent extends CustomEvent<Message> {
-  constructor(message: Message) {
-    super(EventName.AGENT_MESSAGE, { detail: message });
+/**
+ * The payload of a global `AGENT_MESSAGE`: the message plus the session that
+ * produced it, so consumers can filter by session.
+ */
+export interface AgentMessagePayload {
+  message: Message;
+  sessionId: string;
+}
+
+export class AgentMessageEvent extends CustomEvent<AgentMessagePayload> {
+  constructor(sessionId: string, message: Message) {
+    super(EventName.AGENT_MESSAGE, { detail: { message, sessionId } });
   }
 }
 
@@ -108,9 +125,53 @@ export interface ReasoningState {
   active: boolean;
 }
 
-export class AgentReasoningEvent extends CustomEvent<ReasoningState> {
-  constructor(detail: ReasoningState) {
-    super(EventName.AGENT_REASONING, { detail });
+export class AgentReasoningEvent extends CustomEvent<
+  ReasoningState & { sessionId: string }
+> {
+  constructor(sessionId: string, detail: ReasoningState) {
+    super(EventName.AGENT_REASONING, { detail: { ...detail, sessionId } });
+  }
+}
+
+/** Accumulated reasoning text under a stable per-block id — the same shape as
+ *  the instance-level reasoning delta, carried on the global bus so consumers
+ *  that hold no agent reference (e.g. a sub-agent's ACP child session) can
+ *  forward it. */
+export interface ReasoningText {
+  id: string;
+  content: string;
+}
+
+export class AgentReasoningDeltaEvent extends CustomEvent<
+  ReasoningText & { sessionId: string }
+> {
+  constructor(sessionId: string, detail: ReasoningText) {
+    super(EventName.AGENT_REASONING_DELTA, {
+      detail: { ...detail, sessionId },
+    });
+  }
+}
+
+/** Lifecycle state of a sub-agent session, announced on the process-wide bus
+ *  so consumers can present each delegated task as its own session under its
+ *  parent. */
+export interface SubagentState {
+  /** The child session the record describes. */
+  sessionId: string;
+  /** The session whose delegated task spawned the child. */
+  parentSessionId: string;
+  /** The delegating tool execution's id (its per-call channel id). */
+  toolCallId: string;
+  title: string;
+  description: string;
+  state: 'running' | 'idle';
+  /** Why the child's foreground work stopped; only present on idle. */
+  stopReason?: 'end_turn' | 'error' | 'cancelled';
+}
+
+export class SubagentStateEvent extends CustomEvent<SubagentState> {
+  constructor(detail: SubagentState) {
+    super(EventName.SUBAGENT, { detail });
   }
 }
 
@@ -123,9 +184,11 @@ export interface ResponseTokensProps {
   output: number;
   reset?: boolean;
 }
-export class ResponseTokensEvent extends CustomEvent<ResponseTokensProps> {
-  constructor(detail: ResponseTokensProps) {
-    super(EventName.RESPONSE_TOKENS, { detail });
+export class ResponseTokensEvent extends CustomEvent<
+  ResponseTokensProps & { sessionId: string }
+> {
+  constructor(sessionId: string, detail: ResponseTokensProps) {
+    super(EventName.RESPONSE_TOKENS, { detail: { ...detail, sessionId } });
   }
 }
 
@@ -141,9 +204,11 @@ export interface ContextUsageProps {
   input: number;
   output: number;
 }
-export class ContextUsageEvent extends CustomEvent<ContextUsageProps> {
-  constructor(detail: ContextUsageProps) {
-    super(EventName.CONTEXT_USAGE, { detail });
+export class ContextUsageEvent extends CustomEvent<
+  ContextUsageProps & { sessionId: string }
+> {
+  constructor(sessionId: string, detail: ContextUsageProps) {
+    super(EventName.CONTEXT_USAGE, { detail: { ...detail, sessionId } });
   }
 }
 
@@ -153,8 +218,10 @@ const EventConstructorRegistry = {
   [EventName.REQUEST_VIEW]: RequestAppViewEvent,
   [EventName.AGENT_MESSAGE]: AgentMessageEvent,
   [EventName.AGENT_REASONING]: AgentReasoningEvent,
+  [EventName.AGENT_REASONING_DELTA]: AgentReasoningDeltaEvent,
   [EventName.RESPONSE_TOKENS]: ResponseTokensEvent,
   [EventName.CONTEXT_USAGE]: ContextUsageEvent,
+  [EventName.SUBAGENT]: SubagentStateEvent,
 } as const satisfies Record<EventName, any>;
 
 type EventRegistry = {
@@ -163,8 +230,10 @@ type EventRegistry = {
   [EventName.REQUEST_VIEW]: RequestAppViewEvent;
   [EventName.AGENT_MESSAGE]: AgentMessageEvent;
   [EventName.AGENT_REASONING]: AgentReasoningEvent;
+  [EventName.AGENT_REASONING_DELTA]: AgentReasoningDeltaEvent;
   [EventName.RESPONSE_TOKENS]: ResponseTokensEvent;
   [EventName.CONTEXT_USAGE]: ContextUsageEvent;
+  [EventName.SUBAGENT]: SubagentStateEvent;
 };
 
 export function subscribeEvent<TEventName extends EventName>(

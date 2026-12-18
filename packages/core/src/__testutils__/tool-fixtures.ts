@@ -3,6 +3,7 @@ import * as z from 'zod';
 import { Result } from '@eccentric-agent/utils';
 import { type Modality } from '../models/types';
 import { Notifier, type NotifierChannel } from '../events/notifier';
+import type { SessionRef } from '../session';
 import type { ToolExecutionResult } from '../tools/common';
 import {
   createTool,
@@ -13,6 +14,10 @@ import {
 /** Notifier whose `subscribe` also records every subscribed message. */
 export class RecordingNotifier extends Notifier {
   public readonly messages: unknown[] = [];
+
+  constructor(session: SessionRef = { sessionId: 'test-session' }) {
+    super(session);
+  }
 
   public override subscribe<T>(
     channelId: string,

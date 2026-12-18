@@ -8,6 +8,14 @@ import {
 } from '../../events/events';
 import { promptUserOptions } from './prompt-user-options';
 
+const requestUserInputMock = vi.hoisted(() => vi.fn());
+vi.mock('../../events/emitters/user-input', async importOriginal => {
+  const actual =
+    await importOriginal<typeof import('../../events/emitters/user-input')>();
+  requestUserInputMock.mockImplementation(actual.requestUserInput);
+  return { ...actual, requestUserInput: requestUserInputMock };
+});
+
 type HandleInput = Parameters<typeof promptUserOptions.handle>[0];
 const input = {
   question: 'Which approach?',
@@ -20,15 +28,19 @@ const input = {
 
 const cancelStreaming = vi.fn();
 const handleProps: Omit<HandleInput, 'input'> = {
-  channel: {} as never,
+  channel: { session: { sessionId: 'test-session' } } as never,
   signal: new AbortController().signal,
   agent: { cancelStreaming } as never,
 };
 
-async function runTool(emitResponse: (channelId: string) => void) {
+async function runTool(
+  emitResponse: (channelId: string, sessionId: string) => void
+) {
   let channelId = '';
+  let sessionId = '';
   const capture = (event: CustomEvent<UserInputRequest>) => {
     channelId = event.detail.channelId;
+    sessionId = event.detail.sessionId;
   };
   subscribeEvent(EventName.REQUEST_INPUT, capture);
   try {
@@ -36,7 +48,7 @@ async function runTool(emitResponse: (channelId: string) => void) {
       input,
       ...handleProps,
     });
-    emitResponse(channelId);
+    emitResponse(channelId, sessionId);
     return await pending;
   } finally {
     unsubscribeEvent(EventName.REQUEST_INPUT, capture);
@@ -50,11 +62,12 @@ describe('promptUserOptions', () => {
   });
 
   it('returns the selected id and label', async () => {
-    const result = await runTool(channelId =>
+    const result = await runTool((channelId, sessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [{ value: 'a', label: 'Option A' }],
-        channelId
+        channelId,
+        sessionId
       )
     );
 
@@ -71,11 +84,12 @@ describe('promptUserOptions', () => {
   });
 
   it('keeps raw free text in the result but sanitizes it in the output string', async () => {
-    const result = await runTool(channelId =>
+    const result = await runTool((channelId, sessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [{ value: 'free-text', label: 'use `pnpm` here' }],
-        channelId
+        channelId,
+        sessionId
       )
     );
 
@@ -96,11 +110,12 @@ describe('promptUserOptions', () => {
   });
 
   it('leaves predefined option labels untouched', async () => {
-    const result = await runTool(channelId =>
+    const result = await runTool((channelId, sessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [{ value: 'a', label: 'Option `A`' }],
-        channelId
+        channelId,
+        sessionId
       )
     );
 
@@ -115,8 +130,13 @@ describe('promptUserOptions', () => {
   });
 
   it('interrupts the agent stream when the user cancels the dialog', async () => {
-    const result = await runTool(channelId =>
-      emitEvent(EventName.INPUT_RESPONSE, [{ cancelled: true }], channelId)
+    const result = await runTool((channelId, sessionId) =>
+      emitEvent(
+        EventName.INPUT_RESPONSE,
+        [{ cancelled: true }],
+        channelId,
+        sessionId
+      )
     );
 
     expect(result).toEqual({
@@ -144,9 +164,22 @@ describe('promptUserOptions', () => {
     });
   });
 
+  it('propagates non-abort failures from the input request', async () => {
+    requestUserInputMock.mockRejectedValueOnce(new Error('listener crashed'));
+
+    await expect(
+      promptUserOptions.handle({ input, ...handleProps })
+    ).rejects.toThrow('listener crashed');
+  });
+
   it('rejects a response containing an undefined entry without crashing', async () => {
-    const result = await runTool(channelId =>
-      emitEvent(EventName.INPUT_RESPONSE, [undefined as never], channelId)
+    const result = await runTool((channelId, sessionId) =>
+      emitEvent(
+        EventName.INPUT_RESPONSE,
+        [undefined as never],
+        channelId,
+        sessionId
+      )
     );
 
     expect(result).toEqual({

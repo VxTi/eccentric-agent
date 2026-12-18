@@ -11,6 +11,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./src/app-dirs": "./src/app-dirs.ts",
     "./__testutils__": "./src/__testutils__/index.ts",
     "./__testutils__/*": "./src/__testutils__/*.ts"
   },

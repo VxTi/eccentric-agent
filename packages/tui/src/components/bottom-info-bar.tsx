@@ -113,13 +113,18 @@ function ContextOccupancyInfo() {
   useEffect(() => {
     const unsubscribeRes = eventOn(
       EventName.RESPONSE_TOKENS,
-      ({ detail: { output, reset } }: ResponseTokensEvent) => {
+      ({ detail }: ResponseTokensEvent) => {
+        // Only this TUI's session drives the counters.
+        if (detail.sessionId !== agent.sessionId) return;
+        const { output, reset } = detail;
         setResponseTokens(prev => (reset ? 0 : prev + output));
       }
     );
     const unsubscribeContextUsage = eventOn(
       EventName.CONTEXT_USAGE,
-      ({ detail: { input, output } }: ContextUsageEvent) => {
+      ({ detail }: ContextUsageEvent) => {
+        if (detail.sessionId !== agent.sessionId) return;
+        const { input, output } = detail;
         setOccupancy({ input, output });
       }
     );

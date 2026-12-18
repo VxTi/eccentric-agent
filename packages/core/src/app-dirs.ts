@@ -10,6 +10,13 @@ export const SESSION_LOG_FILE_NAME = 'session.log';
 
 let applicationDirectory: string | undefined;
 
+// Session ids are interpolated into paths below and may come from external
+// clients (ACP session/cancel logs raw client ids), so anything outside this
+// pattern is rejected rather than allowed to traverse out of the app dir.
+const SESSION_ID_PATTERN = /^[\w.-]+$/;
+
+const sessionLogFilePaths = new Map<string, FilePath>();
+
 /** The per-user application directory, created on first use. */
 export function getApplicationDirectory(): FilePath {
   if (applicationDirectory === undefined) {
@@ -30,17 +37,35 @@ export function getApplicationLogFilePath(): FilePath {
 /** The per-session log file inside `sessions/<sessionId>`, creating the
  *  session directory on first use. */
 export function getSessionLogFilePath(sessionId: string): FilePath {
+  assertValidSessionId(sessionId);
+  const cached = sessionLogFilePaths.get(sessionId);
+  if (cached !== undefined) {
+    return cached;
+  }
   const directory = path.join(
     getApplicationDirectory(),
     SESSION_DIRECTORY_NAME,
     sessionId
   );
   mkdirSync(directory, { recursive: true });
-  return path.join(directory, SESSION_LOG_FILE_NAME);
+  const filePath = path.join(directory, SESSION_LOG_FILE_NAME);
+  sessionLogFilePaths.set(sessionId, filePath);
+  return filePath;
 }
 
 export function resetApplicationDirectoryCache(): void {
   applicationDirectory = undefined;
+  // Session directories derive from the app dir, so their cached paths are
+  // stale once it re-resolves.
+  sessionLogFilePaths.clear();
+}
+
+function assertValidSessionId(sessionId: string): void {
+  if (!SESSION_ID_PATTERN.test(sessionId)) {
+    throw new Error(
+      `Invalid session id "${sessionId}": session ids may only contain letters, digits, dots, underscores and dashes.`
+    );
+  }
 }
 
 function applicationDataRoot(): string {

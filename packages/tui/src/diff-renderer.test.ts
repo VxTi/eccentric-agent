@@ -59,6 +59,7 @@ const part = (
   language?: string
 ): DiffMessagePart => ({
   type: MessagePartType.DIFF,
+  path: 'src/file.ts',
   rows,
   lineCounts: { previous: lineCount(previous), current: lineCount(current) },
   language,
@@ -287,7 +288,11 @@ describe('DiffRenderer', () => {
       'id' | 'type' | 'toolCallId'
     >;
 
-    const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
+    const channel = new NotifierChannel<ToolChannelParams>(
+      'test',
+      { sessionId: 'test-session' },
+      () => {}
+    );
     const signal = new AbortController().signal;
     const tmpDir = '/replace-in-file-test';
     const agent: Agent = createAgent(tmpDir);
