@@ -10,6 +10,7 @@ import {
   type PlanCapabilities,
   type SessionConfigOptionsCapabilities,
   type Stream,
+  type SubagentCapabilities,
 } from '@agentclientprotocol/sdk';
 import { Agent, AgentMetadata, SessionManager } from '@eccentric-agent/core';
 import { isNil, isNonEmptyArray, isNotNil } from '@vxti/typed';
@@ -19,10 +20,12 @@ import {
   watchConfigOptions,
 } from './config-options';
 import { PROMPT_CAPABILITIES } from './content-blocks';
+import { notifyAvailableCommands, watchSkillCommands } from './commands';
 import { log, logSession } from './logger';
 import { toSessionMcpServers } from './mcp-servers';
 import { runPrompt } from './prompt-turn';
 import { type AcpAgentFactory } from './types';
+import { forwardReasoning } from './update-mapper';
 import { PACKAGE_VERSION } from './version';
 
 export interface AcpParams {
@@ -47,6 +50,9 @@ export class ACP {
   /** The client's `plan` capability advertised at `initialize`; nothing means
    *  no plan updates are sent. */
   private planCapability?: PlanCapabilities;
+  /** The client's `subagents` capability advertised at `initialize`; nothing
+   *  means delegated tasks stay flattened into the parent session. */
+  private subagentsCapability?: SubagentCapabilities;
 
   constructor(params: AcpParams = {}) {
     this.factory = params.agentFactory ?? (props => new Agent(props));
@@ -80,6 +86,7 @@ export class ACP {
       this.sessionCapabilities = undefined;
       this.planCapability = undefined;
       this.elicitationCapability = undefined;
+      this.subagentsCapability = undefined;
       connection.signal.addEventListener(
         'abort',
         () => {
@@ -89,6 +96,7 @@ export class ACP {
           this.sessionCapabilities = undefined;
           this.planCapability = undefined;
           this.elicitationCapability = undefined;
+          this.subagentsCapability = undefined;
         },
         { once: true }
       );
@@ -107,6 +115,8 @@ export class ACP {
       this.planCapability = ctx.params.clientCapabilities?.plan ?? undefined;
       this.elicitationCapability =
         ctx.params.clientCapabilities?.elicitation ?? undefined;
+      this.subagentsCapability =
+        ctx.params.clientCapabilities?.subagents ?? undefined;
       return {
         protocolVersion: PROTOCOL_VERSION,
         agentInfo: {
@@ -132,6 +142,20 @@ export class ACP {
         'mcpServers',
         mcpServers.length
       );
+      // Reasoning streams as `agent_thought_chunk`s for as long as the session
+      // lives. ACP has no capability for thought chunks, so the subscription
+      // is unconditional — a client that renders them poorly owns that.
+      const detachThoughts = forwardReasoning(session.agent, {
+        client: ctx.client,
+        session,
+      });
+      // The forwarder lives as long as the session: it is detached on
+      // teardown alongside the agent it listens to.
+      session.lifetimeController.signal.addEventListener(
+        'abort',
+        detachThoughts,
+        { once: true }
+      );
       // The servers are started before the response so the tools they expose
       // are already available to the first turn of the session. A failed
       // startup is reported to core's status flags but must not fail the
@@ -146,6 +170,47 @@ export class ACP {
           );
         }
       }
+      // Skills are discovered per session, as the TUI does: their names are
+      // slash commands, so they must be loaded before the command list is
+      // advertised. A failed discovery does not fail the session either.
+      const skillsLoaded = await session.agent.loadSkills();
+      if (!skillsLoaded) {
+        logSession(session.sessionId, 'session/new', 'skill discovery failed');
+      }
+      // The advertised slash commands follow the skills: re-sent on every
+      // skill change, and sent once here, after the agent is fully set up.
+      const detachSkills = watchSkillCommands(
+        session.agent,
+        session.sessionId,
+        () =>
+          notifyAvailableCommands(ctx.client, session.agent, session.sessionId)
+      );
+      session.lifetimeController.signal.addEventListener(
+        'abort',
+        detachSkills,
+        { once: true }
+      );
+      // The SDK serializes all writes on one queue and writes a request's
+      // response only after its handler resolves, so a notification awaited
+      // here is written BEFORE the `session/new` response. Clients should not
+      // receive an update for a session they have not seen confirmed yet, so
+      // the first command list is deferred past the response instead.
+      setTimeout(() => {
+        void notifyAvailableCommands(
+          ctx.client,
+          session.agent,
+          session.sessionId
+        ).catch(error =>
+          logSession(
+            session.sessionId,
+            'failed to deliver available_commands_update to client',
+            'sessionId',
+            session.sessionId,
+            'error',
+            error
+          )
+        );
+      }, 0);
       const capability = this.configOptionsCapability;
       if (isNil(capability)) return { sessionId: session.sessionId };
 
@@ -210,6 +275,7 @@ export class ACP {
         sessionCapabilities: this.sessionCapabilities,
         planCapability: this.planCapability,
         elicitationCapability: this.elicitationCapability,
+        subagentsCapability: this.subagentsCapability,
       })
     );
 

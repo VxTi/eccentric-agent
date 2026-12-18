@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type AnyMessage,
@@ -9,13 +8,12 @@ import {
   type PlanEntry,
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
-import { AgentEvents, StatusFlag, type Agent } from '@eccentric-agent/core';
+import { type Agent } from '@eccentric-agent/core';
+import { DeferredTaskStatus } from '@eccentric-agent/utils';
 import {
-  BitSet,
-  DeferredTaskStatus,
-  type Message,
-  MessageType,
-} from '@eccentric-agent/utils';
+  FakeAgent,
+  type FakeAgentProps,
+} from '@eccentric-agent/core/__testutils__/fake-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACP } from './acp';
 import {
@@ -36,49 +34,6 @@ beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
 
 const PLAN_ONLY: ClientCapabilities = { plan: {} };
-
-interface DeferredTaskSpec {
-  goal: string;
-  status: DeferredTaskStatus;
-  report?: string;
-}
-
-interface FakeAgentProps {
-  signal: AbortSignal;
-  cwd: string;
-  sessionId?: string;
-  /** DEFERRED_TASK snapshots emitted on the agent bus, in order. */
-  deferred?: Record<string, DeferredTaskSpec>[];
-}
-
-class FakeAgent extends EventEmitter {
-  readonly sessionId: string;
-  readonly received: string[] = [];
-  readonly status = new BitSet<StatusFlag>(StatusFlag.NONE);
-  private readonly _deferred: Record<string, DeferredTaskSpec>[];
-
-  constructor({ signal, sessionId, deferred = [] }: FakeAgentProps) {
-    super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
-    this._deferred = deferred;
-    signal.addEventListener(
-      'abort',
-      () => this.emit(AgentEvents.TURN_INTERRUPTED),
-      { once: true }
-    );
-  }
-
-  submitMessage(message: string): void {
-    this.received.push(message);
-    this._deferred.forEach((deferredTasks, index) => {
-      this.emit(AgentEvents.MESSAGE, {
-        type: MessageType.DEFERRED_TASK,
-        id: `channel-${index}-deferred`,
-        deferredTasks,
-      } satisfies Message);
-    });
-  }
-}
 
 interface Harness {
   agent: ClientContext;

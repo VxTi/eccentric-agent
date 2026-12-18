@@ -1,4 +1,5 @@
 import {
+  AGENT_COMMANDS,
   AppView,
   type Agent,
   ReasoningEffort,
@@ -18,28 +19,37 @@ import { isNil } from '@vxti/typed';
 import { clearMessages, exitApp, store } from '../../state';
 import { MessageType, ellipsize, Position } from '@eccentric-agent/utils';
 
-const SUPPORTED_COMMANDS = [
-  { value: 'clear', description: 'Clears the context window' },
-  {
-    value: 'compact',
-    description: 'Summarizes the conversation to free context window space',
-  },
+/** The agent-level commands come from core so other front ends offer the same
+ *  set; the rest are TUI-only views and actions with no agent-level meaning. */
+const SUPPORTED_COMMANDS: readonly Suggestion[] = [
+  agentCommand('clear'),
+  agentCommand('compact'),
   {
     value: 'diff',
     description: 'Shows a rich diff of the files changed this session',
   },
-  { value: 'effort', description: 'Cycles the reasoning effort level' },
+  agentCommand('effort'),
   { value: 'quit', description: 'Exits the agent' },
-  { value: 'model', description: 'Selects the model used for inference' },
+  agentCommand('model'),
   { value: 'mcp', description: 'Shows loaded MCP servers and their tools' },
   {
     value: 'lsp',
     description: 'Shows active and available language servers',
   },
   { value: 'system-prompt', description: 'Prints the current system prompt' },
-] as const satisfies Suggestion[];
+];
 
 const SKILL_ACTIVE_MARKER = '✓';
+
+/** The suggestion entry for a core-defined agent command, placed explicitly so
+ *  the TUI's list order stays as it was before the definitions moved to core. */
+function agentCommand(name: string): Suggestion {
+  const command = AGENT_COMMANDS.find(candidate => candidate.name === name);
+  if (isNil(command)) {
+    throw new Error(`Unknown agent command: ${name}`);
+  }
+  return { value: command.name, description: command.description };
+}
 
 function buildSkillDescription(skill: StatefulAgentSkill): string {
   const description = ellipsize(skill.description, 100, Position.END);
@@ -50,6 +60,7 @@ function buildSkillDescription(skill: StatefulAgentSkill): string {
 
 export function getCommandSuggestions(agent: Agent): Suggestion[] {
   const builtIn: Suggestion[] = [...SUPPORTED_COMMANDS];
+
   const skills: Suggestion[] = agent.skills.map(s => ({
     value: s.name,
     ...(s.inclusion === SkillInclusion.ALWAYS

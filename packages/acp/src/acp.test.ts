@@ -1,4 +1,3 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type AnyMessage,
@@ -11,22 +10,22 @@ import {
 } from '@agentclientprotocol/sdk';
 import {
   type Agent,
-  AgentEvents,
-  emitEvent,
-  EventName,
   getApplicationLogFilePath,
   getSessionLogFilePath,
-  requestUserInput,
-  type SelectedInputOption,
+  ReasoningEffort,
+  SkillInclusion,
   ToolSelectionOption,
-  type UserInputRequest,
 } from '@eccentric-agent/core';
 import {
-  type FilePath,
   type Message,
   MessageType,
   DeferredTaskStatus,
 } from '@eccentric-agent/utils';
+import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import {
+  FakeAgent,
+  type FakeAgentProps,
+} from '@eccentric-agent/core/__testutils__/fake-agent';
 import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import packageManifest from '../package.json';
@@ -47,111 +46,6 @@ const TEST_CWD = '/tmp/acp-test-cwd';
 
 beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
-
-interface FakeAgentProps {
-  signal: AbortSignal;
-  cwd: string;
-  sessionId?: string;
-  /** Deltas emitted as cumulative ASSISTANT messages under one id. */
-  script?: string[];
-  /** Messages emitted before the scripted deltas, to exercise filtering. */
-  noise?: Message[];
-  /** Tool-call lifecycle messages emitted after the noise, before the text. */
-  tools?: Message[];
-  /** Keeps `submitMessage` pending until `interrupt` resolves it. */
-  hold?: boolean;
-  /** An input request issued after the tool messages, as approvals do. */
-  inputRequest?: Omit<
-    UserInputRequest<ToolSelectionOption>,
-    'channelId' | 'sessionId'
-  >;
-}
-
-class FakeAgent extends EventEmitter {
-  readonly sessionId: string;
-  readonly received: string[] = [];
-  readonly receivedFiles: FilePath[][] = [];
-  inputAnswer?: SelectedInputOption<ToolSelectionOption>[];
-  private _streaming = false;
-  private readonly _script: string[];
-  private readonly _noise: Message[];
-  private readonly _tools: Message[];
-  private _hold: boolean;
-  private readonly _inputRequest?: FakeAgentProps['inputRequest'];
-  private _release?: () => void;
-
-  constructor({
-    signal,
-    sessionId,
-    script = [],
-    noise = [],
-    tools = [],
-    hold = false,
-    inputRequest,
-  }: FakeAgentProps) {
-    super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
-    this._script = script;
-    this._noise = noise;
-    this._tools = tools;
-    this._hold = hold;
-    this._inputRequest = inputRequest;
-    signal.addEventListener('abort', () => this.interrupt(), { once: true });
-  }
-
-  get streaming(): boolean {
-    return this._streaming;
-  }
-
-  async submitMessage(
-    message: string,
-    options?: { referencedFiles?: FilePath[] }
-  ): Promise<void> {
-    this.received.push(message);
-    this.receivedFiles.push(options?.referencedFiles ?? []);
-    this._streaming = true;
-    this._noise.forEach(noise => this.emit(AgentEvents.MESSAGE, noise));
-    // Tool channels emit on the process-wide bus, not the agent instance, so
-    // the fakes mirror that split.
-    this._tools.forEach(tool =>
-      emitEvent(EventName.AGENT_MESSAGE, this.sessionId, tool)
-    );
-    if (this._inputRequest) {
-      this.inputAnswer = await requestUserInput({
-        ...this._inputRequest,
-        session: this,
-        cancellable: true,
-      });
-    }
-    let content = '';
-    const id = crypto.randomUUID();
-    for (const delta of this._script) {
-      content += delta;
-      this.emit(AgentEvents.MESSAGE, {
-        type: MessageType.ASSISTANT,
-        id,
-        content,
-      });
-    }
-    if (this._hold) {
-      // Hold is one-shot: a later prompt on the same fake must complete.
-      this._hold = false;
-      await new Promise<void>(resolve => {
-        this._release = resolve;
-      });
-    }
-    this._streaming = false;
-  }
-
-  interrupt(): void {
-    this.emit(AgentEvents.TURN_INTERRUPTED);
-    this._release?.();
-  }
-
-  cancelStreaming(): void {
-    this.interrupt();
-  }
-}
 
 interface Harness {
   acp: ACP;
@@ -1049,6 +943,265 @@ describe('ACP logging', () => {
     expect(sessionLogOutput(sessionId)).toContain(
       ` session/update sessionId=${sessionId} toolCallId=call-1 status=pending`
     );
+    close();
+  });
+});
+
+describe('ACP.available_commands_update', () => {
+  it('sends the agent commands and the toggleable skills once after session/new', async () => {
+    const { agent, updates, close } = makeHarness(fake => ({
+      ...fake,
+      skills: [
+        makeSkill({ name: 'tdd' }),
+        makeSkill({ name: 'always-on', inclusion: SkillInclusion.ALWAYS }),
+      ],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    // The first command list is deferred past the session/new response.
+    await vi.waitFor(() =>
+      expect(
+        updates.some(
+          update => update.update.sessionUpdate === 'available_commands_update'
+        )
+      ).toBe(true)
+    );
+    const commandUpdates = updates.filter(
+      update => update.update.sessionUpdate === 'available_commands_update'
+    );
+    expect(commandUpdates).toEqual([
+      {
+        sessionId,
+        update: {
+          sessionUpdate: 'available_commands_update',
+          availableCommands: [
+            { name: 'clear', description: 'Clears the context window' },
+            {
+              name: 'compact',
+              description:
+                'Summarizes the conversation to free context window space',
+            },
+            {
+              name: 'effort',
+              description: 'Cycles the reasoning effort level',
+            },
+            {
+              name: 'model',
+              description: 'Selects the model used for inference',
+            },
+            { name: 'tdd', description: 'Description of tdd' },
+          ],
+        },
+      },
+    ]);
+    close();
+  });
+
+  it('re-sends the command list when a skill changes', async () => {
+    const { agent, fakes, updates, close } = makeHarness(fake => ({
+      ...fake,
+      skills: [makeSkill({ name: 'tdd' })],
+    }));
+    await initialize(agent);
+    await newSession(agent);
+    updates.length = 0;
+
+    requireFake(fakes).activateSkill('tdd');
+
+    await vi.waitFor(() =>
+      expect(
+        updates.some(
+          update => update.update.sessionUpdate === 'available_commands_update'
+        )
+      ).toBe(true)
+    );
+    close();
+  });
+});
+
+describe('ACP slash commands', () => {
+  it('clears the context on /clear instead of submitting a prompt', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    const fake = requireFake(fakes);
+
+    const response = await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/clear' }],
+    });
+
+    expect(response.stopReason).toBe('end_turn');
+    expect(fake.cleared).toBe(true);
+    expect(fake.received).toEqual([]);
+    expect(textChunksOf(updates)).toEqual([]);
+    close();
+  });
+
+  it('reports the context usage reset to zero after /clear', async () => {
+    const { agent, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/clear' }],
+    });
+
+    expect(
+      updates.find(update => update.update.sessionUpdate === 'usage_update')
+        ?.update
+    ).toEqual({ sessionUpdate: 'usage_update', used: 0, size: 1_000_000 });
+    close();
+  });
+
+  it('compacts the context on /compact instead of submitting a prompt', async () => {
+    const { agent, fakes, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    const fake = requireFake(fakes);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/compact' }],
+    });
+
+    expect(fake.compacted).toBe(true);
+    expect(fake.received).toEqual([]);
+    close();
+  });
+
+  it('treats an unrecognized slash prompt as an ordinary prompt', async () => {
+    const { agent, fakes, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/definitely-not-a-command' }],
+    });
+
+    expect(requireFake(fakes).received).toEqual(['/definitely-not-a-command']);
+    close();
+  });
+
+  it('activates a skill invoked by name and reports it', async () => {
+    const { agent, fakes, updates, close } = makeHarness(fake => ({
+      ...fake,
+      skills: [makeSkill({ name: 'tdd' })],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/tdd' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.skills.find(skill => skill.name === 'tdd')?.active).toBe(true);
+    expect(textChunksOf(updates)).toEqual(['Using skill `tdd`']);
+    close();
+  });
+
+  it('deactivates an active skill invoked by name and reports it', async () => {
+    const { agent, fakes, updates, close } = makeHarness(fake => ({
+      ...fake,
+      skills: [makeSkill({ name: 'tdd' })],
+    }));
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+    requireFake(fakes).activateSkill('tdd');
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/tdd' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.skills.find(skill => skill.name === 'tdd')?.active).toBe(false);
+    expect(textChunksOf(updates)).toEqual(['Deactivated skill `tdd`']);
+    close();
+  });
+
+  it('sets the reasoning effort given as the command input', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/effort high' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.reasoningEffort).toBe(ReasoningEffort.HIGH);
+    expect(textChunksOf(updates)).toEqual(['Reasoning effort set to `high`']);
+    close();
+  });
+
+  it('cycles the reasoning effort when no input is given', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/effort' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.reasoningEffort).toBe(ReasoningEffort.HIGH);
+    expect(textChunksOf(updates)).toEqual(['Reasoning effort set to `high`']);
+    close();
+  });
+
+  it('reports an unknown reasoning effort input and keeps the current one', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/effort bogus' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.reasoningEffort).toBe(ReasoningEffort.MEDIUM);
+    expect(textChunksOf(updates)).toEqual(['Unknown reasoning effort `bogus`']);
+    close();
+  });
+
+  it('sets the model given as the command input', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/model openai/gpt-6-luna' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.model.id).toBe('openai/gpt-6-luna');
+    expect(textChunksOf(updates)).toEqual(['Model set to `GPT-6 Luna Fast`']);
+    close();
+  });
+
+  it('reports an unknown model input and keeps the current one', async () => {
+    const { agent, fakes, updates, close } = makeHarness();
+    await initialize(agent);
+    const sessionId = await newSession(agent);
+
+    await agent.request('session/prompt', {
+      sessionId,
+      prompt: [{ type: 'text', text: '/model bogus/model' }],
+    });
+
+    const fake = requireFake(fakes);
+    expect(fake.model.id).toBe('fake-model');
+    expect(textChunksOf(updates)).toEqual(['Unknown model `bogus/model`']);
     close();
   });
 });

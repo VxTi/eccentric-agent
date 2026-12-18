@@ -14,8 +14,11 @@ import type {
   ToolCallStatus,
 } from '@agentclientprotocol/sdk';
 import {
+  type Agent,
+  AgentEvents,
   type ContextUsageProps,
   type InputOption,
+  type ReasoningDelta,
   type Session,
   type SomeTool,
   StatusFlag,
@@ -74,11 +77,9 @@ export function forwardMessage(
   // ASSISTANT deltas repeat the full accumulated content under one id, so
   // only the unseen suffix is forwarded; a GENERIC notice arrives complete
   // and the same logic forwards it exactly once per id.
-  const forwardedLength = forwarded.get(message.id) ?? 0;
-  const delta = message.content.slice(forwardedLength);
+  const delta = unseenSuffix(forwarded, message.id, message.content);
   if (delta.length === 0) return;
 
-  forwarded.set(message.id, forwardedLength + delta.length);
   // A client advertising `session.notices` receives GENERIC messages as
   // `notice` updates — never as assistant text.
   if (
@@ -89,6 +90,22 @@ export function forwardMessage(
     return;
   }
   track(notifyChunk(client, session, message.id, delta));
+}
+
+/** The unseen suffix of an accumulated content block under `id`, advancing
+ *  the map. Blocks repeat their full content under one id, so only the suffix
+ *  beyond what was already forwarded is new; entries are simply left behind
+ *  once their block ends (bounded by the number of blocks per session), so
+ *  interleaved blocks never duplicate each other's content. */
+export function unseenSuffix(
+  forwarded: Map<string, number>,
+  id: string,
+  content: string
+): string {
+  const forwardedLength = forwarded.get(id) ?? 0;
+  const delta = content.slice(forwardedLength);
+  if (delta.length > 0) forwarded.set(id, forwardedLength + delta.length);
+  return delta;
 }
 
 function isForwardableMessage(
@@ -179,6 +196,61 @@ export async function notifyChunk(
       content: { type: 'text', text },
     },
   });
+}
+
+export async function notifyThoughtChunk(
+  client: AgentContext,
+  session: Session,
+  messageId: string,
+  text: string
+): Promise<void> {
+  await client.notify('session/update', {
+    sessionId: session.sessionId,
+    update: {
+      sessionUpdate: 'agent_thought_chunk',
+      messageId,
+      content: { type: 'text', text },
+    },
+  });
+}
+
+/** What the reasoning forwarder needs to deliver `agent_thought_chunk`s. */
+export interface ReasoningForwardState {
+  client: AgentContext;
+  session: Session;
+}
+
+/** Maps the agent's `REASONING_DELTA` stream onto `agent_thought_chunk`
+ *  updates. ACP has no capability for thought chunks, so they are always sent
+ *  — a client that renders them poorly owns that rendering. Core carries the
+ *  accumulated reasoning text under a stable per-block id (the MESSAGE
+ *  pattern), so the same per-id suffix-diff forwards only the unseen suffix.
+ *  Core emits no reasoning-end event, so a block's tracking is reset when the
+ *  next block id appears: reasoning blocks are strictly sequential, and ids
+ *  never repeat, so the stale entry could never be needed again. Returns the
+ *  detach function. */
+export function forwardReasoning(
+  agent: Agent,
+  state: ReasoningForwardState
+): () => void {
+  const { client, session } = state;
+  const forwarded = new Map<string, number>();
+  const onReasoningDelta = (delta: ReasoningDelta): void => {
+    const text = unseenSuffix(forwarded, delta.id, delta.content);
+    if (text.length === 0) return;
+    notifyThoughtChunk(client, session, delta.id, text).catch(error =>
+      logSession(
+        session.sessionId,
+        'failed to deliver session/update to client',
+        'sessionId',
+        session.sessionId,
+        'error',
+        error
+      )
+    );
+  };
+  agent.on(AgentEvents.REASONING_DELTA, onReasoningDelta);
+  return () => agent.off(AgentEvents.REASONING_DELTA, onReasoningDelta);
 }
 
 /** Maps core's per-call tool messages onto ACP's tool-call lifecycle: the
