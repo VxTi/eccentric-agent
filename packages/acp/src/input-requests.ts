@@ -19,6 +19,7 @@ import {
 import {
   isNil,
   isNonEmptyArray,
+  isNonEmptyString,
   isNotNil,
   type NonEmptyArray,
 } from '@vxti/typed';
@@ -197,7 +198,11 @@ function toInputResponse(
   const { content } = reply as AcceptedElicitation;
   if (isNil(content)) return CANCELLED_INPUT;
   const text = content[ELICITATION_TEXT];
-  if (request.allowTextInput === true && isUsableText(text)) {
+  if (
+    request.allowTextInput === true &&
+    typeof text === 'string' &&
+    isNonEmptyString(text)
+  ) {
     return [{ value: FREE_TEXT_INPUT_ID, label: text }];
   }
   if (request.allowMultiple === true) {
@@ -234,8 +239,4 @@ function toEnumOption(option: InputOption<string>): EnumOption {
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === 'string');
-}
-
-function isUsableText(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0;
 }

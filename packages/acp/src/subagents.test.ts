@@ -15,7 +15,7 @@ import {
   type FakeSubagent,
 } from '@eccentric-agent/core/__testutils__/fake-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACP } from './acp';
+import { Acp } from './acp';
 import {
   teardownApplicationLogFixture,
   useApplicationLogFixture,
@@ -42,7 +42,7 @@ interface Harness {
 }
 
 function connectOverPipe(
-  acp: ACP,
+  acp: Acp,
   clientApp: ClientApp
 ): { agent: ClientContext; close: () => void } {
   let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
@@ -90,7 +90,7 @@ function makeHarness(
   ) => RequestPermissionResponse = () => CANCELLED_PERMISSION
 ): Harness {
   const fakes: FakeAgent[] = [];
-  const acp = new ACP({
+  const acp = new Acp({
     agentFactory: factoryProps => {
       const fake = new FakeAgent({
         ...factoryProps,

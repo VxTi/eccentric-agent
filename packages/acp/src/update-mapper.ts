@@ -77,7 +77,7 @@ export function forwardMessage(
   // ASSISTANT deltas repeat the full accumulated content under one id, so
   // only the unseen suffix is forwarded; a GENERIC notice arrives complete
   // and the same logic forwards it exactly once per id.
-  const delta = unseenSuffix(forwarded, message.id, message.content);
+  const delta = takeUnseenSuffix(forwarded, message.id, message.content);
   if (delta.length === 0) return;
 
   // A client advertising `session.notices` receives GENERIC messages as
@@ -97,7 +97,7 @@ export function forwardMessage(
  *  beyond what was already forwarded is new; entries are simply left behind
  *  once their block ends (bounded by the number of blocks per session), so
  *  interleaved blocks never duplicate each other's content. */
-export function unseenSuffix(
+export function takeUnseenSuffix(
   forwarded: Map<string, number>,
   id: string,
   content: string
@@ -236,7 +236,7 @@ export function forwardReasoning(
   const { client, session } = state;
   const forwarded = new Map<string, number>();
   const onReasoningDelta = (delta: ReasoningDelta): void => {
-    const text = unseenSuffix(forwarded, delta.id, delta.content);
+    const text = takeUnseenSuffix(forwarded, delta.id, delta.content);
     if (text.length === 0) return;
     notifyThoughtChunk(client, session, delta.id, text).catch(error =>
       logSession(

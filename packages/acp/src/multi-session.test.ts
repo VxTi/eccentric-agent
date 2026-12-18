@@ -19,7 +19,7 @@ import {
 } from '@eccentric-agent/core/__testutils__/fake-agent';
 import { type Message, MessageType } from '@eccentric-agent/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACP } from './acp';
+import { Acp } from './acp';
 import {
   teardownApplicationLogFixture,
   useApplicationLogFixture,
@@ -38,7 +38,7 @@ beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
 
 interface Harness {
-  acp: ACP;
+  acp: Acp;
   agent: ClientContext;
   updates: SessionNotification[];
   permissionRequests: RequestPermissionRequest[];
@@ -51,7 +51,7 @@ interface Harness {
 // never be simulated. Ending the agent's incoming stream is what a real
 // transport does when the client disconnects.
 function connectOverPipe(
-  acp: ACP,
+  acp: Acp,
   clientApp: ClientApp
 ): { agent: ClientContext; close: () => void } {
   let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
@@ -98,7 +98,7 @@ function makeHarness(
     CANCELLED_PERMISSION
 ): Harness {
   const fakes: FakeAgent[] = [];
-  const acp = new ACP({
+  const acp = new Acp({
     agentFactory: factoryProps => {
       const fake = new FakeAgent({
         ...factoryProps,

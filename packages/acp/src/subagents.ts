@@ -16,7 +16,7 @@ import {
   type ForwardMessageState,
   forwardMessage,
   notifyThoughtChunk,
-  unseenSuffix,
+  takeUnseenSuffix,
 } from './update-mapper';
 
 /** Everything the child-session forwarder needs: it presents each delegated
@@ -150,7 +150,7 @@ export function createSubagentForwarder(
   const onChildReasoning = (sessionId: string, delta: ReasoningDelta): void => {
     const child = children.get(sessionId);
     if (!child) return;
-    const text = unseenSuffix(child.reasoning, delta.id, delta.content);
+    const text = takeUnseenSuffix(child.reasoning, delta.id, delta.content);
     if (text.length === 0) return;
     track(
       notifyThoughtChunk(client, child.forwardState.session, delta.id, text)

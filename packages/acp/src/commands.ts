@@ -136,7 +136,7 @@ function applyReasoningEffort(agent: AgentBase, args: string): void {
   if (args === '') {
     const index = efforts.indexOf(agent.reasoningEffort);
     const next = efforts[(index + 1) % efforts.length] as ReasoningEffort;
-    setEffort(agent, next);
+    setReasoningEffort(agent, next);
     return;
   }
 
@@ -148,10 +148,10 @@ function applyReasoningEffort(agent: AgentBase, args: string): void {
     });
     return;
   }
-  setEffort(agent, args as ReasoningEffort);
+  setReasoningEffort(agent, args as ReasoningEffort);
 }
 
-function setEffort(agent: AgentBase, effort: ReasoningEffort): void {
+function setReasoningEffort(agent: AgentBase, effort: ReasoningEffort): void {
   agent.setConfigValue(ConfigKey.REASONING_EFFORT, effort);
   emitMessage(agent, {
     type: MessageType.GENERIC,

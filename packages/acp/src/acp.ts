@@ -32,7 +32,7 @@ export interface AcpParams {
   agentFactory?: AcpAgentFactory;
 }
 
-export class ACP {
+export class Acp {
   private readonly app: AgentApp;
   private readonly factory: AcpAgentFactory;
   private readonly sessions: SessionManager;
