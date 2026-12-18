@@ -98,9 +98,11 @@ describe('SubAgent system prompt', () => {
   });
 });
 
-function expectAbortedError(result: Result<string, Error>): Error {
-  expect(result.ok).toBe(false);
-  if (result.ok) throw new Error('Expected the sub-agent to abort.');
+function expectAbortedError(result: Result<string, Error> | undefined): Error {
+  expect.assert(
+    result !== undefined && !result.ok,
+    'Expected the sub-agent to abort.'
+  );
   return result.error;
 }
 
@@ -128,7 +130,7 @@ describe('SubAgent abort', () => {
 
     await vi.waitFor(() => expect(results).toHaveLength(1));
 
-    expect(expectAbortedError(results[0]!).message).toBe(
+    expect(expectAbortedError(results[0]).message).toBe(
       'Sub-agent aborted before accomplishing its goal.'
     );
     expect(streamTextMock).not.toHaveBeenCalled();
@@ -155,7 +157,7 @@ describe('SubAgent abort', () => {
     controller.abort();
 
     await vi.waitFor(() => expect(results).toHaveLength(1));
-    expect(expectAbortedError(results[0]!).message).toBe(
+    expect(expectAbortedError(results[0]).message).toBe(
       'Sub-agent aborted before accomplishing its goal.'
     );
   });
