@@ -296,6 +296,105 @@ describe('Agent streaming status', () => {
   });
 });
 
+describe('Agent interrupted turns', () => {
+  const finishedStepResponse: ModelMessage[] = [
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool-call',
+          toolCallId: 'call-1',
+          toolName: 'read_file',
+          input: { filePath: 'a.ts' },
+        },
+      ],
+    },
+    {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: 'call-1',
+          toolName: 'read_file',
+          output: {
+            type: 'json',
+            value: { ok: true, data: { filePath: 'a.ts', content: 'body' } },
+          },
+        },
+      ],
+    },
+  ];
+
+  /** Streams a turn that completes one tool step, then parks mid-text until
+   *  `resume` is called — mirroring the SDK, whose `steps` promise rejects
+   *  once the signal has aborted. */
+  function mockInterruptedTurn(stepResponse: ModelMessage[]): {
+    whenParked: Promise<void>;
+    resume: () => void;
+  } {
+    let resumeStream = (): void => {};
+    const whenParked = new Promise<void>(resolve => {
+      streamTextMock.mockImplementationOnce(options => {
+        options.onStepEnd?.({
+          usage: {},
+          response: { messages: stepResponse },
+        } as never);
+        const steps = Promise.reject(new Error('aborted'));
+        steps.catch(() => {});
+        return {
+          stream: {
+            async *[Symbol.asyncIterator]() {
+              yield { type: 'text-start', id: 't1' };
+              yield { type: 'text-delta', id: 't1', text: 'still streaming' };
+              await new Promise<void>(gate => {
+                resumeStream = gate;
+                resolve();
+              });
+              yield { type: 'text-end', id: 't1' };
+            },
+          },
+          steps,
+          finalStep: new Promise(() => {}),
+        } as never;
+      });
+    });
+
+    return { whenParked, resume: () => resumeStream() };
+  }
+
+  it('commits finished steps with their tool results when the turn is cancelled', async () => {
+    const { whenParked, resume } = mockInterruptedTurn(finishedStepResponse);
+    const agent = createAgent();
+
+    const turn = agent.submitMessage('read a.ts');
+    await whenParked;
+    agent.cancelStreaming();
+    resume();
+    await turn;
+
+    expect(contextOf(agent).messages).toEqual([
+      { role: 'user', content: 'read a.ts' },
+      ...finishedStepResponse,
+    ]);
+    expect(agent.status.has(StatusFlag.STREAMING)).toBe(false);
+  });
+
+  it('discards text that was still streaming when the turn was cancelled', async () => {
+    const { whenParked, resume } = mockInterruptedTurn(finishedStepResponse);
+    const agent = createAgent();
+
+    const turn = agent.submitMessage('read a.ts');
+    await whenParked;
+    agent.cancelStreaming();
+    resume();
+    await turn;
+
+    expect(JSON.stringify(contextOf(agent).messages)).not.toContain(
+      'still streaming'
+    );
+  });
+});
+
 describe('Agent reasoning stream', () => {
   it('forwards reasoning text as accumulated deltas under a stable block id', async () => {
     streamTextMock.mockImplementationOnce(() =>

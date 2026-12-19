@@ -207,6 +207,11 @@ export class Agent extends AgentBase {
       });
     }
 
+    // Response messages of steps the SDK has already finished. Committed when
+    // the turn is interrupted so a resumed turn continues from their tool
+    // results instead of replaying the calls; unused on a clean finish.
+    const finishedStepMessages: ModelMessage[] = [];
+
     try {
       const result = streamText({
         allowSystemInMessages: true,
@@ -226,7 +231,10 @@ export class Agent extends AgentBase {
         }),
         reasoning: this.reasoningEffort,
         tools: this._toolset,
-        onStepEnd: step => emitPrimaryStepUsage(this, step.usage),
+        onStepEnd: step => {
+          emitPrimaryStepUsage(this, step.usage);
+          finishedStepMessages.push(...step.response.messages);
+        },
         onStepStart: () => {},
         stopWhen: isLoopFinished(),
         onError: ({ error }) => {
@@ -247,10 +255,10 @@ export class Agent extends AgentBase {
 
       await this.handleResponseStream(result.stream);
 
-      // Interrupted: the partial turn is discarded rather than committed to
-      // the context, so the next message starts from the last full response.
+      // Interrupted: finished steps are committed so a resumed turn continues
+      // from their tool results; text that was still streaming is discarded.
       if (controller.signal.aborted) {
-        this.finishInterruptedTurn();
+        this.finishInterruptedTurn(finishedStepMessages);
         return;
       }
 
@@ -269,7 +277,7 @@ export class Agent extends AgentBase {
       });
 
       if (controller.signal.aborted) {
-        this.finishInterruptedTurn();
+        this.finishInterruptedTurn(finishedStepMessages);
         return;
       }
 
@@ -286,7 +294,8 @@ export class Agent extends AgentBase {
     this.status.clear(StatusFlag.STREAMING);
   }
 
-  private finishInterruptedTurn(): void {
+  private finishInterruptedTurn(finishedStepMessages: ModelMessage[]): void {
+    this.appendResponseToContext(finishedStepMessages);
     this.emitMessageEvent({
       type: MessageType.GENERIC,
       content: chalk.dim('Interrupted'),

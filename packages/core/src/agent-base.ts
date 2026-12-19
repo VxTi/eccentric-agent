@@ -507,8 +507,9 @@ export abstract class AgentBase
   }
 
   /** Skills activated in `messages` whose body is not yet in the conversation
-   *  history. Not marked as in-context here: mid-turn deliveries must survive
-   *  an aborted turn, whose responses are never committed. */
+   *  history. Mid-turn deliveries are deliberately not marked as in-context:
+   *  the commit that records the responses — a turn's end, or an interrupted
+   *  turn's finished steps — must append the body exactly once. */
   private getPendingActivatedSkills(
     messages: ModelMessage[]
   ): StatefulAgentSkill[] {
@@ -552,8 +553,9 @@ export abstract class AgentBase
   }
 
   /**
-   * Interrupts the in-flight turn, if any. The partial response is discarded
-   * and the agent returns to idle, ready for the next message.
+   * Interrupts the in-flight turn, if any. Steps the turn already finished
+   * keep their place in the context; text that was still streaming is
+   * discarded and the agent returns to idle, ready for the next message.
    */
   public cancelStreaming(): void {
     this._requestController?.abort();
