@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { vi } from 'vitest';
-import { resetApplicationDirectoryCache } from '@eccentric-agent/core/src/app-dirs';
+import { resetApplicationDirectoryCache } from '@eccentric-agent/core';
 import { resetFakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
 
 const TEST_HOME_DIR = '/home/tester';

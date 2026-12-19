@@ -12,9 +12,9 @@ import {
   isNonEmptyString,
   isEmptyArray,
 } from '@vxti/typed';
-import { first, compact } from 'lodash-es';
+import { compact } from 'lodash-es';
 import fs from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { CONSTANT_SYSTEM_PROMPT, DEFAULT_SYSTEM_PROMPT } from './constants';
 import { isJetbrainsHostEditor } from '@eccentric-agent/utils';
 
@@ -257,24 +257,29 @@ async function loadAgentFile({
   cwd,
   ignored,
 }: AgentFileSearchOptions): Promise<string> {
-  const supportedFileNames: string[] = [
+  const supportedFileNames = new Set([
     'AGENTS',
     'AGENT',
-    'SKILL',
     'CLAUDE',
     'claude',
     'copilot-instructions',
-  ];
-  const agentFile = await Array.fromAsync(
-    fs.promises.glob(`**/{${supportedFileNames.join(',')}}.md`, {
-      cwd,
-      exclude: Array.from(ignored),
-    })
+  ]);
+  const entries = await fs.promises.readdir(cwd, { recursive: true });
+  const agentFile = entries.find(
+    entry =>
+      !ignored.has(entry) && isSupportedAgentFile(entry, supportedFileNames)
   );
-  const firstFile = first(agentFile);
-  if (isNil(firstFile)) return DEFAULT_SYSTEM_PROMPT;
+  if (isNil(agentFile)) return DEFAULT_SYSTEM_PROMPT;
 
-  // glob reports paths relative to `cwd`; reading must resolve against the same
+  // readdir reports paths relative to `cwd`; reading must resolve against the same
   // base, not the process cwd, which differs under embedded hosts (ACP, IDEs).
-  return fs.readFileSync(resolve(cwd, firstFile), 'utf-8');
+  return fs.readFileSync(resolve(cwd, agentFile), 'utf-8');
+}
+
+function isSupportedAgentFile(
+  entry: string,
+  supportedFileNames: ReadonlySet<string>
+): boolean {
+  if (!entry.endsWith('.md')) return false;
+  return supportedFileNames.has(basename(entry, '.md'));
 }

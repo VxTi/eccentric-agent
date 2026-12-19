@@ -1,12 +1,4 @@
-export {
-  APPLICATION_DIRECTORY_NAME,
-  APPLICATION_LOG_FILE_NAME,
-  SESSION_DIRECTORY_NAME,
-  SESSION_LOG_FILE_NAME,
-  getApplicationDirectory,
-  getApplicationLogFilePath,
-  getSessionLogFilePath,
-} from './app-dirs';
+export * from './app-dirs';
 export * from './tools';
 export * from './agent';
 export * from './agent-base';
