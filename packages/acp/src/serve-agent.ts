@@ -2,7 +2,6 @@ import { v2 } from './acp';
 import { AcpV2 } from './v2/acp';
 import { AcpV1 } from './v1/acp';
 import { AgentEngine } from './common/agent-engine';
-import { log } from './logger';
 
 /** Serves both protocol versions over the given transport until the routed
  *  connection closes: the router waits for the client's `initialize` and
@@ -10,7 +9,6 @@ import { log } from './logger';
  *  repeated `initialize` that switches versions tears the old route's
  *  sessions down and keeps serving on the new one. */
 export async function serve(stream: v2.Stream): Promise<void> {
-  log('serving ACP over stdio');
   // One engine behind both apps: the version adapters share the session
   // registry, prompt registries and connection state, so a connection serves
   // the same agent regardless of the negotiated version.
@@ -37,5 +35,4 @@ export async function serve(stream: v2.Stream): Promise<void> {
     process.off('SIGINT', shutdown);
     process.off('SIGTERM', shutdown);
   }
-  log('connection closed');
 }
