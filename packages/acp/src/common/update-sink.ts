@@ -7,6 +7,7 @@ import {
   AgentEvents,
   type ContextUsageProps,
   type InputOption,
+  type InternalToolName,
   type ReasoningDelta,
   type Session,
   type SessionRef,
@@ -333,7 +334,7 @@ export function toToolCallIdentity(message: ToolCallMessage): {
 
 /** Built-in tools whose input names the file they touch: `create_file` uses
  *  `path`, the others `filePath`; `read_file` may select a starting line. */
-const PATH_INPUT_TOOLS: ReadonlySet<string> = new Set([
+const PATH_INPUT_TOOLS: ReadonlySet<string> = new Set<InternalToolName>([
   'create_file',
   'replace_in_file',
   'read_file',
