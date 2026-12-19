@@ -49,6 +49,43 @@ describe('collapseCompletedToolCalls', () => {
     expect(collapsed.content).toContain('Looked for 2 patterns');
   });
 
+  it('absorbs a completed successor when the previous tool call is still loading', () => {
+    const messages: Message[] = [
+      { id: 'u1', type: MessageType.USER, content: 'hi' },
+      toolMessage('a', 'grep', { loading: true }),
+      toolMessage('b', 'grep'),
+    ];
+    collapseCompletedToolCalls(messages, 2); // skipped: a still loading
+
+    messages[1] = toolMessage('a', 'grep'); // a completes
+    collapseCompletedToolCalls(messages, 1);
+
+    expect(messages).toHaveLength(2);
+    const collapsed = messages[1];
+    expect(collapsed.collapsed?.count).toBe(2);
+    expect(collapsed.collapsed?.tools).toEqual({ grep: 2 });
+  });
+
+  it('consolidates a late tool call that finished after the calls it precedes', () => {
+    const messages: Message[] = [
+      { id: 'u1', type: MessageType.USER, content: 'hi' },
+      toolMessage('a', 'grep', { loading: true }),
+      toolMessage('b', 'shell', { loading: true }),
+      toolMessage('c', 'shell', { loading: true }),
+    ];
+    messages[2] = toolMessage('b', 'shell');
+    collapseCompletedToolCalls(messages, 2); // skipped: a still loading
+    messages[3] = toolMessage('c', 'shell');
+    collapseCompletedToolCalls(messages, 3); // b + c → group of 2
+    messages[1] = toolMessage('a', 'grep');
+    collapseCompletedToolCalls(messages, 1); // a must join the group in front of it
+
+    expect(messages).toHaveLength(2);
+    const collapsed = messages[1];
+    expect(collapsed.collapsed?.count).toBe(3);
+    expect(collapsed.collapsed?.tools).toEqual({ grep: 1, shell: 2 });
+  });
+
   it('consolidates a group stranded behind a loading tool call', () => {
     const messages: Message[] = [
       toolMessage('a', 'read_file'),
