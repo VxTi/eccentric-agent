@@ -161,25 +161,44 @@ describe('session/new MCP servers', () => {
     ]);
   });
 
-  it('rejects an http server with -32602', async () => {
+  it('maps an http server with headers into the factory props and loads it for the session', async () => {
     const { agent, recorded } = makeHarness();
     await initialize(agent);
 
-    await expect(
-      agent.request('session/new', {
-        cwd: TEST_CWD,
-        mcpServers: [
-          {
-            type: 'http',
-            name: 'remote',
-            url: 'https://mcp.example.com',
-            headers: [],
-          },
-        ],
-      })
-    ).rejects.toMatchObject({ code: -32602 });
+    await agent.request('session/new', {
+      cwd: TEST_CWD,
+      mcpServers: [
+        {
+          type: 'http',
+          name: 'remote',
+          url: 'https://mcp.example.com',
+          headers: [{ name: 'Authorization', value: 'Bearer fixture-token' }],
+        },
+      ],
+    });
 
-    expect(recorded).toHaveLength(0);
+    expect(recorded[0]?.mcpServers).toEqual([
+      {
+        name: 'remote',
+        config: {
+          url: 'https://mcp.example.com',
+          transport: 'http',
+          headers: { Authorization: 'Bearer fixture-token' },
+        },
+      },
+    ]);
+    expect(recorded[0]?.loadCalls).toEqual([
+      [
+        {
+          name: 'remote',
+          config: {
+            url: 'https://mcp.example.com',
+            transport: 'http',
+            headers: { Authorization: 'Bearer fixture-token' },
+          },
+        },
+      ],
+    ]);
   });
 
   it('rejects an sse server with -32602', async () => {
@@ -187,7 +206,9 @@ describe('session/new MCP servers', () => {
     await initialize(agent);
 
     // v2's schema has no `sse` variant, so the wire payload is typed through
-    // the server union the way an untyped client would send it.
+    // the server union the way an untyped client would send it. The rejection
+    // comes from the SDK's `assertSupportedMcpServers`, which gates on the
+    // advertised capabilities before `toSessionMcpServers` ever runs.
     const sseServer = {
       type: 'sse',
       name: 'remote',
@@ -252,7 +273,7 @@ describe('session/new MCP servers', () => {
     expect(recorded[0]?.loadCalls).toEqual([]);
   });
 
-  it('advertises only the stdio MCP transport', async () => {
+  it('advertises the stdio and http MCP transports', async () => {
     const { agent } = makeHarness();
 
     const response = await agent.request('initialize', {
@@ -260,6 +281,9 @@ describe('session/new MCP servers', () => {
       info: { name: 'test-client', version: '1.0.0' },
     });
 
-    expect(response.capabilities?.session?.mcp).toEqual({ stdio: {} });
+    expect(response.capabilities?.session?.mcp).toEqual({
+      stdio: {},
+      http: {},
+    });
   });
 });

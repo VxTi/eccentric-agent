@@ -1,15 +1,15 @@
-import { getErrorMessage } from '@eccentric-agent/utils';
 import type { SessionRef } from '../session';
 import type { DisabledMcpConfig, McpInitFailure } from './discovery';
+import type { McpServerConfig } from './models';
+import { getErrorMessage } from '@eccentric-agent/utils';
 import { emitFailedConfigs } from './discovery';
 import { loadMcpConfig, MCP } from './mcp';
-import type { McpServerCommandConfig } from './models';
 
 /** An MCP server handed to a single agent instance, e.g. by an ACP client in
  *  `session/new`. Never persisted to the user's config files. */
 export interface SessionMcpServer {
   name: string;
-  config: McpServerCommandConfig;
+  config: McpServerConfig;
 }
 
 const SESSION_SOURCE = 'session';

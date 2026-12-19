@@ -206,8 +206,8 @@ describe('ACP v1 initialize', () => {
     expect(response).toEqual({
       protocolVersion: 1,
       agentCapabilities: {
-        promptCapabilities: {},
-        mcpCapabilities: {},
+        promptCapabilities: { image: true },
+        mcpCapabilities: { http: true, sse: true },
       },
       agentInfo: {
         name: AgentMetadata.NAME,

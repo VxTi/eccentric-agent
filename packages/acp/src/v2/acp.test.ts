@@ -320,8 +320,11 @@ describe('ACP.initialize', () => {
     expect(response.protocolVersion).toBe(2);
     expect(response.info.name).toBe('eccentric-agent');
     expect(response.info.title).toBe('Eccentric Agent');
-    expect(response.capabilities?.session?.prompt).toEqual({});
-    expect(response.capabilities?.session?.mcp).toEqual({ stdio: {} });
+    expect(response.capabilities?.session?.prompt).toEqual({ image: {} });
+    expect(response.capabilities?.session?.mcp).toEqual({
+      stdio: {},
+      http: {},
+    });
     expect(response.authMethods).toEqual([]);
     close();
   });
