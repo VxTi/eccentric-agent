@@ -48,6 +48,18 @@ Spend a tool call only when it yields information you do not already have.
   \`complexity\` tier so simple work runs on a cheaper model. For a couple of files, read them
   yourself — spinning up an agent costs more than it saves.`;
 
+const ATTACHED_EXCERPTS_GUIDE = `# Attached file excerpts
+
+Messages that reference files may carry an \`<attached-file-context>\` block appended after
+the user's written message: excerpts selected by keyword relevance, with files that match
+nothing contributing their opening lines instead. The block is not part of the user's
+written message. Every excerpt line carries a \`<n>\\t\` prefix with its 1-based file line
+number, numbered exactly like \`read_file\` output, so excerpt lines are equally valid
+\`replace_in_file\` \`oldString\` sources: copy them verbatim, minus the prefixes. Excerpts
+are a point-in-time snapshot: rely on them for what they show — a change falling entirely
+inside a shown span needs no re-read — and re-read the file only when you need content
+they do not cover or you have reason to believe it changed since.`;
+
 const JETBRAINS_TOOL_PREFERENCE = `# Tool preference
 
 Running inside a JetBrains IDE. For refactoring and symbol search, prefer the JetBrains MCP tools over regular tools: use \`call_mcp_tool\` on the \`jetbrains\` server with \`rename_refactoring\` for renames, \`search_symbol\` for locating symbols, and \`apply_patch\` for applying patches (unified git diff format). If a tool's input schema is not yet known, use \`discover_mcp_tool\` for schema discovery first — but only once per tool per session; for a tool whose schema this conversation already shows, call \`call_mcp_tool\` directly. Fall back to regular tools only when a JetBrains tool is unavailable or fails.`;
@@ -94,6 +106,7 @@ export async function constructSystemPrompt({
     `- The current user is ${process.env.USER ?? process.env.USERNAME}.`,
     `- The current date is ${new Date().toLocaleDateString()}.\n`,
     OPERATING_GUIDE,
+    ATTACHED_EXCERPTS_GUIDE,
     constructToolPreferenceFragment(mcpServers),
     constructSkillsSystemPromptFragment(skills),
     constructAlwaysIncludedSkillsFragment(skills),

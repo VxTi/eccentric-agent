@@ -1,9 +1,15 @@
-import { Agent, SessionManager, type Session } from '@eccentric-agent/core';
+import type { AcpClient } from './acp-client';
+import type { ElicitationCapability } from './types';
+import {
+  Agent,
+  SessionManager,
+  type Session,
+  type AgentFactory,
+} from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
 import { log } from '../logger';
 import { PromptRegistry } from './prompt-registry';
 import { ChildSessionRegistry } from './subagents';
-import { type AcpAgentFactory, type ElicitationCapability } from './types';
 
 /** The connection surface the engine tracks, structurally satisfied by both
  *  protocol versions' `AgentConnection`. */
@@ -16,13 +22,13 @@ export interface EngineConnection {
 }
 
 /** The live connection together with the adapter that attached it. */
-interface LiveConnection {
+interface AcpConnection {
   connection: EngineConnection;
-  adapter: object;
+  adapter: AcpClient;
 }
 
 export interface AgentEngineParams {
-  agentFactory?: AcpAgentFactory;
+  agentFactory?: AgentFactory;
 }
 
 /** The version-neutral engine every protocol adapter runs on: it owns the
@@ -46,7 +52,7 @@ export class AgentEngine {
   /** The live connection with the adapter that attached it; the adapter
    *  identity tells a second client (same adapter) from the router's
    *  version-switch candidate route (other adapter). */
-  private live?: LiveConnection;
+  private activeConnection?: AcpConnection;
   /** The abort listener of the live connection; kept so a superseded
    *  connection's teardown can be detached before it fires. */
   private onConnectionAbort?: () => void;
@@ -73,8 +79,11 @@ export class AgentEngine {
    *  routed connection and break the client's version fallback. Connection
    *  teardown tears the sessions down and clears the connection-scoped
    *  state. */
-  public attachConnection(connection: EngineConnection, adapter: object): void {
-    const previous = this.live;
+  public attachConnection(
+    connection: EngineConnection,
+    adapter: AcpClient
+  ): void {
+    const previous = this.activeConnection;
     if (isNotNil(previous) && !previous.connection.signal.aborted) {
       if (previous.adapter === adapter) {
         log('connection refused: this agent serves a single client connection');
@@ -85,12 +94,12 @@ export class AgentEngine {
       }
       this.supersedeConnection(previous);
     }
-    this.live = { connection, adapter };
+    this.activeConnection = { connection, adapter };
     this._elicitationCapability = undefined;
     this.childSessions.clear();
     const onConnectionAbort = (): void => {
       this.sessions.teardownAll();
-      this.live = undefined;
+      this.activeConnection = undefined;
       this._elicitationCapability = undefined;
       this.childSessions.clear();
     };
@@ -110,7 +119,7 @@ export class AgentEngine {
    *  fail, the previous route stays active without its sessions — the
    *  adapters' initialize handlers do not reject, so this is unreachable
    *  today. */
-  private supersedeConnection(previous: LiveConnection): void {
+  private supersedeConnection(previous: AcpConnection): void {
     if (isNotNil(this.onConnectionAbort)) {
       previous.connection.signal.removeEventListener(
         'abort',
@@ -119,7 +128,7 @@ export class AgentEngine {
       this.onConnectionAbort = undefined;
     }
     this.sessions.teardownAll();
-    this.live = undefined;
+    this.activeConnection = undefined;
   }
 
   /** Records the client's elicitation capability, captured at `initialize`. */
@@ -131,8 +140,8 @@ export class AgentEngine {
 
   /** Closes the live connection, ending `serve()` on its `closed` promise.
    *  A no-op when no connection is live. */
-  public shutdown(): void {
-    this.live?.connection.close();
+  public close(): void {
+    this.activeConnection?.connection.close();
   }
 
   /** The prompt registry of a session, created on first use. It lives as

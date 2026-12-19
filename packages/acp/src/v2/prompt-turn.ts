@@ -1,19 +1,15 @@
-import {
-  type AgentRequestContext,
-  type PromptRequest,
-  type PromptResponse,
-} from '@agentclientprotocol/sdk/experimental/v2';
-import { type Session } from '@eccentric-agent/core';
+import type { Session } from '@eccentric-agent/core';
+import type { PermissionPayloadBuilder } from '../common/input-requests';
+import type { PromptAck, PromptRegistry } from '../common/prompt-registry';
+import type { ChildSessionRegistry } from '../common/subagents';
+import type { ElicitationCapability } from '../common/types';
+import type { v2 } from '../acp';
 import {
   joinContentBlockText,
   type PromptContent,
 } from '../common/content-blocks';
-import { type PermissionPayloadBuilder } from '../common/input-requests';
 import { logSession } from '../logger';
-import { type PromptAck, type PromptRegistry } from '../common/prompt-registry';
-import { type ChildSessionRegistry } from '../common/subagents';
 import { TurnRunner } from '../common/turn-runner';
-import { type ElicitationCapability } from '../common/types';
 import { V2UpdateSink } from './update-mapper';
 
 /** The v2 payload: the request's own title describes the call, and the
@@ -42,9 +38,9 @@ export interface RunPromptOptions {
 export async function runPrompt(
   session: Session,
   prompts: PromptRegistry,
-  ctx: AgentRequestContext<PromptRequest>,
+  ctx: v2.AgentRequestContext<v2.PromptRequest>,
   options: RunPromptOptions
-): Promise<PromptResponse> {
+): Promise<v2.PromptResponse> {
   const { elicitationCapability, childSessions } = options;
   logSession(
     session.sessionId,
@@ -108,7 +104,7 @@ interface V2TurnOptions {
  *  makes this drop a safety net for an acknowledged-but-aborted turn. */
 async function runV2Turn(
   session: Session,
-  ctx: AgentRequestContext<PromptRequest>,
+  ctx: v2.AgentRequestContext<v2.PromptRequest>,
   turn: AbortController,
   options: V2TurnOptions
 ): Promise<void> {

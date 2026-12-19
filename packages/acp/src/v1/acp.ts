@@ -1,27 +1,11 @@
+import { v1 } from '../acp';
 import {
-  agent,
-  PROTOCOL_VERSION,
-  RequestError,
-  ClientApp,
-  type AgentApp,
-  type AgentConnectOptions,
-  type AgentConnection,
-  type AgentNotificationContext,
-  type AgentRequestContext,
-  type CancelNotification,
-  type ClientCapabilities,
-  type InitializeResponse,
-  type McpCapabilities,
-  type NewSessionRequest,
-  type NewSessionResponse,
-  type PromptCapabilities,
-  type PromptRequest,
-  type PromptResponse,
-  type SetSessionConfigOptionRequest,
-  type SetSessionConfigOptionResponse,
-  type Stream,
-} from '@agentclientprotocol/sdk';
-import { AgentMetadata, type Session } from '@eccentric-agent/core';
+  type AgentFactory,
+  AgentMetadata,
+  type Session,
+} from '@eccentric-agent/core';
+import { isNotNil } from '@vxti/typed';
+import { AcpClient } from '../common/acp-client';
 import { AgentEngine } from '../common/agent-engine';
 import { applyConfigOption, toConfigOptions } from '../common/config-options';
 import { toAgentCommands } from '../common/commands';
@@ -44,70 +28,90 @@ import {
   toV1PermissionPayload,
   V1UpdateSink,
 } from './update-mapper';
-import { AcpStopReason, type AcpAgentFactory } from '../common/types';
+import { AcpStopReason } from '../common/types';
 import { PACKAGE_VERSION } from '../version';
 
-/** The prompt capabilities advertised at `initialize` (v1): text and
- *  `resource_link` blocks are the baseline, nothing else is advertised, so
- *  nothing else is accepted by `session/prompt`. */
-const PROMPT_CAPABILITIES: PromptCapabilities = {};
+const PROMPT_CAPABILITIES: v1.PromptCapabilities = { image: true };
+const MCP_CAPABILITIES: v1.McpCapabilities = { http: true, sse: true };
 
-/** The MCP capabilities advertised at `initialize` (v1): stdio is baseline in
- *  v1 and the capability object only has `http`/`sse` switches, so the
- *  advertisement is empty. */
-const MCP_CAPABILITIES: McpCapabilities = {};
-
-export interface AcpV1Params {
-  agentFactory?: AcpAgentFactory;
-  /** An engine to serve on instead of a private one: the dual-stack router
-   *  builds the version adapters over one engine, so its registries and
-   *  connection state stay shared. */
+export interface AcpV1ClientParams {
   engine?: AgentEngine;
+  agentFactory?: AgentFactory;
 }
 
-/** The v1 app: the thin adapter that registers the v1 handlers over the
- *  version-neutral engine and serves the engine's turns through the v1
- *  update sink. Its `session/prompt` completes with the turn (v1's response
- *  contract), unlike v2's insertion acknowledgment. */
-export class AcpV1 {
-  private readonly app: AgentApp;
+export class AcpV1 extends AcpClient {
+  private readonly app: v1.AgentApp;
   private readonly engine: AgentEngine;
-  /** The client capabilities advertised at `initialize`, gating the v1-only
-   *  updates for the connection's lifetime. */
-  private capabilities?: ClientCapabilities;
+  private capabilities?: v1.ClientCapabilities;
 
-  constructor(params: AcpV1Params = {}) {
-    this.engine = params.engine ?? new AgentEngine(params);
-    this.app = agent({ name: AgentMetadata.NAME });
+  constructor({ engine, agentFactory }: AcpV1ClientParams = {}) {
+    super();
+    this.engine = engine ?? new AgentEngine({ agentFactory });
+    this.app = v1.agent({ name: AgentMetadata.NAME });
     this.registerHandlers();
   }
 
-  connect(
-    target: Stream | ClientApp,
-    options?: AgentConnectOptions
-  ): AgentConnection {
+  public connect(
+    target: v1.Stream | v1.ClientApp,
+    options?: v1.AgentConnectOptions
+  ): v1.AgentConnection {
     // The branches are intentionally identical: `instanceof` narrowing only
     // lets each call match a distinct `AgentApp.connect` overload.
-    return target instanceof ClientApp
+    return target instanceof v1.ClientApp
       ? this.app.connect(target)
       : // The SDK's public `connect` overloads omit `options`, but the runtime
         // accepts `deferConnectHandlers`; the router needs it forwarded so its
         // `startConnectHandlers()` runs the connect handlers exactly once.
         (
           this.app.connect as (
-            stream: Stream,
-            options?: AgentConnectOptions
-          ) => AgentConnection
+            stream: v1.Stream,
+            options?: v1.AgentConnectOptions
+          ) => v1.AgentConnection
         )(target, options);
+  }
+
+  protected initialize(
+    ctx: v1.AgentRequestContext<v1.InitializeRequest>
+  ): v1.InitializeResponse {
+    // The router fabricates v1 capabilities when a client downgrades from
+    // v2 (fs/terminal false, `configOptions.boolean: {}`, `plan: {}`), so
+    // the raw declaration is logged for live debugging instead of being
+    // taken at face value beyond the normal gating.
+    log(
+      'initialize',
+      'client',
+      ctx.params.clientInfo,
+      'protocolVersion',
+      ctx.params.protocolVersion,
+      'clientCapabilities',
+      ctx.params.clientCapabilities
+    );
+    this.capabilities = ctx.params.clientCapabilities;
+    this.engine.captureElicitationCapability(
+      ctx.params.clientCapabilities?.elicitation ?? undefined
+    );
+    return {
+      protocolVersion: v1.PROTOCOL_VERSION,
+      agentCapabilities: {
+        promptCapabilities: PROMPT_CAPABILITIES,
+        mcpCapabilities: MCP_CAPABILITIES,
+      },
+      agentInfo: {
+        name: AgentMetadata.NAME,
+        title: AgentMetadata.TITLE,
+        version: PACKAGE_VERSION,
+      },
+      authMethods: [],
+    };
   }
 
   /** Closes the live connection, ending `serve()` on its `closed` promise.
    *  A no-op when no connection is live. */
-  shutdown(): void {
-    this.engine.shutdown();
+  public close(): void {
+    this.engine.close();
   }
 
-  private registerHandlers(): void {
+  protected registerHandlers(): void {
     this.app.onConnect(connection => {
       this.engine.attachConnection(connection, this);
       connection.signal.addEventListener(
@@ -119,41 +123,9 @@ export class AcpV1 {
       );
     });
 
-    this.app.onRequest('initialize', ctx => {
-      // The router fabricates v1 capabilities when a client downgrades from
-      // v2 (fs/terminal false, `configOptions.boolean: {}`, `plan: {}`), so
-      // the raw declaration is logged for live debugging instead of being
-      // taken at face value beyond the normal gating.
-      log(
-        'initialize',
-        'client',
-        ctx.params.clientInfo,
-        'protocolVersion',
-        ctx.params.protocolVersion,
-        'clientCapabilities',
-        ctx.params.clientCapabilities
-      );
-      this.capabilities = ctx.params.clientCapabilities;
-      this.engine.captureElicitationCapability(
-        ctx.params.clientCapabilities?.elicitation ?? undefined
-      );
-      const response: InitializeResponse = {
-        protocolVersion: PROTOCOL_VERSION,
-        agentCapabilities: {
-          promptCapabilities: PROMPT_CAPABILITIES,
-          mcpCapabilities: MCP_CAPABILITIES,
-        },
-        agentInfo: {
-          name: AgentMetadata.NAME,
-          title: AgentMetadata.TITLE,
-          version: PACKAGE_VERSION,
-        },
-        authMethods: [],
-      };
-      return response;
-    });
+    this.app.onRequest('initialize', ctx => this.initialize(ctx));
 
-    this.app.onRequest('session/new', ctx => this.newSession(ctx));
+    this.app.onRequest('session/new', ctx => this.createSession(ctx));
 
     this.app.onRequest('session/set_config_option', ctx =>
       this.setConfigOption(ctx)
@@ -168,10 +140,9 @@ export class AcpV1 {
     );
   }
 
-  private async newSession(
-    ctx: AgentRequestContext<NewSessionRequest>
-  ): Promise<NewSessionResponse> {
-    const capabilities = this.capabilities;
+  protected async createSession(
+    ctx: v1.AgentRequestContext<v1.NewSessionRequest>
+  ): Promise<v1.NewSessionResponse> {
     const session = this.engine.sessions.create({
       cwd: ctx.params.cwd,
       mcpServers: toSessionMcpServers(ctx.params.mcpServers),
@@ -201,13 +172,13 @@ export class AcpV1 {
     };
     await setupSession(session, ctx.params.mcpServers.length, {
       notifyCommands,
-      notifyConfigOptions: hasConfigOptions(capabilities)
+      notifyConfigOptions: hasConfigOptions(this.capabilities)
         ? options =>
             ctx.client.notify('session/update', {
               sessionId: session.sessionId,
               update: {
                 sessionUpdate: 'config_option_update',
-                configOptions: toV1ConfigOptions(options, capabilities),
+                configOptions: toV1ConfigOptions(options, this.capabilities),
               },
             })
         : undefined,
@@ -217,14 +188,14 @@ export class AcpV1 {
       sessionId: session.sessionId,
       configOptions: toV1ConfigOptions(
         toConfigOptions(session.agent),
-        capabilities
+        this.capabilities
       ),
     };
   }
 
   private setConfigOption(
-    ctx: AgentRequestContext<SetSessionConfigOptionRequest>
-  ): SetSessionConfigOptionResponse {
+    ctx: v1.AgentRequestContext<v1.SetSessionConfigOptionRequest>
+  ): v1.SetSessionConfigOptionResponse {
     rejectChildSession(
       this.engine.childSessions,
       ctx.params.sessionId,
@@ -232,7 +203,7 @@ export class AcpV1 {
     );
     const lookup = this.engine.sessions.get(ctx.params.sessionId);
     if (!lookup.hasValue()) {
-      throw RequestError.sessionNotFound(ctx.params.sessionId);
+      throw v1.RequestError.sessionNotFound(ctx.params.sessionId);
     }
     const session = lookup.value();
     applyConfigOption(session.agent, toNeutralConfigOptionRequest(ctx.params));
@@ -252,9 +223,9 @@ export class AcpV1 {
     };
   }
 
-  private async prompt(
-    ctx: AgentRequestContext<PromptRequest>
-  ): Promise<PromptResponse> {
+  protected async prompt(
+    ctx: v1.AgentRequestContext<v1.PromptRequest>
+  ): Promise<v1.PromptResponse> {
     rejectChildSession(
       this.engine.childSessions,
       ctx.params.sessionId,
@@ -262,7 +233,7 @@ export class AcpV1 {
     );
     const lookup = this.engine.sessions.get(ctx.params.sessionId);
     if (!lookup.hasValue()) {
-      throw RequestError.sessionNotFound(ctx.params.sessionId);
+      throw v1.RequestError.sessionNotFound(ctx.params.sessionId);
     }
     const session = lookup.value();
     // Validation happens before the turn is queued, so a rejected prompt
@@ -281,17 +252,19 @@ export class AcpV1 {
     );
     // v1's `StopReason` has no `error`: a failed turn surfaces as the JSON-RPC
     // error response instead.
-    if (outcome.error !== undefined) {
-      throw new RequestError(outcome.error.code, outcome.error.message);
+    if (isNotNil(outcome.error)) {
+      throw new v1.RequestError(outcome.error.code, outcome.error.message);
     }
     // The boundary cast is exact: the error outcome is thrown away above, so
     // every remaining stop reason is a v1 one.
-    return { stopReason: outcome.stopReason as PromptResponse['stopReason'] };
+    return {
+      stopReason: outcome.stopReason as v1.StopReason,
+    };
   }
 
   private runTurn(
     session: Session,
-    ctx: AgentRequestContext<PromptRequest>,
+    ctx: v1.AgentRequestContext<v1.PromptRequest>,
     turn: AbortController,
     prompt: PromptContent
   ): Promise<TurnOutcome> {
@@ -314,7 +287,9 @@ export class AcpV1 {
     }).run(turn);
   }
 
-  private cancel(ctx: AgentNotificationContext<CancelNotification>): void {
+  protected cancel(
+    ctx: v1.AgentNotificationContext<v1.CancelNotification>
+  ): void {
     if (this.engine.childSessions.isChildSession(ctx.params.sessionId)) {
       // Children advertise no `capabilities.cancel`, so the cancel is ignored
       // rather than disturbing the parent's work.
@@ -343,7 +318,7 @@ export class AcpV1 {
 /** Whether the client advertised the `session.configOptions` capability, which
  *  gates the `config_option_update` notification in v1. */
 function hasConfigOptions(
-  capabilities: ClientCapabilities | undefined
+  capabilities: v1.ClientCapabilities | undefined
 ): boolean {
   return capabilities?.session?.configOptions !== undefined;
 }

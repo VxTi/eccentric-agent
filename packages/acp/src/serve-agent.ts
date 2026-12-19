@@ -25,8 +25,8 @@ export async function serve(stream: v2.Stream): Promise<void> {
   // The routed connection has no `close()`; shutdown goes through the live
   // connection each adapter tracks on the shared engine.
   const shutdown = (): void => {
-    v1Instance.shutdown();
-    v2Instance.shutdown();
+    v1Instance.close();
+    v2Instance.close();
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

@@ -1,11 +1,3 @@
-import type {
-  AgentContext,
-  CompactionStatus,
-  DiffChange,
-  SessionUpdate,
-  StateUpdate,
-  ToolCallContent,
-} from '@agentclientprotocol/sdk/experimental/v2';
 import {
   delegateTask,
   type ContextUsageProps,
@@ -18,6 +10,7 @@ import {
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
 import { isNonEmptyArray, isNonEmptyString, isNotNil } from '@vxti/typed';
+import type { v2 } from '../acp';
 import {
   MAX_USER_MESSAGE_NOTIFICATION_LENGTH,
   type CompactionReport,
@@ -41,14 +34,14 @@ import { logSession } from '../logger';
  *  completion carries the tool's output as text content, raw output and diff
  *  blocks. */
 export async function notifyToolCall(
-  client: AgentContext,
+  client: v2.AgentContext,
   session: SessionRef,
   message: ToolCallMessage,
   announced: boolean
 ): Promise<void> {
   const status = toolCallStatus(message, announced);
   const locations = toolLocations(message);
-  const update: SessionUpdate = announced
+  const update: v2.SessionUpdate = announced
     ? {
         sessionUpdate: 'tool_call_update',
         toolCallId: message.id,
@@ -88,14 +81,14 @@ export async function notifyToolCall(
  *  omitted — core's edit tools report the changed contents (`oldText` /
  *  `newText`), not a git patch, and synthesizing hunks with correct line
  *  numbers is not cheap; clients MUST handle a patchless diff. */
-function toolCallContent(message: ToolCallMessage): ToolCallContent[] {
-  const content: ToolCallContent[] = [
+function toolCallContent(message: ToolCallMessage): v2.ToolCallContent[] {
+  const content: v2.ToolCallContent[] = [
     {
       type: 'content',
       content: { type: 'text', text: message.content },
     },
   ];
-  const changes = (message.parts ?? []).flatMap((part): DiffChange[] => {
+  const changes = (message.parts ?? []).flatMap((part): v2.DiffChange[] => {
     if (part.type !== MessagePartType.DIFF || part.newText === undefined) {
       return [];
     }
@@ -115,14 +108,17 @@ function toolCallContent(message: ToolCallMessage): ToolCallContent[] {
 /** Sends the session lifecycle snapshot — `running` when foreground work
  *  starts, `idle` with a `stopReason` when it ends. */
 export async function notifyStateUpdate(
-  client: AgentContext,
+  client: v2.AgentContext,
   session: SessionRef,
-  state: StateUpdate
+  state: v2.StateUpdate
 ): Promise<void> {
   // The cast is a boundary cast: the SDK's unknown-variant arms make a
   // union-typed snapshot unassignable to the `state_update` arm, though every
   // snapshot this agent builds is a known variant.
-  const update = { ...state, sessionUpdate: 'state_update' } as SessionUpdate;
+  const update = {
+    ...state,
+    sessionUpdate: 'state_update',
+  } as v2.SessionUpdate;
   await client.notify('session/update', {
     sessionId: session.sessionId,
     update,
@@ -132,7 +128,7 @@ export async function notifyStateUpdate(
 /** The v2 sink: renders the neutral update events as v2 `session/update`
  *  notifications on the connection's client context. */
 export class V2UpdateSink implements UpdateSink {
-  constructor(private readonly client: AgentContext) {}
+  constructor(private readonly client: v2.AgentContext) {}
 
   public notifyState(
     session: SessionRef,
@@ -246,7 +242,7 @@ export class V2UpdateSink implements UpdateSink {
     return this.send(session, {
       sessionUpdate: 'compaction_update',
       compactionId: report.compactionId,
-      status: report.status as CompactionStatus,
+      status: report.status as v2.CompactionStatus,
       ...(report.error === undefined ? {} : { error: report.error }),
     });
   }
@@ -268,10 +264,12 @@ export class V2UpdateSink implements UpdateSink {
     session: SessionRef,
     call: DelegateToolCall
   ): Promise<void> {
-    const content: ToolCallContent[] = call.childSessionIds.map(sessionId => ({
-      type: 'session',
-      sessionId,
-    }));
+    const content: v2.ToolCallContent[] = call.childSessionIds.map(
+      sessionId => ({
+        type: 'session',
+        sessionId,
+      })
+    );
     return this.send(session, {
       sessionUpdate: 'tool_call_update',
       toolCallId: call.toolCallId,
@@ -291,7 +289,7 @@ export class V2UpdateSink implements UpdateSink {
     });
   }
 
-  private send(session: SessionRef, update: SessionUpdate): Promise<void> {
+  private send(session: SessionRef, update: v2.SessionUpdate): Promise<void> {
     return this.client.notify('session/update', {
       sessionId: session.sessionId,
       update,
@@ -303,6 +301,6 @@ export class V2UpdateSink implements UpdateSink {
  *  unions expect. The cast is a boundary cast: the SDK's unknown-variant arms
  *  and its literal unions reject a string enum's members, though every value
  *  this agent builds is a known variant. */
-function toStateUpdate(snapshot: SessionStateSnapshot): StateUpdate {
-  return { ...snapshot } as StateUpdate;
+function toStateUpdate(snapshot: SessionStateSnapshot): v2.StateUpdate {
+  return { ...snapshot } as v2.StateUpdate;
 }

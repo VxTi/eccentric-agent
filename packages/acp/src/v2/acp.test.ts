@@ -1379,12 +1379,12 @@ describe('ACP slash commands', () => {
   });
 });
 
-describe('ACP.shutdown', () => {
+describe('ACP.close', () => {
   it('closes the live connection so the client stops being served', async () => {
     const { acp, agent, close } = makeHarness();
     await initialize(agent);
 
-    acp.shutdown();
+    acp.close();
 
     await expect(
       agent.request('session/new', { cwd: TEST_CWD, mcpServers: [] })
@@ -1395,6 +1395,6 @@ describe('ACP.shutdown', () => {
   it('is a no-op when no connection is live', () => {
     const acp = new AcpV2();
 
-    expect(() => acp.shutdown()).not.toThrow();
+    expect(() => acp.close()).not.toThrow();
   });
 });

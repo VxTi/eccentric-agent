@@ -1,10 +1,4 @@
-import {
-  RequestError,
-  type AgentRequestContext,
-  type CloseSessionRequest,
-  type ResumeSessionRequest,
-  type ResumeSessionResponse,
-} from '@agentclientprotocol/sdk/experimental/v2';
+import { v2 } from '../acp';
 import { isNotNil } from '@vxti/typed';
 import { buildConfigOptions } from './config-options';
 import { toAvailableCommands } from './commands';
@@ -17,8 +11,8 @@ import { notifyStateUpdate } from './update-mapper';
  *  commands, and a current `state_update` snapshot precedes it. */
 export async function resumeSession(
   options: LifecycleOptions,
-  ctx: AgentRequestContext<ResumeSessionRequest>
-): Promise<ResumeSessionResponse> {
+  ctx: v2.AgentRequestContext<v2.ResumeSessionRequest>
+): Promise<v2.ResumeSessionResponse> {
   const { sessionId } = ctx.params;
   rejectChildSession(options.childSessions, sessionId, 'session/resume');
   const lookup = options.sessions.get(sessionId);
@@ -28,7 +22,7 @@ export async function resumeSession(
     // reconstructed after its connection (or the process) ended, and the
     // `-32002` with the structured `sessionId` data says so, the same code
     // the other session handlers use for unknown ids.
-    throw RequestError.sessionNotFound(sessionId);
+    throw v2.RequestError.sessionNotFound(sessionId);
   }
   const session = lookup.value();
   const replayFrom = ctx.params.replayFrom;
@@ -36,7 +30,7 @@ export async function resumeSession(
     // Unsupported cursors are rejected without replaying anything (v2
     // `session/resume`); `{ type: 'start' }` is the only cursor this agent
     // could ever honor.
-    throw RequestError.invalidParams(
+    throw v2.RequestError.invalidParams(
       replayFrom,
       `Unsupported replay cursor type \`${replayFrom.type}\`.`
     );
@@ -80,7 +74,7 @@ export async function resumeSession(
  *  no further traffic for the session follows on the connection. */
 export async function closeSession(
   options: LifecycleOptions,
-  ctx: AgentRequestContext<CloseSessionRequest>
+  ctx: v2.AgentRequestContext<v2.CloseSessionRequest>
 ): Promise<void> {
   const { sessionId } = ctx.params;
   rejectChildSession(options.childSessions, sessionId, 'session/close');
