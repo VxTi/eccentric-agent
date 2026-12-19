@@ -9,7 +9,7 @@ function stdioStream() {
   // Node's web-stream adapters return loosely typed streams; the protocol
   // only carries bytes, so the boundary cast is exact here.
   return ndJsonStream(
-    Writable.toWeb(process.stdout) as WritableStream<Uint8Array>,
+    Writable.toWeb(process.stdout),
     Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>
   );
 }

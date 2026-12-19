@@ -9,7 +9,7 @@ import {
 import { type Agent, type SessionMcpServer } from '@eccentric-agent/core';
 import { type FilePath } from '@eccentric-agent/utils';
 import { describe, expect, it } from 'vitest';
-import { Acp } from './acp';
+import { AcpV2 } from './acp';
 
 const TEST_CWD = '/tmp/acp-mcp-test-cwd';
 
@@ -63,13 +63,13 @@ class RecordingAgent extends EventEmitter {
 }
 
 function makeHarness(): {
-  acp: Acp;
+  acp: AcpV2;
   agent: ClientContext;
   recorded: RecordingAgent[];
   close: () => void;
 } {
   const recorded: RecordingAgent[] = [];
-  const acp = new Acp({
+  const acp = new AcpV2({
     agentFactory: props => {
       const fake = new RecordingAgent(props);
       recorded.push(fake);

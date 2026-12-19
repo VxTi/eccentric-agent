@@ -50,7 +50,7 @@ export interface AcpParams {
 /** The v2 app: the thin adapter that registers the v2 handlers over the
  *  version-neutral engine and serves the engine's turns through the v2
  *  update sink. */
-export class Acp {
+export class AcpV2 {
   private readonly app: AgentApp;
   private readonly engine: AgentEngine;
 

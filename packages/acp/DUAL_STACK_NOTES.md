@@ -27,9 +27,9 @@ One version-neutral engine + two thin app adapters + the router:
   v2 handlers over the engine (as today).
 - `acp-v1.ts` (new): v1 `agent()` app (root SDK entry) registering the v1
   surface over the same engine.
-- `serve-agent.ts`: build TWO `Acp` instances (one per version), wire
+- `serve-agent.ts`: build TWO `AcpV2` instances (one per version), wire
   `agentProtocolRouter().withV1(v1App).withV2(v2App)`, `router.connect(stream)`,
-  `await router.closed`. Do NOT register one `Acp` for both (its
+  `await router.closed`. Do NOT register one `AcpV2` for both (its
   single-connection refusal would close the router's candidate route on a
   repeated `initialize` that switches version).
 
@@ -173,9 +173,9 @@ One version-neutral engine + two thin app adapters + the router:
   torn down — acceptable, matches router contract).
 - `router.connect(stream)` returns `AgentConnectionLifecycle & { closed }` —
   NO `close()`. SIGINT/SIGTERM must shut down via the apps: track the live
-  connection per `Acp` and add a `shutdown()` calling `connection.close()`.
+  connection per `AcpV2` and add a `shutdown()` calling `connection.close()`.
 - Teardown propagation works: client disconnect ends implementation inputs →
-  each `Acp`'s connection.signal abort listener fires → `sessions.teardownAll()`.
+  each `AcpV2`'s connection.signal abort listener fires → `sessions.teardownAll()`.
 - Capability-claim hazard: when a client downgrades v2 → v1 through the router,
   the router fabricates v1 capabilities (`plan: {}`,
   `session.configOptions.boolean: {}` etc.) — the v1 gates then claim support.
@@ -251,7 +251,7 @@ directory only ever imports from `common/`, never the reverse.
   because the engine and the lifecycle options own it),
   `ChildSessionRegistry`, elicitation capture and the connection policy; both
   adapters share ONE engine instance created in `serve-agent.ts`.
-- `v2/acp.ts` (`Acp`) and `v1/acp.ts` (`AcpV1`) are thin adapters over the
+- `v2/acp.ts` (`AcpV2`) and `v1/acp.ts` (`AcpV1`) are thin adapters over the
   engine; both take `AcpParams { engine?: AgentEngine }` and expose
   `connect(stream | ClientApp)` and `shutdown()`.
 - `common/update-sink.ts` holds the `UpdateSink` interface, the neutral

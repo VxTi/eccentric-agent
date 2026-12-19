@@ -11,7 +11,7 @@ import {
   type FakeAgentProps,
 } from '@eccentric-agent/core/__testutils__/fake-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Acp } from './acp';
+import { AcpV2 } from './acp';
 import {
   teardownApplicationLogFixture,
   useApplicationLogFixture,
@@ -39,7 +39,7 @@ interface Harness {
 // Manually pumped pipe instead of two TransformStreams: a TransformStream
 // side stays open when the peer connection closes.
 function connectOverPipe(
-  acp: Acp,
+  acp: AcpV2,
   clientApp: ClientApp
 ): { agent: ClientContext; close: () => void } {
   let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
@@ -75,7 +75,7 @@ function connectOverPipe(
 
 function makeHarness(configs: FakeAgentProps[]): Harness {
   const fakes: FakeAgent[] = [];
-  const acp = new Acp({
+  const acp = new AcpV2({
     agentFactory: factoryProps => {
       const fake = new FakeAgent({
         ...factoryProps,

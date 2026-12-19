@@ -15,7 +15,7 @@ import {
   AgentEvents,
 } from '@eccentric-agent/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Acp } from './acp';
+import { AcpV2 } from './acp';
 import {
   teardownApplicationLogFixture,
   useApplicationLogFixture,
@@ -103,7 +103,7 @@ class FakeAgent extends EventEmitter {
   }
 }
 interface Harness {
-  acp: Acp;
+  acp: AcpV2;
   agent: ClientContext;
   updates: UpdateSessionNotification[];
   fakes: FakeAgent[];
@@ -114,7 +114,7 @@ interface Harness {
 // side stays open when the peer connection closes, so a dropped client could
 // never be simulated.
 function connectOverPipe(
-  acp: Acp,
+  acp: AcpV2,
   clientApp: ClientApp
 ): { agent: ClientContext; close: () => void } {
   let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
@@ -150,7 +150,7 @@ function connectOverPipe(
 
 function makeHarness(): Harness {
   const fakes: FakeAgent[] = [];
-  const acp = new Acp({
+  const acp = new AcpV2({
     agentFactory: factoryProps => {
       const fake = new FakeAgent(factoryProps);
       fakes.push(fake);
@@ -480,7 +480,7 @@ describe('ACP config options', () => {
     }
 
     function realAgentHarness(): { agent: ClientContext; close: () => void } {
-      const acp = new Acp({});
+      const acp = new AcpV2({});
       const clientApp = client({ name: 'test-client' });
       const pipe = connectOverPipe(acp, clientApp);
       return { agent: pipe.agent, close: pipe.close };

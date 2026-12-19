@@ -30,7 +30,7 @@ import {
 import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import packageManifest from '../../package.json';
-import { Acp } from './acp';
+import { AcpV2 } from './acp';
 import {
   teardownApplicationLogFixture,
   useApplicationLogFixture,
@@ -49,7 +49,7 @@ beforeEach(useApplicationLogFixture);
 afterEach(teardownApplicationLogFixture);
 
 interface Harness {
-  acp: Acp;
+  acp: AcpV2;
   agent: ClientContext;
   updates: UpdateSessionNotification[];
   permissionRequests: RequestPermissionRequest[];
@@ -63,7 +63,7 @@ interface Harness {
 // never be simulated. Ending the agent's incoming stream is what a real
 // transport does when the client disconnects.
 function connectOverPipe(
-  acp: Acp,
+  acp: AcpV2,
   clientApp: ClientApp
 ): { agent: ClientContext; close: () => void } {
   let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
@@ -113,7 +113,7 @@ function makeHarness(
 ): Harness {
   const fakes: FakeAgent[] = [];
   const props: Array<{ cwd: string; signal: AbortSignal }> = [];
-  const acp = new Acp({
+  const acp = new AcpV2({
     agentFactory: factoryProps => {
       const fake = new FakeAgent(configureFake(factoryProps));
       fakes.push(fake);
@@ -1393,7 +1393,7 @@ describe('ACP.shutdown', () => {
   });
 
   it('is a no-op when no connection is live', () => {
-    const acp = new Acp();
+    const acp = new AcpV2();
 
     expect(() => acp.shutdown()).not.toThrow();
   });

@@ -22,7 +22,7 @@ import {
   type FakeAgentProps,
 } from '@eccentric-agent/core/__testutils__/fake-agent';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Acp } from './acp';
+import { AcpV2 } from './acp';
 import {
   teardownApplicationLogFixture,
   useApplicationLogFixture,
@@ -70,7 +70,7 @@ function cancelRequestsOf(wire: AnyMessage[]): CancelRequestNotification[] {
 // Manually pumped pipe instead of two TransformStreams: a TransformStream
 // side stays open when the peer connection closes.
 function connectOverPipe(
-  acp: Acp,
+  acp: AcpV2,
   clientApp: ClientApp,
   onAgentMessage?: (message: AnyMessage) => void
 ): { agent: ClientContext; close: () => void } {
@@ -134,7 +134,7 @@ function makeHarness(
   holdPendingRequests = false
 ): Harness {
   const fakes: FakeAgent[] = [];
-  const acp = new Acp({
+  const acp = new AcpV2({
     agentFactory: factoryProps => {
       const fake = new FakeAgent(configureFake(factoryProps));
       fakes.push(fake);
