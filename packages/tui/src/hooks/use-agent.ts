@@ -21,5 +21,10 @@ export function useAgentStatus(): BitSet<StatusFlag> {
     [agent]
   );
 
-  return useSyncExternalStore(subscribe, () => agent.status);
+  // The BitSet mutates in place, so it cannot serve as the snapshot — React
+  // would never see it change. The primitive flags do; the re-render they
+  // trigger reads the live BitSet's up-to-date flags.
+  useSyncExternalStore(subscribe, () => agent.status.flags);
+
+  return agent.status;
 }

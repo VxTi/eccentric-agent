@@ -294,6 +294,26 @@ describe('Agent streaming status', () => {
     expect(agent.status.has(StatusFlag.ERROR_STREAMING)).toBe(true);
     expect(agent.status.has(StatusFlag.STREAMING)).toBe(false);
   });
+
+  it('keeps the streaming flag while the context compacts after a turn', async () => {
+    streamTextMock.mockImplementationOnce(() => mockSuccessfulStream());
+    const agent = createAgent();
+    (agent as unknown as { _contextCompactor: unknown })._contextCompactor = {
+      isThresholdExceeded: () => true,
+      summarize: () => Promise.resolve('summary'),
+    };
+    let streamingWhileCompacting: boolean | undefined;
+    agent.status.onFlagChange(flags => {
+      if ((flags & StatusFlag.COMPACTING_CONTEXT) !== 0) {
+        streamingWhileCompacting = (flags & StatusFlag.STREAMING) !== 0;
+      }
+    });
+
+    await agent.submitMessage('hello');
+
+    expect(streamingWhileCompacting).toBe(true);
+    expect(agent.status.has(StatusFlag.STREAMING)).toBe(false);
+  });
 });
 
 describe('Agent interrupted turns', () => {

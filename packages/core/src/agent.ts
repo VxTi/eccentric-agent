@@ -289,9 +289,8 @@ export class Agent extends AgentBase {
       return;
     } finally {
       this._requestController = undefined;
+      this.status.clear(StatusFlag.STREAMING);
     }
-
-    this.status.clear(StatusFlag.STREAMING);
   }
 
   private finishInterruptedTurn(finishedStepMessages: ModelMessage[]): void {
@@ -316,7 +315,8 @@ export class Agent extends AgentBase {
       )
     )
       return;
-    this.status.clear(StatusFlag.STREAMING);
+    // STREAMING stays set: compaction is still turn work, and clearing it
+    // here reports the agent as idle while the summarizer runs.
     await this.compactContext(
       signal,
       'Context window nearing capacity — earlier conversation summarized.'
@@ -471,11 +471,6 @@ export class Agent extends AgentBase {
     const remaining = this._messageQueue.remaining();
     this._messageQueue.clear();
     if (remaining > 0) this.emit(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, 0);
-  }
-
-  public setGitIgnored(ignored: Set<string>): void {
-    this.setConfigValue(ConfigKey.IGNORED_FILES, ignored);
-    this.invalidateSystemPrompt();
   }
 
   private emitMessageEvent(message: EmittableMessage): void {

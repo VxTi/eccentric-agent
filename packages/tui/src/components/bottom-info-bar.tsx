@@ -10,7 +10,7 @@ import {
 } from '@eccentric-agent/core';
 import { KeyCombination } from '../constants';
 import { Color, formatTokenCount } from '@eccentric-agent/utils';
-import { useAgent } from '../hooks';
+import { useAgent, useAgentStatus } from '../hooks';
 import { InputHint } from './input-hint';
 import { Button, useButtonState, DotSeparator } from './primitives';
 
@@ -58,16 +58,9 @@ export function BottomInfoBar(): ReactNode {
 
 function AgentStreamingCancellationNotice() {
   const { agent } = useAgent();
-  const [streaming, setStreaming] = useState(false);
+  const status = useAgentStatus();
 
-  useEffect(() => {
-    agent.status.onFlagChange(() => {
-      const enabled = agent.status.has(StatusFlag.STREAMING);
-      setStreaming(enabled);
-    });
-  }, [agent.status]);
-
-  if (!streaming) return;
+  if (!status.has(StatusFlag.STREAMING)) return;
 
   return (
     <>
