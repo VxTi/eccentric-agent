@@ -27,7 +27,7 @@ import {
 } from '@eccentric-agent/utils';
 import { isNonEmptyArray, isNonEmptyString, isNotNil } from '@vxti/typed';
 import {
-  CONFIG_OPTION_IDS,
+  ConfigOptionId,
   type ConfigOption,
   type SetConfigOptionRequest,
 } from '../common/config-options';
@@ -451,10 +451,8 @@ export function toNeutralConfigOptionRequest(
   request: SetSessionConfigOptionRequest
 ): SetConfigOptionRequest {
   const { configId, value } = request;
-  if (
-    configId === CONFIG_OPTION_IDS.AUTO_APPROVE &&
-    typeof value === 'string'
-  ) {
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-comparison
+  if (configId === ConfigOptionId.AUTO_APPROVE && typeof value === 'string') {
     return { configId, type: 'boolean', value: toAutoApproveBoolean(value) };
   }
   return {
@@ -469,7 +467,7 @@ function toAutoApproveBoolean(value: string): boolean {
   if (value === AUTO_APPROVE_OFF) return false;
   throw RequestError.invalidParams(
     undefined,
-    `Unknown value \`${value}\` for the \`${CONFIG_OPTION_IDS.AUTO_APPROVE}\` option.`
+    `Unknown value \`${value}\` for the \`${ConfigOptionId.AUTO_APPROVE}\` option.`
   );
 }
 

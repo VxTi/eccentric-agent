@@ -12,17 +12,13 @@ import { log } from '../logger';
 
 /** The config options this agent exposes over ACP. `IGNORED_FILES` is
  *  deliberately absent: it is not a user control in the TUI today. */
-export const CONFIG_OPTION_IDS = {
-  MODEL: 'model',
-  REASONING_EFFORT: 'reasoning_effort',
-  AUTO_APPROVE: 'auto_approve',
-} as const;
+export enum ConfigOptionId {
+  MODEL = 'model',
+  REASONING_EFFORT = 'reasoning_effort',
+  AUTO_APPROVE = 'auto_approve',
+}
 
-export type ConfigOptionId =
-  (typeof CONFIG_OPTION_IDS)[keyof typeof CONFIG_OPTION_IDS];
-
-const REASONING_EFFORTS: readonly ReasoningEffort[] =
-  Object.values(ReasoningEffort);
+const REASONING_EFFORTS: ReasoningEffort[] = Object.values(ReasoningEffort);
 
 const AUTO_APPROVE_DESCRIPTION = 'Run tool calls without asking for approval.';
 
@@ -73,7 +69,7 @@ function isNonEmptyStringValue(value: unknown): value is string {
 export function toConfigOptions(agent: AgentBase): ConfigOption[] {
   return [
     {
-      id: CONFIG_OPTION_IDS.MODEL,
+      id: ConfigOptionId.MODEL,
       name: 'Model',
       category: 'model',
       type: 'select',
@@ -87,7 +83,7 @@ export function toConfigOptions(agent: AgentBase): ConfigOption[] {
       ),
     },
     {
-      id: CONFIG_OPTION_IDS.REASONING_EFFORT,
+      id: ConfigOptionId.REASONING_EFFORT,
       name: 'Reasoning effort',
       category: 'thought_level',
       type: 'select',
@@ -98,7 +94,7 @@ export function toConfigOptions(agent: AgentBase): ConfigOption[] {
       })),
     },
     {
-      id: CONFIG_OPTION_IDS.AUTO_APPROVE,
+      id: ConfigOptionId.AUTO_APPROVE,
       name: 'Auto-approve',
       type: 'boolean',
       description: AUTO_APPROVE_DESCRIPTION,
@@ -128,14 +124,14 @@ export function applyConfigOption(
   // unknown-variant arms keep the structured narrowing too loose to dispatch
   // on the object itself.
   const { configId, type, value } = request;
-  switch (configId) {
-    case CONFIG_OPTION_IDS.MODEL:
+  switch (configId as ConfigOptionId) {
+    case ConfigOptionId.MODEL:
       applyModel(agent, type, value);
       return;
-    case CONFIG_OPTION_IDS.REASONING_EFFORT:
+    case ConfigOptionId.REASONING_EFFORT:
       applyReasoningEffort(agent, type, value);
       return;
-    case CONFIG_OPTION_IDS.AUTO_APPROVE:
+    case ConfigOptionId.AUTO_APPROVE:
       applyAutoApprove(agent, type, value);
       return;
     default:
