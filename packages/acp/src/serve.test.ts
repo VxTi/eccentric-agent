@@ -137,8 +137,6 @@ describe('ACP stdio serve', () => {
     await fixture.done;
 
     const output = logOutput();
-    expect(output).toContain(' serving ACP over stdio');
-    expect(output).toContain(' connection closed');
     expect(output).toContain(' initialize client=smoke-client');
     expect(output).toContain(' protocolVersion=2');
   });

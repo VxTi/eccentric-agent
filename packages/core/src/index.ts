@@ -1,4 +1,4 @@
-export * from './app-dirs';
+export * from './app-directory';
 export * from './tools';
 export * from './agent';
 export * from './agent-base';
@@ -21,6 +21,4 @@ export * from './models/model-catalogue';
 export * from './rag/file-retrieval';
 export * from './skills/model';
 export * from './types/ui';
-// Only AgentMetadata is consumed outside core; the system prompts stay
-// internal to the system-prompt module.
 export { AgentMetadata } from './constants';

@@ -21,7 +21,7 @@ import {
   getApplicationLogFilePath,
   getSessionLogFilePath,
   resetApplicationDirectoryCache,
-} from './app-dirs';
+} from './app-directory';
 
 const TEST_HOME = '/home/tester';
 const darwinAppRoot = path.join(TEST_HOME, 'Library', 'Application Support');
