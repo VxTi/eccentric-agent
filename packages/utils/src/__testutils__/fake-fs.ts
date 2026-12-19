@@ -220,7 +220,11 @@ export function fakeNodeFsModule(actual: typeof NodeFs): unknown {
       appendFileSync: fakeFs.appendFileSync,
       mkdirSync: fakeFs.mkdirSync,
       readdirSync: fakeFs.readdirSync,
-      promises: { ...actual.promises, glob: fakeFs.glob },
+      promises: {
+        ...actual.promises,
+        glob: fakeFs.glob,
+        readdir: fakeFs.readdir,
+      },
     },
   };
 }
