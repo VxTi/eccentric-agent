@@ -15,6 +15,7 @@ import { createTool, ToolSelectionOption } from '../tool-definition';
 
 export const shell = createTool({
   internalName: 'shell',
+  acpKind: 'execute',
   name: 'Shell',
   description:
     'Executes a command and returns its stdout, stderr, and exit code. For' +
@@ -22,8 +23,10 @@ export const shell = createTool({
     ' read files with `read_file` (not cat/head/tail), search with `grep` (not' +
     ' grep/rg), locate files with `find_file` (not find/ls), edit with' +
     ' `replace_in_file` (not sed/awk), create with `create_file` (not echo' +
-    ' redirection). Use this tool if no other tools are available, or when the user' +
-    ' makes the request to do so.',
+    ' redirection). Reach for the dedicated tools first; use this tool only when' +
+    ' no other tool fits, or when the user makes the request to do so.' +
+    ' Commands are matched against an allow-list of safe patterns — a command' +
+    ' that does not match is rejected — and execution needs user approval.',
 
   get inputSchema() {
     return inputSchema;

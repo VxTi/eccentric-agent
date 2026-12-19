@@ -1,4 +1,9 @@
-import type { LanguageModelResponseMetadata, ModelMessage } from 'ai';
+import type {
+  LanguageModelResponseMetadata,
+  ModelMessage,
+  TextStreamPart,
+  ToolSet,
+} from 'ai';
 import { Agent } from '../agent';
 import { AgentBase } from '../agent-base';
 import { Modality, type ModelDefinition } from '../models/types';
@@ -11,6 +16,21 @@ export function mockSuccessfulStream(
   return {
     stream: (async function* emptyStream() {})(),
     steps: Promise.resolve([{ response: { messages: responseMessages } }]),
+    finalStep: Promise.resolve({ usage: {} }),
+  } as never;
+}
+
+/** A streamText result whose stream yields the given stream parts. */
+export function mockStream(parts: TextStreamPart<ToolSet>[]): never {
+  return {
+    // A sync iterator is enough: `for await` falls back to it when no
+    // `Symbol.asyncIterator` is present.
+    stream: {
+      *[Symbol.iterator]() {
+        yield* parts;
+      },
+    },
+    steps: Promise.resolve([{ response: { messages: [] } }]),
     finalStep: Promise.resolve({ usage: {} }),
   } as never;
 }
@@ -95,6 +115,7 @@ export class FixtureAgent extends AgentBase {
     super({
       signal: new AbortController().signal,
       cwd: '/tmp/eccentric-agent-tests',
+      sessionId: crypto.randomUUID(),
     });
     this.model = mockModelDefinition({ modalities });
   }

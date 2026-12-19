@@ -9,6 +9,7 @@ const MAX_SHOWN_FILE_COUNT = 4;
 
 export const findFile = createTool({
   internalName: 'find_file',
+  acpKind: 'search',
   name: 'Find file',
   description:
     'Find files on disk by matching their path against a glob: `**/*.ts`, `**/package.json`,' +

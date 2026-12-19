@@ -5,6 +5,7 @@ import { createTool } from '../../tool-definition';
 
 export const findInFile = createTool({
   internalName: 'find_in_file',
+  acpKind: 'search',
   name: 'Find in file',
   description:
     'Searches the contents of a single file for a substring or regular expression and returns each match' +

@@ -6,6 +6,7 @@ import { createTool } from '../tool-definition';
 
 export const webSearch = createTool({
   internalName: 'web_search',
+  acpKind: 'search',
   name: 'Web Search',
   description:
     'Performs a web search via the Google Custom Search JSON API and returns a list' +

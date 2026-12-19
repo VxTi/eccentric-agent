@@ -24,7 +24,7 @@ const MENTION_BOUNDARY_PATTERN = String.raw`(?<![\w./_-])(?:%s)(?![\w./_-])`;
 
 const CONTEXT_HEADER = [
   '<attached-file-context>',
-  "Auto-attached excerpts from files referenced in the request, selected by keyword relevance, with files that match nothing contributing their opening lines instead. This block is not part of the user's written message. Excerpts are a point-in-time snapshot: rely on them for what they show, and re-read the file only when you need content they do not cover or you have reason to believe it changed since.",
+  "Excerpts of files referenced in the request; not part of the user's written message. Their usage is described in the system prompt.",
 ].join('\n');
 const CONTEXT_CLOSE = '\n</attached-file-context>';
 

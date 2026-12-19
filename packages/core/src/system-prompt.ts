@@ -12,12 +12,21 @@ import {
   isNonEmptyString,
   isEmptyArray,
 } from '@vxti/typed';
-import { first, compact } from 'lodash-es';
+import { compact } from 'lodash-es';
 import fs from 'node:fs';
+import { basename, resolve } from 'node:path';
 import { CONSTANT_SYSTEM_PROMPT, DEFAULT_SYSTEM_PROMPT } from './constants';
 import { isJetbrainsHostEditor } from '@eccentric-agent/utils';
+import { discoverLspServers, isServerAvailable } from './lsp';
 
-const OPERATING_GUIDE = `# Working efficiently
+function constructOperatingGuide(lspAvailable: boolean): string {
+  const lspSteer = lspAvailable
+    ? `\n- When a language server is available for the file's language, prefer the \`lsp\` tool over
+  text search and whole-file reads for symbol work: definitions, references, types, and
+  compile errors come back from one targeted query instead of a scan, and faster.`
+    : '';
+
+  return `# Working efficiently
 
 Spend a tool call only when it yields information you do not already have.
 
@@ -25,31 +34,25 @@ Spend a tool call only when it yields information you do not already have.
   conversation, do NOT read, find, or search for it again — answer from what is in front of you.
 - Batch independent calls. When several reads, searches, or fetches do not depend on one
   another, issue them together in a single step instead of one at a time.
-- Pick the narrowest tool for the job:
-    • \`find_file\` — locate files by name, extension, or path via a glob. Not for file contents.
-    • \`grep\` — search text across many files. Prefer it over running \`grep\`/\`rg\` through \`shell\`.
-    • \`find_in_file\` — search within one file you have already identified.
-    • \`read_file\` — read the full body of one file you already know you need.
-  Never read a whole file just to locate one symbol; \`grep\` or \`find_in_file\` instead.
-- Editing workflow: to change existing lines, pass the exact current text as \`oldString\`,
-  copied verbatim from any file content already in context — \`read_file\` output or
-  attached excerpt blocks, which number lines identically as \`<n>\t\` — without the
-  prefixes and including its indentation; use \`create_file\` for new files.
-  \`replace_in_file\` re-reads the file itself, so when the excerpts already show the
-  lines you need, edit directly and only call \`read_file\` for content they do not
-  cover. \`oldString\` must match the file exactly once: if it matches more than once,
-  widen it with surrounding lines; if it matches nothing, the file may have changed —
-  re-read the affected region only.
-- Prefer dedicated tools over \`shell\`. \`shell\` is restricted to an allow-list and needs user
-  approval; reach for it only when no dedicated tool fits.
-- Delegate only substantial, independent work to \`delegate_task\`: it runs independent tasks in
-  parallel, takes a \`dependsOn\` chain for tasks that build on each other, and a per-task
-  \`complexity\` tier so simple work runs on a cheaper model. For a couple of files, read them
-  yourself — spinning up an agent costs more than it saves.`;
+- Pick the narrowest tool for the job. Each tool's description states what it is for, what it
+  is NOT for, and when to prefer it over alternatives — follow that instead of reaching for
+  the first tool that could work.${lspSteer}`;
+}
+
+const ATTACHED_EXCERPTS_GUIDE = `# Attached file excerpts
+
+Messages that reference files may carry an \`<attached-file-context>\` block appended after
+the user's written message: excerpts selected by keyword relevance, with files that match
+nothing contributing their opening lines instead. The block is not part of the user's
+written message. Every excerpt line carries a \`<n>\\t\` prefix with its 1-based file line
+number, numbered exactly like \`read_file\` output. Excerpts are a point-in-time snapshot:
+rely on them for what they show — a change falling entirely inside a shown span needs no
+re-read — and re-read the file only when you need content they do not cover or you have
+reason to believe it changed since.`;
 
 const JETBRAINS_TOOL_PREFERENCE = `# Tool preference
 
-Running inside a JetBrains IDE. For refactoring and symbol search, prefer the JetBrains MCP tools over regular tools: use \`call_mcp_tool\` on the \`jetbrains\` server with \`rename_refactoring\` for renames, \`search_symbol\` for locating symbols, and \`apply_patch\` for applying patches (unified git diff format). If a tool's input schema is not yet known, use \`discover_mcp_tool\` for schema discovery first — but only once per tool per session; for a tool whose schema this conversation already shows, call \`call_mcp_tool\` directly. Fall back to regular tools only when a JetBrains tool is unavailable or fails.`;
+Running inside a JetBrains IDE. For refactoring and symbol search, prefer the JetBrains MCP tools over regular tools: use \`call_mcp_tool\` on the \`jetbrains\` server with \`rename_refactoring\` for renames, \`search_symbol\` for locating symbols, and \`apply_patch\` for applying patches (unified git diff format). Fall back to regular tools only when a JetBrains tool is unavailable or fails.`;
 
 const JETBRAINS_MCP_SERVER_NAME = 'jetbrains';
 
@@ -84,6 +87,7 @@ export async function constructSystemPrompt({
 }: StaticPromptProps): Promise<string> {
   const systemPrompt = await loadAgentFile({ cwd, ignored: gitIgnore });
   const mcpServerNames = await describeMcpServers(mcpServers);
+  const lspAvailable = await isLspAvailable(cwd);
 
   return compact([
     systemPrompt,
@@ -92,7 +96,8 @@ export async function constructSystemPrompt({
     `- The working dir is '${cwd}'.`,
     `- The current user is ${process.env.USER ?? process.env.USERNAME}.`,
     `- The current date is ${new Date().toLocaleDateString()}.\n`,
-    OPERATING_GUIDE,
+    constructOperatingGuide(lspAvailable),
+    ATTACHED_EXCERPTS_GUIDE,
     constructToolPreferenceFragment(mcpServers),
     constructSkillsSystemPromptFragment(skills),
     constructAlwaysIncludedSkillsFragment(skills),
@@ -144,6 +149,15 @@ function constructToolPreferenceFragment(mcpServers: MCP[]): string {
 
 function hasMcpServer(mcpServers: MCP[], name: string): boolean {
   return mcpServers.some(server => server.params.name === name);
+}
+
+/**
+ * Whether the `Code` tool has any language server it could drive, so the LSP
+ * steer only appears when at least one server is configured and resolvable.
+ */
+async function isLspAvailable(cwd: string): Promise<boolean> {
+  const { servers } = await discoverLspServers(cwd);
+  return servers.some(server => isServerAvailable(server.definition, cwd));
 }
 
 async function describeMcpServers(mcpServers: MCP[]): Promise<string> {
@@ -256,22 +270,29 @@ async function loadAgentFile({
   cwd,
   ignored,
 }: AgentFileSearchOptions): Promise<string> {
-  const supportedFileNames: string[] = [
+  const supportedFileNames = new Set([
     'AGENTS',
     'AGENT',
-    'SKILL',
     'CLAUDE',
     'claude',
     'copilot-instructions',
-  ];
-  const agentFile = await Array.fromAsync(
-    fs.promises.glob(`**/{${supportedFileNames.join(',')}}.md`, {
-      cwd,
-      exclude: Array.from(ignored),
-    })
+  ]);
+  const entries = await fs.promises.readdir(cwd, { recursive: true });
+  const agentFile = entries.find(
+    entry =>
+      !ignored.has(entry) && isSupportedAgentFile(entry, supportedFileNames)
   );
-  const firstFile = first(agentFile);
-  if (isNil(firstFile)) return DEFAULT_SYSTEM_PROMPT;
+  if (isNil(agentFile)) return DEFAULT_SYSTEM_PROMPT;
 
-  return fs.readFileSync(firstFile, 'utf-8');
+  // readdir reports paths relative to `cwd`; reading must resolve against the same
+  // base, not the process cwd, which differs under embedded hosts (ACP, IDEs).
+  return fs.readFileSync(resolve(cwd, agentFile), 'utf-8');
+}
+
+function isSupportedAgentFile(
+  entry: string,
+  supportedFileNames: ReadonlySet<string>
+): boolean {
+  if (!entry.endsWith('.md')) return false;
+  return supportedFileNames.has(basename(entry, '.md'));
 }

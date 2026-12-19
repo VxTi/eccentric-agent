@@ -50,7 +50,11 @@ vi.mock('node:os', async importOriginal => {
 
 vi.mock('uuid', () => ({ v7: () => FAKE_UUID }));
 
-const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
+const channel = new NotifierChannel<ToolChannelParams>(
+  'test',
+  { sessionId: 'test-session' },
+  () => {}
+);
 const signal = new AbortController().signal;
 const agent: AgentBase = createAgent('/screen-capture-test');
 

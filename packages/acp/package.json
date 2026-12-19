@@ -1,0 +1,27 @@
+{
+  "name": "@eccentric-agent/acp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:types": "tsc -b",
+    "check:circular": "madge --ts-config tsconfig.json --circular --extensions ts --exclude '(\\.\\.test\\.ts|\\.gen\\.ts)' src/index.ts",
+    "test": "vitest run -u",
+    "start": "vite-node src/serve.ts",
+    "clean": "rm -rf dist"
+  },
+  "bin": {
+    "eca-acp": "./dist/acp.js"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./__testutils__": "./src/__testutils__/index.ts",
+    "./__testutils__/*": "./src/__testutils__/*.ts"
+  },
+  "dependencies": {
+    "@eccentric-agent/core": "workspace:*",
+    "@eccentric-agent/utils": "workspace:*",
+    "@agentclientprotocol/sdk": "^2.15.0",
+    "@vxti/typed": "catalog:"
+  }
+}

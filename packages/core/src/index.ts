@@ -1,7 +1,11 @@
+export * from './app-directory';
 export * from './tools';
 export * from './agent';
 export * from './agent-base';
 export * from './agent-memory';
+export * from './commands';
+export * from './session';
+export * from './session-manager';
 export * from './context-compaction';
 export * from './context-store';
 export * from './inference';
@@ -17,3 +21,4 @@ export * from './models/model-catalogue';
 export * from './rag/file-retrieval';
 export * from './skills/model';
 export * from './types/ui';
+export { AgentMetadata } from './constants';

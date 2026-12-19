@@ -8,13 +8,19 @@ import {
 } from '@eccentric-agent/utils';
 import {
   mockSuccessfulStream,
+  mockStream,
   createAgent,
   makeSkill,
   testAgent,
   makeSkillResponse,
 } from './__testutils__/agent-fixtures';
 import { type Agent } from './agent';
-import { type AgentBase, AgentEvents, StatusFlag } from './agent-base';
+import {
+  type AgentBase,
+  AgentEvents,
+  type ReasoningDelta,
+  StatusFlag,
+} from './agent-base';
 import type { ContextStore } from './context-store';
 import { type AgentSkill, SkillInclusion } from './skills/model';
 
@@ -287,6 +293,204 @@ describe('Agent streaming status', () => {
 
     expect(agent.status.has(StatusFlag.ERROR_STREAMING)).toBe(true);
     expect(agent.status.has(StatusFlag.STREAMING)).toBe(false);
+  });
+
+  it('keeps the streaming flag while the context compacts after a turn', async () => {
+    streamTextMock.mockImplementationOnce(() => mockSuccessfulStream());
+    const agent = createAgent();
+    (agent as unknown as { _contextCompactor: unknown })._contextCompactor = {
+      isThresholdExceeded: () => true,
+      summarize: () => Promise.resolve('summary'),
+    };
+    let streamingWhileCompacting: boolean | undefined;
+    agent.status.onFlagChange(flags => {
+      if ((flags & StatusFlag.COMPACTING_CONTEXT) !== 0) {
+        streamingWhileCompacting = (flags & StatusFlag.STREAMING) !== 0;
+      }
+    });
+
+    await agent.submitMessage('hello');
+
+    expect(streamingWhileCompacting).toBe(true);
+    expect(agent.status.has(StatusFlag.STREAMING)).toBe(false);
+  });
+});
+
+describe('Agent interrupted turns', () => {
+  const finishedStepResponse: ModelMessage[] = [
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool-call',
+          toolCallId: 'call-1',
+          toolName: 'read_file',
+          input: { filePath: 'a.ts' },
+        },
+      ],
+    },
+    {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          toolCallId: 'call-1',
+          toolName: 'read_file',
+          output: {
+            type: 'json',
+            value: { ok: true, data: { filePath: 'a.ts', content: 'body' } },
+          },
+        },
+      ],
+    },
+  ];
+
+  /** Streams a turn that completes one tool step, then parks mid-text until
+   *  `resume` is called — mirroring the SDK, whose `steps` promise rejects
+   *  once the signal has aborted. */
+  function mockInterruptedTurn(stepResponse: ModelMessage[]): {
+    whenParked: Promise<void>;
+    resume: () => void;
+  } {
+    let resumeStream = (): void => {};
+    const whenParked = new Promise<void>(resolve => {
+      streamTextMock.mockImplementationOnce(options => {
+        options.onStepEnd?.({
+          usage: {},
+          response: { messages: stepResponse },
+        } as never);
+        const steps = Promise.reject(new Error('aborted'));
+        steps.catch(() => {});
+        return {
+          stream: {
+            async *[Symbol.asyncIterator]() {
+              yield { type: 'text-start', id: 't1' };
+              yield { type: 'text-delta', id: 't1', text: 'still streaming' };
+              await new Promise<void>(gate => {
+                resumeStream = gate;
+                resolve();
+              });
+              yield { type: 'text-end', id: 't1' };
+            },
+          },
+          steps,
+          finalStep: new Promise(() => {}),
+        } as never;
+      });
+    });
+
+    return { whenParked, resume: () => resumeStream() };
+  }
+
+  it('commits finished steps with their tool results when the turn is cancelled', async () => {
+    const { whenParked, resume } = mockInterruptedTurn(finishedStepResponse);
+    const agent = createAgent();
+
+    const turn = agent.submitMessage('read a.ts');
+    await whenParked;
+    agent.cancelStreaming();
+    resume();
+    await turn;
+
+    expect(contextOf(agent).messages).toEqual([
+      { role: 'user', content: 'read a.ts' },
+      ...finishedStepResponse,
+    ]);
+    expect(agent.status.has(StatusFlag.STREAMING)).toBe(false);
+  });
+
+  it('discards text that was still streaming when the turn was cancelled', async () => {
+    const { whenParked, resume } = mockInterruptedTurn(finishedStepResponse);
+    const agent = createAgent();
+
+    const turn = agent.submitMessage('read a.ts');
+    await whenParked;
+    agent.cancelStreaming();
+    resume();
+    await turn;
+
+    expect(JSON.stringify(contextOf(agent).messages)).not.toContain(
+      'still streaming'
+    );
+  });
+});
+
+describe('Agent reasoning stream', () => {
+  it('forwards reasoning text as accumulated deltas under a stable block id', async () => {
+    streamTextMock.mockImplementationOnce(() =>
+      mockStream([
+        { type: 'reasoning-start', id: 'r1' },
+        { type: 'reasoning-delta', id: 'r1', text: 'Weighing ' },
+        { type: 'reasoning-delta', id: 'r1', text: 'options' },
+        { type: 'reasoning-end', id: 'r1' },
+        { type: 'text-start', id: 't1' },
+        { type: 'text-delta', id: 't1', text: 'Answer' },
+        { type: 'text-end', id: 't1' },
+      ])
+    );
+    const agent = createAgent();
+    const deltas: ReasoningDelta[] = [];
+    agent.on(AgentEvents.REASONING_DELTA, delta => deltas.push(delta));
+
+    await agent.submitMessage('hello');
+
+    expect(deltas).toHaveLength(2);
+    const [first, second] = deltas;
+    expect(first?.id).not.toBe('r1');
+    expect(first?.content).toBe('Weighing ');
+    expect(second?.id).toBe(first?.id);
+    expect(second?.content).toBe('Weighing options');
+  });
+
+  it('assigns a fresh stable id to every reasoning block', async () => {
+    streamTextMock.mockImplementationOnce(() =>
+      mockStream([
+        { type: 'reasoning-start', id: 'r1' },
+        { type: 'reasoning-delta', id: 'r1', text: 'first block' },
+        { type: 'reasoning-end', id: 'r1' },
+        { type: 'reasoning-start', id: 'r2' },
+        { type: 'reasoning-delta', id: 'r2', text: 'second block' },
+        { type: 'reasoning-end', id: 'r2' },
+      ])
+    );
+    const agent = createAgent();
+    const deltas: ReasoningDelta[] = [];
+    agent.on(AgentEvents.REASONING_DELTA, delta => deltas.push(delta));
+
+    await agent.submitMessage('hello');
+
+    expect(deltas).toHaveLength(2);
+    expect(deltas[0]?.content).toBe('first block');
+    expect(deltas[1]?.content).toBe('second block');
+    expect(deltas[1]?.id).not.toBe(deltas[0]?.id);
+  });
+
+  it('keeps reasoning text out of the transcript, the context, and the next request', async () => {
+    streamTextMock.mockImplementationOnce(() =>
+      mockStream([
+        { type: 'reasoning-start', id: 'r1' },
+        { type: 'reasoning-delta', id: 'r1', text: 'secret plan text' },
+        { type: 'reasoning-end', id: 'r1' },
+      ])
+    );
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
+    const agent = createAgent();
+    const deltas: ReasoningDelta[] = [];
+    agent.on(AgentEvents.REASONING_DELTA, delta => deltas.push(delta));
+
+    await agent.submitMessage('first turn');
+    await agent.submitMessage('second turn');
+
+    expect(deltas.map(delta => delta.content)).toEqual(['secret plan text']);
+    expect(JSON.stringify(contextOf(agent).messages)).not.toContain(
+      'secret plan text'
+    );
+    const [secondRequest] = streamTextMock.mock.calls[1] as [
+      { messages: unknown[] },
+    ];
+    expect(JSON.stringify(secondRequest.messages)).not.toContain(
+      'secret plan text'
+    );
   });
 });
 

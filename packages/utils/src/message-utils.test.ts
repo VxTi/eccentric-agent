@@ -49,6 +49,43 @@ describe('collapseCompletedToolCalls', () => {
     expect(collapsed.content).toContain('Looked for 2 patterns');
   });
 
+  it('absorbs a completed successor when the previous tool call is still loading', () => {
+    const messages: Message[] = [
+      { id: 'u1', type: MessageType.USER, content: 'hi' },
+      toolMessage('a', 'grep', { loading: true }),
+      toolMessage('b', 'grep'),
+    ];
+    collapseCompletedToolCalls(messages, 2); // skipped: a still loading
+
+    messages[1] = toolMessage('a', 'grep'); // a completes
+    collapseCompletedToolCalls(messages, 1);
+
+    expect(messages).toHaveLength(2);
+    const collapsed = messages[1];
+    expect(collapsed.collapsed?.count).toBe(2);
+    expect(collapsed.collapsed?.tools).toEqual({ grep: 2 });
+  });
+
+  it('consolidates a late tool call that finished after the calls it precedes', () => {
+    const messages: Message[] = [
+      { id: 'u1', type: MessageType.USER, content: 'hi' },
+      toolMessage('a', 'grep', { loading: true }),
+      toolMessage('b', 'shell', { loading: true }),
+      toolMessage('c', 'shell', { loading: true }),
+    ];
+    messages[2] = toolMessage('b', 'shell');
+    collapseCompletedToolCalls(messages, 2); // skipped: a still loading
+    messages[3] = toolMessage('c', 'shell');
+    collapseCompletedToolCalls(messages, 3); // b + c → group of 2
+    messages[1] = toolMessage('a', 'grep');
+    collapseCompletedToolCalls(messages, 1); // a must join the group in front of it
+
+    expect(messages).toHaveLength(2);
+    const collapsed = messages[1];
+    expect(collapsed.collapsed?.count).toBe(3);
+    expect(collapsed.collapsed?.tools).toEqual({ grep: 1, shell: 2 });
+  });
+
   it('consolidates a group stranded behind a loading tool call', () => {
     const messages: Message[] = [
       toolMessage('a', 'read_file'),
@@ -249,9 +286,21 @@ describe('makeDiffMessagePart', () => {
     );
 
     expect(part.type).toBe(MessagePartType.DIFF);
+    expect(part.path).toBe('src/index.ts');
     expect(part.language).toBe('ts');
     expect(part.lineCounts).toEqual({ previous: 2, current: 2 });
     expect(part.rows.length).toBeGreaterThan(0);
+  });
+
+  it('carries the raw contents the diff was computed from', () => {
+    const part = makeDiffMessagePart(
+      'src/index.ts',
+      'const a = 1;',
+      'const a = 2;'
+    );
+
+    expect(part.oldText).toBe('const a = 1;');
+    expect(part.newText).toBe('const a = 2;');
   });
 
   it('omits the language for files without a supported extension', () => {
@@ -277,6 +326,7 @@ describe('makeDiffMessagePartFromRows', () => {
 
     expect(part).toEqual({
       type: MessagePartType.DIFF,
+      path: 'src/index.ts',
       rows,
       lineCounts: { previous: 1, current: 1 },
       language: 'ts',
