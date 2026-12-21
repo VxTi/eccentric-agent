@@ -18,7 +18,7 @@ export function ReasoningIndicator() {
         if (detail.sessionId !== agent.sessionId) return;
         setReasoning(detail);
       }),
-    [agent.sessionId]
+    [agent]
   );
 
   if (!reasoning.active) return;

@@ -19,8 +19,10 @@ export default defineConfig([
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {
-        project: ['./packages/*/tsconfig.json'],
-        tsconfigRootDir: process.cwd(),
+        // `project` redirects sibling-package imports to their stale dist .d.ts
+        // artifacts (tsc -b required after every edit); the project service
+        // follows project references from source, like the IDE does.
+        projectService: true,
       },
     },
   },

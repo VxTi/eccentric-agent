@@ -280,13 +280,24 @@ async function loadAgentFile({
   const entries = await fs.promises.readdir(cwd, { recursive: true });
   const agentFile = entries.find(
     entry =>
-      !ignored.has(entry) && isSupportedAgentFile(entry, supportedFileNames)
+      !isIgnoredPath(entry, ignored) &&
+      isSupportedAgentFile(entry, supportedFileNames)
   );
   if (isNil(agentFile)) return DEFAULT_SYSTEM_PROMPT;
 
   // readdir reports paths relative to `cwd`; reading must resolve against the same
   // base, not the process cwd, which differs under embedded hosts (ACP, IDEs).
   return fs.readFileSync(resolve(cwd, agentFile), 'utf-8');
+}
+
+/** Whether `entry` sits inside an ignored directory: `getGitInfo` lists ignored
+ *  directories themselves (`git ls-files --directory`), so any ignored ancestor
+ *  prunes the entry — matching what the previous glob-based search excluded. */
+function isIgnoredPath(entry: string, ignored: ReadonlySet<string>): boolean {
+  const segments = entry.split(/[\\/]/);
+  return segments.some((_, index) =>
+    ignored.has(segments.slice(0, index + 1).join('/'))
+  );
 }
 
 function isSupportedAgentFile(

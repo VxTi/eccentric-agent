@@ -57,7 +57,10 @@ export const delegateTask = createTool({
     ' constraints, and the shape of the expected result. Keep each task small enough for one agent to' +
     ' finish — a batch of three tight tasks beats one vague task. Independent tasks run CONCURRENTLY' +
     ' to save time and tokens; when one task builds on another’s edits or would touch the same files,' +
-    ' chain them with `dependsOn` so they run in order.',
+    ' chain them with `dependsOn` so they run in order. INPUT SHAPE: pass a single object' +
+    ' `{ tasks: [...] }` whose `tasks` value is an array of task objects — never the bare array,' +
+    ' never bare task objects at the top level. Each task object carries the required `name` and' +
+    ' `goal` strings plus optional `dependsOn`, `skills`, and `complexity`.',
 
   get inputSchema() {
     return inputSchema;
@@ -303,10 +306,12 @@ const inputSchema = z.object({
   tasks: z
     .array(taskSpecSchema)
     .describe(
-      'A list of small, self-contained tasks to carry out. Each task is handled by its own capable' +
-        ' agent that can read, search, write files and run shell commands. Independent tasks run' +
-        ' concurrently; use `dependsOn` to order tasks that share files or build on each other’s' +
-        ' edits. Keep each task tight and route it to the cheapest `complexity` tier that suffices.'
+      'An array of task objects, wrapped in the input object as `{ tasks: [...] }`. Each task is' +
+        ' handled by its own capable agent that can read, search, write files and run shell commands.' +
+        ' Every task object requires the `name` and `goal` strings; `dependsOn`, `skills`, and' +
+        ' `complexity` are optional. Independent tasks run concurrently; use `dependsOn` to order' +
+        ' tasks that share files or build on each other’s edits. Keep each task tight and route it' +
+        ' to the cheapest `complexity` tier that suffices.'
     ),
 });
 

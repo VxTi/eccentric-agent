@@ -242,7 +242,7 @@ export class V2UpdateSink implements UpdateSink {
     return this.send(session, {
       sessionUpdate: 'compaction_update',
       compactionId: report.compactionId,
-      status: report.status as v2.CompactionStatus,
+      status: report.status,
       ...(report.error === undefined ? {} : { error: report.error }),
     });
   }
@@ -270,22 +270,25 @@ export class V2UpdateSink implements UpdateSink {
         sessionId,
       })
     );
-    return this.send(session, {
+
+    const common = {
       sessionUpdate: 'tool_call_update',
       toolCallId: call.toolCallId,
-      ...(call.announced
-        ? {}
-        : {
-            name: delegateTask.name,
-            kind: delegateTask.acpKind ?? 'other',
-            title: delegateTask.name,
-          }),
-      status: call.announced
-        ? call.settled
-          ? 'completed'
-          : 'in_progress'
-        : 'in_progress',
       content,
+    } as const satisfies Partial<v2.SessionUpdate>;
+
+    if (!call.announced) {
+      return this.send(session, {
+        name: delegateTask.name,
+        kind: delegateTask.acpKind ?? 'other',
+        title: delegateTask.name,
+        status: 'in_progress',
+        ...common,
+      });
+    }
+    return this.send(session, {
+      status: call.settled ? 'completed' : 'in_progress',
+      ...common,
     });
   }
 

@@ -60,7 +60,6 @@ function buildSkillDescription(skill: StatefulAgentSkill): string {
 
 export function getCommandSuggestions(agent: Agent): Suggestion[] {
   const builtIn: Suggestion[] = [...SUPPORTED_COMMANDS];
-
   const skills: Suggestion[] = agent.skills.map(s => ({
     value: s.name,
     ...(s.inclusion === SkillInclusion.ALWAYS

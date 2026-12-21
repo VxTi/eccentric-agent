@@ -40,6 +40,10 @@ import { contextCompactionNotice } from './context-compaction';
 import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
 import { toolRegistry } from './tools/registry';
 import type { SessionMcpServer } from './mcp/registry';
+import {
+  aggregateStreamDelta,
+  type AccumulatedStreamBlock,
+} from './stream-blocks';
 
 const STREAMING_LINES_PER_SECOND = 10;
 const STREAMING_LINES_INTERVAL_MS = 1000 / STREAMING_LINES_PER_SECOND;
@@ -363,7 +367,7 @@ export class Agent extends AgentBase {
   private async handleResponseStream(
     stream: AsyncIterableStream<TextStreamPart<ToolSet>>
   ): Promise<void> {
-    const messages = new Map<string, { content: string; messageId: string }>();
+    const messages = new Map<string, AccumulatedStreamBlock>();
 
     // Reasoning is surfaced in the info bar via AGENT_REASONING, not as a
     // message row. The text itself is forwarded on REASONING_DELTA with the
@@ -382,20 +386,20 @@ export class Agent extends AgentBase {
       for await (const part of stream) {
         switch (part.type) {
           case 'text-start':
-            messages.set(part.id, { content: '', messageId: uuid() });
+            messages.set(part.id, { id: uuid(), content: '' });
             break;
           case 'text-delta': {
-            const prev = messages.get(part.id);
-            const updated = (prev?.content ?? '') + part.text;
-            const messageId = prev?.messageId ?? uuid();
+            const { id: messageId, content } = aggregateStreamDelta(
+              messages,
+              part.id,
+              part.text
+            );
 
-            messages.set(part.id, { content: updated, messageId });
-
-            if (isNonEmptyString(updated)) {
+            if (isNonEmptyString(content)) {
               this.emitMessageEvent({
                 type: MessageType.ASSISTANT,
                 id: messageId,
-                content: updated,
+                content,
               });
             }
             break;
@@ -410,13 +414,14 @@ export class Agent extends AgentBase {
             emitReasoningState(this, { active: reasoningActive });
             break;
           case 'reasoning-delta': {
-            const block = reasoningBlocks.get(part.id);
-            const updated = (block?.content ?? '') + part.text;
-            const id = block?.id ?? uuid();
-            reasoningBlocks.set(part.id, { id, content: updated });
+            const { id, content } = aggregateStreamDelta(
+              reasoningBlocks,
+              part.id,
+              part.text
+            );
 
-            if (isNonEmptyString(updated)) {
-              this.emit(AgentEvents.REASONING_DELTA, { id, content: updated });
+            if (isNonEmptyString(content)) {
+              this.emit(AgentEvents.REASONING_DELTA, { id, content });
             }
             break;
           }

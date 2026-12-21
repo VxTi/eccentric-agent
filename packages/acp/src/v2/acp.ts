@@ -134,6 +134,32 @@ export class AcpV2 extends AcpClient {
     };
   }
 
+  private setConfigOption(
+    ctx: v2.AgentRequestContext<v2.SetSessionConfigOptionRequest>
+  ): v2.SetSessionConfigOptionResponse {
+    rejectChildSession(
+      this.engine.childSessions,
+      ctx.params.sessionId,
+      'session/set_config_option'
+    );
+    const lookup = this.engine.sessions.get(ctx.params.sessionId);
+    if (!lookup.hasValue()) {
+      throw v2.RequestError.sessionNotFound(ctx.params.sessionId);
+    }
+    const session = lookup.value();
+    const agent = session.agent;
+    applyConfigOption(agent, ctx.params);
+    logSession(
+      session.sessionId,
+      'session/set_config_option',
+      'sessionId',
+      session.sessionId,
+      'configId',
+      ctx.params.configId
+    );
+    return { configOptions: buildConfigOptions(agent) };
+  }
+
   protected prompt(
     ctx: v2.AgentRequestContext<v2.PromptRequest>
   ): Promise<v2.PromptResponse> {
@@ -200,29 +226,9 @@ export class AcpV2 extends AcpClient {
 
     this.app.onRequest('session/new', async ctx => this.createSession(ctx));
 
-    this.app.onRequest('session/set_config_option', ctx => {
-      rejectChildSession(
-        this.engine.childSessions,
-        ctx.params.sessionId,
-        'session/set_config_option'
-      );
-      const lookup = this.engine.sessions.get(ctx.params.sessionId);
-      if (!lookup.hasValue()) {
-        throw v2.RequestError.sessionNotFound(ctx.params.sessionId);
-      }
-      const session = lookup.value();
-      const agent = session.agent;
-      applyConfigOption(agent, ctx.params);
-      logSession(
-        session.sessionId,
-        'session/set_config_option',
-        'sessionId',
-        session.sessionId,
-        'configId',
-        ctx.params.configId
-      );
-      return { configOptions: buildConfigOptions(agent) };
-    });
+    this.app.onRequest('session/set_config_option', ctx =>
+      this.setConfigOption(ctx)
+    );
 
     this.app.onRequest('session/prompt', ctx => this.prompt(ctx));
 

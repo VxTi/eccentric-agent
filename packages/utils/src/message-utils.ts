@@ -120,23 +120,21 @@ export function collapseCompletedToolCalls(
   const head = mergesBackward ? previous : message;
   const headIndex = mergesBackward ? index - 1 : index;
 
-  let collapsed = mergesBackward
-    ? mergeTotals(
-        getCollapsedToolCalls(previous),
-        getCollapsedToolCalls(message)
-      )
-    : getCollapsedToolCalls(message);
+  let collapsed = getCollapsedToolCalls(message);
+  if (mergesBackward) {
+    collapsed = mergeTotals(getCollapsedToolCalls(previous), collapsed);
+  }
   let tail = message;
-  let last = index;
-  let next = messages[last + 1];
+  let lastIndex = index;
+  let next = messages[lastIndex + 1];
   while (isAbsorbableToolCall(next)) {
     collapsed = mergeTotals(collapsed, getCollapsedToolCalls(next));
     tail = next;
-    last++;
-    next = messages[last + 1];
+    lastIndex++;
+    next = messages[lastIndex + 1];
   }
 
-  if (headIndex === index && last === index) return;
+  if (lastIndex === headIndex) return;
 
   messages[headIndex] = {
     type: MessageType.TOOL_CALL,
@@ -146,7 +144,7 @@ export function collapseCompletedToolCalls(
     collapsed,
     content: formatCollapsedToolCalls(collapsed),
   };
-  messages.splice(headIndex + 1, last - headIndex);
+  messages.splice(headIndex + 1, lastIndex - headIndex);
 }
 
 function formatCollapsedToolCalls(collapsed: CollapsedToolCalls): string {
