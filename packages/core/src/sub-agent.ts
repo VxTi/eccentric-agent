@@ -32,10 +32,7 @@ import { contextCompactionNotice } from './context-compaction';
 import { AgentBase, ConfigKey, HookType, ReasoningEffort } from './agent-base';
 import { subAgentTools } from './tools/sub-agent-tools';
 import { constructDelegatedSkillsFragment } from './system-prompt';
-import {
-  aggregateStreamDelta,
-  type AccumulatedStreamBlock,
-} from './stream-blocks';
+import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
 
 const SUB_AGENT_MAX_STEPS = 500;
 const RETRY_DELAY_BASE_MS = 1_000;
@@ -293,8 +290,8 @@ export class SubAgent extends AgentBase {
   private async forwardStream(
     stream: AsyncIterableStream<TextStreamPart<ToolSet>>
   ): Promise<void> {
-    const textBlocks = new Map<string, AccumulatedStreamBlock>();
-    const reasoningBlocks = new Map<string, AccumulatedStreamBlock>();
+    const textBlocks = new Map<string, StreamMessageDelta>();
+    const reasoningBlocks = new Map<string, StreamMessageDelta>();
     try {
       for await (const part of stream) {
         switch (part.type) {

@@ -1,7 +1,7 @@
 import { v7 as uuid } from 'uuid';
 
 /** Streaming content accumulated so far, under the stable id consumers diff. */
-export interface AccumulatedStreamBlock {
+export interface StreamMessageDelta {
   id: string;
   content: string;
 }
@@ -10,10 +10,10 @@ export interface AccumulatedStreamBlock {
  *  creating it — with its stable id — on first sight (a `start` part may be
  *  absent), and returns the accumulated block. */
 export function aggregateStreamDelta(
-  blocks: Map<string, AccumulatedStreamBlock>,
+  blocks: Map<string, StreamMessageDelta>,
   partId: string,
   delta: string
-): AccumulatedStreamBlock {
+): StreamMessageDelta {
   const existing = blocks.get(partId);
   const content = (existing?.content ?? '') + delta;
   const id = existing?.id ?? uuid();

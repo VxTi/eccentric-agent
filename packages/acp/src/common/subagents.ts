@@ -1,5 +1,5 @@
 import {
-  type ReasoningDelta,
+  type StreamMessageDelta,
   type Session,
   SubagentState,
   type SubagentStateChangeEventDetails,
@@ -84,7 +84,7 @@ export interface SubagentForwarder {
    *  settling reports idle with the stop reason. */
   onSubagentState: (state: SubagentStateChangeEventDetails) => void;
   onChildMessage: (sessionId: SessionId, message: Message) => void;
-  onChildReasoning: (sessionId: SessionId, delta: ReasoningDelta) => void;
+  onChildReasoning: (sessionId: SessionId, delta: StreamMessageDelta) => void;
   isChildSession: (sessionId: SessionId) => boolean;
   /** Resolves once every announced child has reported its terminal state, or
    *  after `timeoutMs` — used on an aborted turn so the children's late
@@ -192,7 +192,7 @@ export function createSubagentForwarder(
 
   const onChildReasoning = (
     sessionId: SessionId,
-    delta: ReasoningDelta
+    delta: StreamMessageDelta
   ): void => {
     const child = children.get(sessionId);
     if (!child) return;

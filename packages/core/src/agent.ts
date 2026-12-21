@@ -36,14 +36,14 @@ import {
   HookType,
   StatusFlag,
 } from './agent-base';
-import { contextCompactionNotice } from './context-compaction';
+import {
+  contextCompactionNotice,
+  generateConversationSummary,
+} from './context-compaction';
 import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
 import { toolRegistry } from './tools/registry';
 import type { SessionMcpServer } from './mcp/registry';
-import {
-  aggregateStreamDelta,
-  type AccumulatedStreamBlock,
-} from './stream-blocks';
+import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
 
 const STREAMING_LINES_PER_SECOND = 10;
 const STREAMING_LINES_INTERVAL_MS = 1000 / STREAMING_LINES_PER_SECOND;
@@ -74,6 +74,9 @@ export class Agent extends AgentBase {
   // tearing down the process, which the app-lifetime signal does.
   private readonly _messageQueue: Queue<QueuedMessage> =
     new Queue<QueuedMessage>();
+
+  private _conversationSummary: Nullable<string>;
+  private _conversationSummaryController = new AbortController();
 
   public constructor({
     sessionId = uuid(),
@@ -108,6 +111,13 @@ export class Agent extends AgentBase {
     this.clearContext();
     this.clearMessageQueue();
     this.status.clear(StatusFlag.STREAMING);
+    this._conversationSummary = undefined;
+    this._conversationSummaryController.abort();
+    this._conversationSummaryController = new AbortController();
+  }
+
+  public get conversationSummary(): Nullable<string> {
+    return this._conversationSummary;
   }
 
   /**
@@ -274,6 +284,10 @@ export class Agent extends AgentBase {
       // The final step's occupancy snapshot was already emitted by
       // `onStepEnd`, which fires for every step including the last one.
       await this.compactContextIfOverloaded(finalStep.usage, controller.signal);
+
+      if (isNil(this._conversationSummary)) {
+        this.generateConversationSummaryDeferred();
+      }
     } catch (err: unknown) {
       this.status.update({
         clear: [StatusFlag.STREAMING],
@@ -295,6 +309,19 @@ export class Agent extends AgentBase {
       this._requestController = undefined;
       this.status.clear(StatusFlag.STREAMING);
     }
+  }
+
+  private generateConversationSummaryDeferred(): void {
+    void generateConversationSummary(
+      this._context.messages,
+      this._conversationSummaryController.signal
+    )
+      .then(title => {
+        if (!isNonEmptyString(title)) return;
+        this._conversationSummary = title;
+        this.emit(AgentEvents.CONVERSATION_SUMMARY, title);
+      })
+      .catch(() => {});
   }
 
   private finishInterruptedTurn(finishedStepMessages: ModelMessage[]): void {
@@ -367,7 +394,7 @@ export class Agent extends AgentBase {
   private async handleResponseStream(
     stream: AsyncIterableStream<TextStreamPart<ToolSet>>
   ): Promise<void> {
-    const messages = new Map<string, AccumulatedStreamBlock>();
+    const messages = new Map<string, StreamMessageDelta>();
 
     // Reasoning is surfaced in the info bar via AGENT_REASONING, not as a
     // message row. The text itself is forwarded on REASONING_DELTA with the

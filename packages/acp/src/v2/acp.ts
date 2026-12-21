@@ -123,6 +123,11 @@ export class AcpV2 extends AcpClient {
             configOptions: toV2ConfigOptions(options),
           },
         }),
+      notifySessionInfo: title =>
+        ctx.client.notify('session/update', {
+          sessionId: session.sessionId,
+          update: { sessionUpdate: 'session_info_update', title },
+        }),
     });
     // The first command list rides the response itself: v2 lets the
     // `session/new` response carry `availableCommands`, which replaces any

@@ -183,6 +183,11 @@ export class AcpV1 extends AcpClient {
               },
             })
         : undefined,
+      notifySessionInfo: title =>
+        ctx.client.notify('session/update', {
+          sessionId: session.sessionId,
+          update: { sessionUpdate: 'session_info_update', title },
+        }),
     });
     await notifyCommands();
     return {

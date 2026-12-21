@@ -1,11 +1,17 @@
-import { RequestError } from '@agentclientprotocol/sdk/experimental/v2';
-import { type Session, type SessionManager } from '@eccentric-agent/core';
+import type { EventCleanupFn } from '@eccentric-agent/utils';
+import type { PromptRegistry } from './prompt-registry';
+import type { ChildSessionRegistry } from './subagents';
+import { v2 } from '../acp';
+import {
+  AgentEvents,
+  type AgentBase,
+  type Session,
+  type SessionManager,
+} from '@eccentric-agent/core';
 import { isNil } from '@vxti/typed';
 import { type ConfigOption, watchConfigOptions } from './config-options';
 import { watchSkillCommands } from './commands';
 import { log, logSession } from '../logger';
-import { type PromptRegistry } from './prompt-registry';
-import { type ChildSessionRegistry } from './subagents';
 
 /** Everything the baseline lifecycle handlers need from the ACP wiring. */
 export interface LifecycleOptions {
@@ -24,19 +30,22 @@ export interface SessionSetupSends {
   /** Delivers config option updates; a version that gates them on a client
    *  capability passes nothing and gets no watcher. */
   notifyConfigOptions?: (options: ConfigOption[]) => Promise<void>;
+  /** Delivers the session title as a `session_info_update`; re-run on every
+   *  conversation summary the agent generates. */
+  notifySessionInfo: (title: string) => Promise<void>;
 }
 
 /** Sets a freshly created session up before its `session/new` response: MCP
  *  servers start so their tools are available to the first turn, skills are
  *  discovered (their names are the advertised slash commands), and the
- *  command/config watchers live as long as the session. Failures are logged,
- *  never thrown — a failed startup must not fail the session. */
+ *  command/config/session-info watchers live as long as the session. Failures
+ *  are logged, never thrown — a failed startup must not fail the session. */
 export async function setupSession(
   session: Session,
   mcpServerCount: number,
   sends: SessionSetupSends
 ): Promise<void> {
-  const { notifyCommands, notifyConfigOptions } = sends;
+  const { notifyCommands, notifyConfigOptions, notifySessionInfo } = sends;
   if (mcpServerCount > 0) {
     const loaded = await session.agent.loadMcpServers();
     if (!loaded) {
@@ -61,6 +70,18 @@ export async function setupSession(
   session.lifetimeController.signal.addEventListener('abort', detachSkills, {
     once: true,
   });
+  // The session title follows the conversation: re-sent on every summary the
+  // agent generates, starting with the one after the first turn.
+  const detachSessionInfo = watchSessionInfo(
+    session.agent,
+    session.sessionId,
+    notifySessionInfo
+  );
+  session.lifetimeController.signal.addEventListener(
+    'abort',
+    detachSessionInfo,
+    { once: true }
+  );
   if (notifyConfigOptions === undefined) return;
   const detachConfigOptions = watchConfigOptions(
     session.agent,
@@ -73,6 +94,28 @@ export async function setupSession(
   );
 }
 
+/** Delivers the session title whenever the agent generates a conversation
+ *  summary, so the client sees the `session_info_update` without polling.
+ *  Returns the detach function. */
+export function watchSessionInfo(
+  agent: AgentBase,
+  sessionId: string,
+  send: (title: string) => Promise<void>
+): EventCleanupFn {
+  const onSummary = (title: string): void => {
+    void send(title).catch(error =>
+      logSession(
+        sessionId,
+        'failed to deliver session_info_update to client',
+        'error',
+        error
+      )
+    );
+  };
+  agent.on(AgentEvents.CONVERSATION_SUMMARY, onSummary);
+  return () => agent.off(AgentEvents.CONVERSATION_SUMMARY, onSummary);
+}
+
 /** v2: the only client message that may name a child session is the
  *  `session/cancel` notification (ignored — children advertise no
  *  `capabilities.cancel`); every request naming a child is answered with
@@ -83,7 +126,7 @@ export function rejectChildSession(
   method: string
 ): void {
   if (!childSessions.isChildSession(sessionId)) return;
-  throw RequestError.invalidParams(
+  throw v2.RequestError.invalidParams(
     undefined,
     `${method} cannot address the child session ${sessionId}`
   );

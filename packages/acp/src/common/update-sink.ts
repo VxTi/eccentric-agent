@@ -8,13 +8,13 @@ import {
   type ContextUsageProps,
   type InputOption,
   type InternalToolName,
-  type ReasoningDelta,
   type Session,
   type SessionRef,
   type SomeTool,
   StatusFlag,
   ToolSelectionOption,
   toolRegistry,
+  type StreamMessageDelta,
 } from '@eccentric-agent/core';
 import {
   type AssistantMessage,
@@ -405,7 +405,7 @@ export function forwardReasoning(
 ): () => void {
   const { onActivity, session, sink } = state;
   const forwarded = new Map<string, number>();
-  const onReasoningDelta = (delta: ReasoningDelta): void => {
+  const onReasoningDelta = (delta: StreamMessageDelta): void => {
     const text = takeUnseenSuffix(forwarded, delta.id, delta.content);
     if (text.length === 0) return;
     onActivity?.();

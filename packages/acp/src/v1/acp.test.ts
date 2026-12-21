@@ -8,6 +8,7 @@ import {
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
 import {
+  AgentEvents,
   AgentMetadata,
   getApplicationLogFilePath,
   SkillInclusion,
@@ -292,6 +293,40 @@ describe('ACP v1 session/new', () => {
     const response = await agent.request('session/list', {});
 
     expect(response.sessions).toEqual([{ sessionId, cwd: TEST_CWD }]);
+    close();
+  });
+});
+
+describe('ACP v1 session info', () => {
+  it('delivers the agent conversation summary as a session_info_update', async () => {
+    const { agent, updates, fakes, close } = makeHarness();
+
+    await initialize(agent);
+    await newSession(agent);
+    updates.length = 0;
+    requireFake(fakes).emit(
+      AgentEvents.CONVERSATION_SUMMARY,
+      'Fix the flaky login test'
+    );
+
+    await vi.waitFor(() =>
+      expect(updatesOfKind(updates, 'session_info_update')).toEqual([
+        {
+          sessionUpdate: 'session_info_update',
+          title: 'Fix the flaky login test',
+        },
+      ])
+    );
+    close();
+  });
+
+  it('sends no session_info_update before the summary exists', async () => {
+    const { agent, updates, close } = makeHarness();
+
+    await initialize(agent);
+    await newSession(agent);
+
+    expect(updatesOfKind(updates, 'session_info_update')).toEqual([]);
     close();
   });
 });

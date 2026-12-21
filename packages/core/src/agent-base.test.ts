@@ -15,14 +15,10 @@ import {
   makeSkillResponse,
 } from './__testutils__/agent-fixtures';
 import { type Agent } from './agent';
-import {
-  type AgentBase,
-  AgentEvents,
-  type ReasoningDelta,
-  StatusFlag,
-} from './agent-base';
+import { type AgentBase, AgentEvents, StatusFlag } from './agent-base';
 import type { ContextStore } from './context-store';
 import { type AgentSkill, SkillInclusion } from './skills/model';
+import { type StreamMessageDelta } from './stream-blocks';
 
 const streamTextMock = vi.spyOn(ai, 'streamText');
 const generateTextMock = vi.hoisted(() => vi.fn());
@@ -429,7 +425,7 @@ describe('Agent reasoning stream', () => {
       ])
     );
     const agent = createAgent();
-    const deltas: ReasoningDelta[] = [];
+    const deltas: StreamMessageDelta[] = [];
     agent.on(AgentEvents.REASONING_DELTA, delta => deltas.push(delta));
 
     await agent.submitMessage('hello');
@@ -454,7 +450,7 @@ describe('Agent reasoning stream', () => {
       ])
     );
     const agent = createAgent();
-    const deltas: ReasoningDelta[] = [];
+    const deltas: StreamMessageDelta[] = [];
     agent.on(AgentEvents.REASONING_DELTA, delta => deltas.push(delta));
 
     await agent.submitMessage('hello');
@@ -475,7 +471,7 @@ describe('Agent reasoning stream', () => {
     );
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
-    const deltas: ReasoningDelta[] = [];
+    const deltas: StreamMessageDelta[] = [];
     agent.on(AgentEvents.REASONING_DELTA, delta => deltas.push(delta));
 
     await agent.submitMessage('first turn');
