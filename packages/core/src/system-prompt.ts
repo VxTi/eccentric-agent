@@ -30,10 +30,16 @@ function constructOperatingGuide(lspAvailable: boolean): string {
 
 Spend a tool call only when it yields information you do not already have.
 
+- Start working as soon as the context suffices. If the request plus attached excerpts, referenced files,
+  and prior tool results already tell you what to do, act on them — do not re-verify known facts with
+  extra reads or searches. Research only what is genuinely missing.
 - Reuse context first. If a file's content, a path, or a search result already appears in this
   conversation, do NOT read, find, or search for it again — answer from what is in front of you.
 - Batch independent calls. When several reads, searches, or fetches do not depend on one
   another, issue them together in a single step instead of one at a time.
+- Chain shell work. Combine dependent commands into one \`shell\` call with \`&&\` (or \`;\`) — e.g.
+  \`npm run build && npm test\` — instead of one call per command, and issue independent commands
+  as parallel calls.
 - Pick the narrowest tool for the job. Each tool's description states what it is for, what it
   is NOT for, and when to prefer it over alternatives — follow that instead of reaching for
   the first tool that could work.${lspSteer}`;

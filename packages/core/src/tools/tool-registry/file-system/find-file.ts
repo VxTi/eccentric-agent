@@ -1,11 +1,14 @@
-import { hasArrayLength } from '@vxti/typed';
+import { hasArrayLength, isNil } from '@vxti/typed';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as z from 'zod';
 import { Result, ellipsize, Position } from '@eccentric-agent/utils';
 import { createTool } from '../../tool-definition';
+import { splitIntoLines } from './read-file';
 
 const MAX_SHOWN_FILE_COUNT = 4;
+const MAX_LINE_COUNTED_FILES = 100;
+const MAX_LINE_COUNT_FILE_BYTES = 5 * 1024 * 1024;
 
 export const findFile = createTool({
   internalName: 'find_file',
@@ -13,7 +16,10 @@ export const findFile = createTool({
   name: 'Find file',
   description:
     'Find files on disk by matching their path against a glob: `**/*.ts`, `**/package.json`,' +
-    ' `**/*.{spec,test}.*`. Returns matching paths relative to `directoryPath`.\n' +
+    ' `**/*.{spec,test}.*`. Returns matching paths relative to `directoryPath`, each with its' +
+    ' `lineCount` — the same count `read_file` numbers lines by. Use it to decide up front whether' +
+    ' to read a file whole or target a `selection` range instead of reading blindly. `lineCount` is' +
+    ' `null` when it was not counted (very large file, or the match sits beyond the counting cap).\n' +
     'What is it for? *Where* a file lives. By name. By extension. By layout. Typical jobs: every' +
     ' test file, one config file by name, every source file of one extension, proof a path exists.' +
     ' What is it NOT for? Text *inside* files. That is `find_in_file`.\n' +
@@ -56,7 +62,10 @@ export const findFile = createTool({
     );
     const results: string[] = files.slice(0, maxResults);
 
-    return Result.Ok({ data: { files: results }, context: { pattern } });
+    return Result.Ok({
+      data: { files: await withLineCounts(results, dirPath) },
+      context: { pattern },
+    });
   },
 
   inputToString: ({ input: { pattern, directoryPath } }) =>
@@ -74,7 +83,12 @@ export const findFile = createTool({
       : files;
 
     const formattedFiles = shownFiles
-      .map(file => `- **${ellipsize(file, 40, Position.MIDDLE)}**`)
+      .map(
+        file =>
+          `- **${ellipsize(file.path, 40, Position.MIDDLE)}**${formatLineCount(
+            file.lineCount
+          )}`
+      )
       .join('\n');
     return `Found ${files.length} file${files.length !== 1 ? 's' : ''} matching ${pattern}:\n\n${formattedFiles}${
       limitVisibleFiles
@@ -112,6 +126,57 @@ const inputSchema = z.object({
 
 const outputSchema = z.object({
   files: z.array(
-    z.string().describe('A file path relative to the searched `directoryPath`')
+    z.object({
+      path: z
+        .string()
+        .describe('A file path relative to the searched `directoryPath`'),
+      lineCount: z
+        .number()
+        .nullable()
+        .describe(
+          'Total lines of the file, numbered the same way `read_file` numbers them.' +
+            ' `null` when not counted: the file exceeds the counting size cap, the match' +
+            ' sits beyond the counting cap, or the file vanished between search and count.'
+        ),
+    })
   ),
 });
+
+async function withLineCounts(
+  files: string[],
+  dirPath: string
+): Promise<MatchedFile[]> {
+  const counted = files.slice(0, MAX_LINE_COUNTED_FILES);
+  const counts = await Promise.all(
+    counted.map(file => countLines(path.join(dirPath, file)))
+  );
+
+  return [
+    ...counted.map((file, index) => ({
+      path: file,
+      lineCount: counts[index] ?? null,
+    })),
+    ...files
+      .slice(counted.length)
+      .map(file => ({ path: file, lineCount: null })),
+  ];
+}
+
+type MatchedFile = z.infer<typeof outputSchema>['files'][number];
+
+async function countLines(absolutePath: string): Promise<number | null> {
+  try {
+    const stats = await fs.promises.stat(absolutePath);
+    if (stats.size > MAX_LINE_COUNT_FILE_BYTES) return null;
+
+    const raw = await fs.promises.readFile(absolutePath, 'utf8');
+    return splitIntoLines(raw).length;
+  } catch {
+    return null;
+  }
+}
+
+function formatLineCount(lineCount: number | null): string {
+  if (isNil(lineCount)) return '';
+  return ` (${lineCount} ${lineCount === 1 ? 'line' : 'lines'})`;
+}
