@@ -1,3 +1,4 @@
+import type { Fn } from '@eccentric-agent/utils';
 import type { AcpClient } from './acp-client';
 import type { ElicitationCapability } from './types';
 import {
@@ -6,7 +7,7 @@ import {
   type Session,
   type AgentFactory,
 } from '@eccentric-agent/core';
-import { isNotNil } from '@vxti/typed';
+import { isNotNil, type Nullable } from '@vxti/typed';
 import { log } from '../logger';
 import { PromptRegistry } from './prompt-registry';
 import { ChildSessionRegistry } from './subagents';
@@ -30,8 +31,6 @@ export interface AgentEngineParams {
  *  neutral update stream through their `UpdateSink`. */
 export class AgentEngine {
   public readonly sessions: SessionManager;
-  /** Entries die with their session's lifetime controller (see
-   *  `ensurePromptRegistry`). */
   public readonly prompts = new Map<string, PromptRegistry>();
   /** Child sessions announced on this connection, grouped by the parent that
    *  announced them. The handlers consult it because v2 answers every
@@ -41,10 +40,8 @@ export class AgentEngine {
   public readonly childSessions = new ChildSessionRegistry();
   /** The adapter identity tells a second client (same adapter) from the
    *  router's version-switch candidate route (other adapter). */
-  private activeConnection?: AcpConnection;
-  /** Kept so a superseded connection's teardown can be detached before it
-   *  fires. */
-  private onConnectionAbort?: () => void;
+  private activeConnection?: Nullable<AcpConnection>;
+  private onConnectionAbort?: Nullable<Fn>;
   private _elicitationCapability?: ElicitationCapability;
 
   constructor(params: AgentEngineParams = {}) {
@@ -53,18 +50,14 @@ export class AgentEngine {
     );
   }
 
-  /** The client's elicitation capability advertised at `initialize`; unset
-   *  means non-tool input requests are answered as cancelled. */
   public get elicitationCapability(): ElicitationCapability | undefined {
     return this._elicitationCapability;
   }
 
-  /** Accepts a connection under the single-connection policy: an ACP agent
-   *  is a subprocess of exactly one client, so a second live connection from
-   *  the same adapter is refused, while one from the *other* adapter can
-   *  only be the dual-stack router's repeat-initialize candidate route,
-   *  which supersedes the live connection — refusing it would close the
-   *  whole routed connection and break the client's version fallback. */
+  /** Accepts a connection under the single-connection policy: a second live
+   *  connection from the same adapter is refused, while one from the *other*
+   *  adapter can only be the dual-stack router's repeat-initialize candidate
+   *  route, which supersedes the live connection. */
   public attachConnection(
     connection: EngineConnection,
     adapter: AcpClient
@@ -72,14 +65,25 @@ export class AgentEngine {
     const previous = this.activeConnection;
     if (isNotNil(previous) && !previous.connection.signal.aborted) {
       if (previous.adapter === adapter) {
-        log('connection refused: this agent serves a single client connection');
-        connection.close(
-          new Error('ACP: this agent serves a single client connection')
-        );
+        this.refuseConnection(connection);
         return;
       }
       this.supersedeConnection(previous);
     }
+    this.activateConnection(connection, adapter);
+  }
+
+  private refuseConnection(connection: EngineConnection): void {
+    log('connection refused: this agent serves a single client connection');
+    connection.close(
+      new Error('ACP: this agent serves a single client connection')
+    );
+  }
+
+  private activateConnection(
+    connection: EngineConnection,
+    adapter: AcpClient
+  ): void {
     this.activeConnection = { connection, adapter };
     this._elicitationCapability = undefined;
     this.childSessions.clear();
