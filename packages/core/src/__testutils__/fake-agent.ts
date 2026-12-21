@@ -17,6 +17,8 @@ import {
   emitEvent,
   EventName,
   type SelectedInputOption,
+  SubagentState,
+  SubagentStopReason,
   type UserInputRequest,
 } from '../events';
 import { requestUserInput } from '../events/emitters/user-input';
@@ -427,7 +429,7 @@ export class FakeAgent extends EventEmitter {
       title: child.title,
       description: child.goal,
     };
-    emitEvent(EventName.SUBAGENT, { ...base, state: 'running' });
+    emitEvent(EventName.SUBAGENT, { ...base, state: SubagentState.RUNNING });
     return new Promise<void>(resolve => {
       this._pendingChildSettles.push(resolve);
     }).then(() => {
@@ -435,8 +437,8 @@ export class FakeAgent extends EventEmitter {
         () =>
           emitEvent(EventName.SUBAGENT, {
             ...base,
-            state: 'idle',
-            stopReason: 'cancelled',
+            state: SubagentState.IDLE,
+            stopReason: SubagentStopReason.CANCELLED,
           }),
         0
       );
@@ -457,7 +459,7 @@ async function runFakeSubagent(
     title: child.title,
     description: child.goal,
   };
-  emitEvent(EventName.SUBAGENT, { ...base, state: 'running' });
+  emitEvent(EventName.SUBAGENT, { ...base, state: SubagentState.RUNNING });
   for (const delta of child.reasoning ?? []) {
     emitEvent(EventName.AGENT_REASONING_DELTA, childId, delta);
   }
@@ -487,7 +489,10 @@ async function runFakeSubagent(
   }
   emitEvent(EventName.SUBAGENT, {
     ...base,
-    state: 'idle',
-    stopReason: child.settle === 'error' ? 'error' : 'end_turn',
+    state: SubagentState.IDLE,
+    stopReason:
+      child.settle === 'error'
+        ? SubagentStopReason.ERROR
+        : SubagentStopReason.END_TURN,
   });
 }

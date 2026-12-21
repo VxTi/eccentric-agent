@@ -3,10 +3,12 @@ import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
 import type { SkillName } from './skills/model';
 import {
   type NotifierChannel,
-  type SubagentState,
+  type SubagentStateChangeEventDetails,
   type StepUsage,
   EventName,
   emitEvent,
+  SubagentState,
+  SubagentStopReason,
 } from './events';
 import { emitMessage, emitReasoningDelta } from './events';
 import {
@@ -42,16 +44,6 @@ const AGENT_MAX_LOOP_ITERATIONS = 200;
 const APPROVAL_TIMEOUT_MS = 60_000;
 const PRIMARY_GOAL_TOOL_NAME = 'complete_goal';
 const GOAL_TOOL_STOP_CONDITION = hasToolCall(PRIMARY_GOAL_TOOL_NAME);
-
-/** Maps a settled task to the child session's stop reason for consumers. */
-function toStopReason(
-  result: Result<string, Error>,
-  signal: AbortSignal
-): SubagentState['stopReason'] {
-  if (result.ok) return 'end_turn';
-  if (signal.aborted) return 'cancelled';
-  return 'error';
-}
 
 export interface SubAgentOptions {
   goal: string;
@@ -158,7 +150,7 @@ export class SubAgent extends AgentBase {
   public start(): void {
     // Announced before any child traffic exists, so consumers can register
     // the child session before routing its updates.
-    this.emitSubagentState({ state: 'running' });
+    this.emitSubagentState({ state: SubagentState.RUNNING });
     this.modelDefinition = getModelDefinition(
       this.complexity ?? TaskComplexity.MEDIUM
     );
@@ -177,7 +169,7 @@ export class SubAgent extends AgentBase {
   }
 
   private emitSubagentState(
-    state: Pick<SubagentState, 'state' | 'stopReason'>
+    state: Pick<SubagentStateChangeEventDetails, 'state' | 'stopReason'>
   ): void {
     emitEvent(EventName.SUBAGENT, {
       sessionId: this.sessionId,
@@ -198,11 +190,14 @@ export class SubAgent extends AgentBase {
   }
 
   private settleAgentTaskResult(result: Result<string, Error>): void {
+    const stopReason = result.ok
+      ? SubagentStopReason.END_TURN
+      : this.signal.aborted
+        ? SubagentStopReason.CANCELLED
+        : SubagentStopReason.ERROR;
+
     this.detachPrimaryConfigListener();
-    this.emitSubagentState({
-      state: 'idle',
-      stopReason: toStopReason(result, this.signal),
-    });
+    this.emitSubagentState({ state: SubagentState.IDLE, stopReason });
     this.callback(result);
   }
 

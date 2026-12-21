@@ -152,10 +152,21 @@ export class AgentReasoningDeltaEvent extends CustomEvent<
   }
 }
 
+export const enum SubagentState {
+  RUNNING = 'running',
+  IDLE = 'idle',
+}
+
+export const enum SubagentStopReason {
+  END_TURN = 'end_turn',
+  ERROR = 'error',
+  CANCELLED = 'cancelled',
+}
+
 /** Lifecycle state of a sub-agent session, announced on the process-wide bus
  *  so consumers can present each delegated task as its own session under its
  *  parent. */
-export interface SubagentState {
+export interface SubagentStateChangeEventDetails {
   /** The child session the record describes. */
   sessionId: string;
   /** The session whose delegated task spawned the child. */
@@ -164,13 +175,13 @@ export interface SubagentState {
   toolCallId: string;
   title: string;
   description: string;
-  state: 'running' | 'idle';
+  state: SubagentState;
   /** Why the child's foreground work stopped; only present on idle. */
-  stopReason?: 'end_turn' | 'error' | 'cancelled';
+  stopReason?: SubagentStopReason;
 }
 
-export class SubagentStateEvent extends CustomEvent<SubagentState> {
-  constructor(detail: SubagentState) {
+export class SubagentStateEvent extends CustomEvent<SubagentStateChangeEventDetails> {
+  constructor(detail: SubagentStateChangeEventDetails) {
     super(EventName.SUBAGENT, { detail });
   }
 }

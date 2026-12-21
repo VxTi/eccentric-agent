@@ -1,30 +1,33 @@
 import {
   type ReasoningDelta,
   type Session,
-  type SubagentState,
+  SubagentState,
+  type SubagentStateChangeEventDetails,
+  SubagentStopReason,
 } from '@eccentric-agent/core';
-import { type Message } from '@eccentric-agent/utils';
-import { isNotNil } from '@vxti/typed';
+import type { Message } from '@eccentric-agent/utils';
+import { isNil, isNotNil } from '@vxti/typed';
 import { AcpStopReason } from './types';
 import {
   type DelegateToolCall,
-  type ForwardMessageState,
   forwardMessage,
+  type ForwardMessageState,
   type SessionStateSnapshot,
   type SubagentAnnouncement,
   takeUnseenSuffix,
   type UpdateSink,
 } from './update-sink';
 
+type SessionId = string & {};
+
 /** Connection-lifetime registry of announced child sessions, grouped by the
  *  parent that announced them: the ACP handlers answer requests that name a
  *  child as their version prescribes, and `session/close` drops the closed
  *  parent's entries so its forgotten children stop answering as children. */
 export class ChildSessionRegistry {
-  private readonly _childrenByParent = new Map<string, Set<string>>();
+  private readonly _childrenByParent = new Map<SessionId, Set<SessionId>>();
 
-  /** Registers a child under the parent that announced it. */
-  public register(parentSessionId: string, childSessionId: string): void {
+  public register(parentSessionId: SessionId, childSessionId: SessionId): void {
     const children = this._childrenByParent.get(parentSessionId);
     if (isNotNil(children)) {
       children.add(childSessionId);
@@ -33,14 +36,14 @@ export class ChildSessionRegistry {
     this._childrenByParent.set(parentSessionId, new Set([childSessionId]));
   }
 
-  public isChildSession(sessionId: string): boolean {
-    return [...this._childrenByParent.values()].some(children =>
-      children.has(sessionId)
-    );
+  public isChildSession(sessionId: SessionId): boolean {
+    return this._childrenByParent
+      .values()
+      .some(children => children.has(sessionId));
   }
 
   /** Forgets every child of `parentSessionId` — the `session/close` sweep. */
-  public removeParent(parentSessionId: string): void {
+  public removeParent(parentSessionId: SessionId): void {
     this._childrenByParent.delete(parentSessionId);
   }
 
@@ -60,9 +63,7 @@ export interface SubagentForwardState {
   childSessions: ChildSessionRegistry;
 }
 
-/** One announced child session and its private mapping state. */
 interface ChildRecord {
-  sessionId: string;
   forwardState: ForwardMessageState;
   reasoning: Map<string, number>;
 }
@@ -81,14 +82,10 @@ export interface SubagentForwarder {
   /** Presents parent-announced child lifecycle state: the first sight of a
    *  child announces it (running) and links it to the delegating tool call;
    *  settling reports idle with the stop reason. */
-  onSubagentState: (state: SubagentState) => void;
-  /** Maps a child's messages through the same routing the parent uses —
-   *  text, thoughts, tool calls and plans all carry the child session id. */
-  onChildMessage: (sessionId: string, message: Message) => void;
-  /** Maps a child's reasoning deltas onto child-session thought chunks. */
-  onChildReasoning: (sessionId: string, delta: ReasoningDelta) => void;
-  /** Whether the session id belongs to a child announced for this parent. */
-  isChildSession: (sessionId: string) => boolean;
+  onSubagentState: (state: SubagentStateChangeEventDetails) => void;
+  onChildMessage: (sessionId: SessionId, message: Message) => void;
+  onChildReasoning: (sessionId: SessionId, delta: ReasoningDelta) => void;
+  isChildSession: (sessionId: SessionId) => boolean;
   /** Resolves once every announced child has reported its terminal state, or
    *  after `timeoutMs` — used on an aborted turn so the children's late
    *  idle updates still reach the client before the turn's listeners
@@ -96,7 +93,6 @@ export interface SubagentForwarder {
   settle: (timeoutMs: number) => Promise<void>;
 }
 
-/** Whether every child a delegating execution announced has settled. */
 function isDelegateSettled(delegate: DelegateRecord): boolean {
   return (
     delegate.childIds.size > 0 &&
@@ -108,14 +104,13 @@ export function createSubagentForwarder(
   state: SubagentForwardState
 ): SubagentForwarder {
   const { childSessions, session, sink, track } = state;
-  const children = new Map<string, ChildRecord>();
+  const children = new Map<SessionId, ChildRecord>();
   const delegates = new Map<string, DelegateRecord>();
   const settleWaiters: Array<() => void> = [];
 
-  const allSettled = (): boolean =>
-    [...delegates.values()].every(isDelegateSettled);
+  const allSettled = (): boolean => delegates.values().every(isDelegateSettled);
 
-  const onSubagentState = (detail: SubagentState): void => {
+  const onSubagentState = (detail: SubagentStateChangeEventDetails): void => {
     let delegate = delegates.get(detail.toolCallId);
     if (!delegate) {
       delegate = {
@@ -134,7 +129,7 @@ export function createSubagentForwarder(
       state: snapshot,
     };
 
-    if (detail.state === 'running') {
+    if (detail.state === SubagentState.RUNNING) {
       // Core mints the child id once per sub-agent (AgentBase's sessionId), so
       // every snapshot of a child carries the same id — register it once.
       childSessions.register(session.sessionId, detail.sessionId);
@@ -146,7 +141,6 @@ export function createSubagentForwarder(
       track(sink.notifyState({ sessionId: detail.sessionId }, snapshot));
       if (!children.has(detail.sessionId)) {
         children.set(detail.sessionId, {
-          sessionId: detail.sessionId,
           forwardState: {
             sink,
             track,
@@ -190,13 +184,16 @@ export function createSubagentForwarder(
       settleWaiters.push(finish);
     });
 
-  const onChildMessage = (sessionId: string, message: Message): void => {
+  const onChildMessage = (sessionId: SessionId, message: Message): void => {
     const child = children.get(sessionId);
     if (!child) return;
     forwardMessage(message, child.forwardState);
   };
 
-  const onChildReasoning = (sessionId: string, delta: ReasoningDelta): void => {
+  const onChildReasoning = (
+    sessionId: SessionId,
+    delta: ReasoningDelta
+  ): void => {
     const child = children.get(sessionId);
     if (!child) return;
     const text = takeUnseenSuffix(child.reasoning, delta.id, delta.content);
@@ -204,7 +201,7 @@ export function createSubagentForwarder(
     track(sink.notifyThoughtChunk(child.forwardState.session, delta.id, text));
   };
 
-  const isChildSession = (sessionId: string): boolean =>
+  const isChildSession = (sessionId: SessionId): boolean =>
     children.has(sessionId);
 
   return {
@@ -216,7 +213,6 @@ export function createSubagentForwarder(
   };
 }
 
-/** The delegation link's neutral presentation state for the sink. */
 function toDelegateToolCall(delegate: DelegateRecord): DelegateToolCall {
   return {
     toolCallId: delegate.toolCallId,
@@ -228,23 +224,24 @@ function toDelegateToolCall(delegate: DelegateRecord): DelegateToolCall {
 
 /** Maps core's sub-agent lifecycle event onto the version-neutral snapshot
  *  the parent's mirror and the child's own snapshot share. */
-function toStateSnapshot(detail: SubagentState): SessionStateSnapshot {
-  if (detail.state === 'running') return { state: 'running' };
-  const stopReason = toStopReason(detail.stopReason);
-  return stopReason === undefined
-    ? { state: 'idle' }
-    : { state: 'idle', stopReason };
+function toStateSnapshot(
+  detail: SubagentStateChangeEventDetails
+): SessionStateSnapshot {
+  if (detail.state === SubagentState.RUNNING) return { state: 'running' };
+  const stopReason = toAcpStopReason(detail.stopReason);
+
+  return isNil(stopReason) ? { state: 'idle' } : { state: 'idle', stopReason };
 }
 
-function toStopReason(
-  stopReason: SubagentState['stopReason']
+function toAcpStopReason(
+  stopReason?: SubagentStopReason
 ): AcpStopReason | undefined {
   switch (stopReason) {
-    case 'end_turn':
+    case SubagentStopReason.END_TURN:
       return AcpStopReason.END_TURN;
-    case 'cancelled':
+    case SubagentStopReason.CANCELLED:
       return AcpStopReason.CANCELLED;
-    case 'error':
+    case SubagentStopReason.ERROR:
       return AcpStopReason.ERROR;
     default:
       return undefined;

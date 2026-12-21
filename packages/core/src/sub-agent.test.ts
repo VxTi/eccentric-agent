@@ -7,7 +7,7 @@ import {
   type AgentReasoningDeltaEvent,
   EventName,
   eventOn,
-  type SubagentState,
+  type SubagentStateChangeEventDetails,
 } from './events';
 import type { ToolChannelParams } from './tools/tool-definition';
 import {
@@ -204,10 +204,10 @@ function collectBusMessages(): {
 }
 
 function collectSubagentStates(): {
-  states: SubagentState[];
+  states: SubagentStateChangeEventDetails[];
   off: () => void;
 } {
-  const states: SubagentState[] = [];
+  const states: SubagentStateChangeEventDetails[] = [];
   const off = eventOn(EventName.SUBAGENT, ({ detail }) => states.push(detail));
   return { states, off };
 }

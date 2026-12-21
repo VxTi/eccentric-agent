@@ -4,7 +4,7 @@ import {
   type ContextUsageEvent,
   type AgentMessageEvent,
   type Session,
-  type SubagentState,
+  type SubagentStateChangeEventDetails,
   type ToolSelectionOption,
   emitEvent,
   EventName,
@@ -40,63 +40,61 @@ import {
   type UpdateSink,
 } from './update-sink';
 
-/** How long an aborted turn waits for its announced sub-agents to report
- *  their terminal state before the turn's listeners detach. */
 const SUBAGENT_SETTLE_TIMEOUT_MS = 5_000;
 
-/** What a completed turn reports to its adapter: the stop reason and, for a
- *  failed turn, the JSON-RPC error to surface. v2 reports the outcome as the
- *  turn's idle snapshot; a version whose prompt request completes with the
- *  turn resolves it with the stop reason and rejects with the error (v1 has
- *  no `error` stop reason). */
+/**
+ * Turn end report for the protocol adapter: the stop reason and, for a failed
+ * turn, the JSON-RPC error to surface.
+ */
 export interface TurnOutcome {
   stopReason: AcpStopReason;
   error?: { code: number; message: string };
 }
 
-/** Everything the turn runner needs beyond the session. */
 export interface TurnRunnerOptions {
-  /** The prompt's content, as the adapter validated it. */
   prompt: PromptContent;
-  /** The message id the prompt's user message is reported under. */
   promptMessageId: string;
   sink: UpdateSink;
-  /** The client channel the input requests go out on. */
   client: InputRequestClient;
   elicitationCapability?: ElicitationCapability;
-  /** The connection-lifetime child-session registry the turn's sub-agent
-   *  forwarder registers its announced children in. */
+  /**
+   * Connection-lifetime registry the turn's sub-agent forwarder registers
+   * announced children in.
+   */
   childSessions: ChildSessionRegistry;
-  /** Builds the `session/request_permission` payload; the version seam that
-   *  lets a v1 adapter send the announced tool call instead of v2's
-   *  `title`/`subject`. */
+  /**
+   * Builds the `session/request_permission` payload: the version seam that
+   * lets a v1 adapter send the announced tool call instead of v2's
+   * `title`/`subject`.
+   */
   toPermissionPayload: PermissionPayloadBuilder;
-  /** Signals that the prompt's user message was accepted for the turn: v2
-   *  resolves the pending insertion acknowledgment here. A version whose
-   *  prompt request completes with the turn has nothing to settle at
-   *  insertion. */
+  /**
+   * v2 settles its pending insertion acknowledgment here; a version whose
+   * prompt request completes with the turn has nothing to settle.
+   */
   onPromptAccepted?: () => void;
-  /** Whether the client understands child sessions. A version that gates
-   *  child traffic (v1's `subagents` capability) passes `false`: a child's
-   *  input request is then presented on the parent session, because a client
-   *  that never saw the child announcement cannot answer a request carrying
-   *  the child's id. Defaults to advertised, which is v2's baseline. */
+  /**
+   * A version that gates child traffic (v1's `subagents` capability) passes
+   * `false`: a child's input request is then presented on the parent session,
+   * because a client that never saw the child announcement cannot answer a
+   * request carrying the child's id. Defaults to advertised.
+   */
   childSessionsAdvertised?: boolean;
 }
 
-/** The version-neutral turn runner: it wires one turn's agent traffic onto an
- *  `UpdateSink`, runs the prompt, and completes with the turn's outcome once
- *  the final updates are written. Protocol adapters resolve their pending
- *  prompt from the outcome — v2 at insertion, v1 at completion — and check a
- *  turn that was aborted before its start themselves: what a dropped queued
- *  prompt needs (v2's `-32800` sweep, no updates) is version contract. */
+/**
+ * Version-neutral turn runner: wires one turn's agent traffic onto an
+ * `UpdateSink`, runs the prompt, and completes with the turn's outcome.
+ * Protocol adapters resolve their pending prompt from the outcome — v2 at
+ * insertion, v1 at completion — and handle a turn aborted before its start
+ * themselves.
+ */
 export class TurnRunner {
   constructor(
     private readonly session: Session,
     private readonly options: TurnRunnerOptions
   ) {}
 
-  /** Runs the turn to its end, reporting it through the sink. */
   public async run(turn: AbortController): Promise<TurnOutcome> {
     const {
       childSessions,
@@ -141,13 +139,11 @@ export class TurnRunner {
       return notification;
     };
 
-    // The turn's lead pair — the lifecycle snapshot and the user-message echo —
-    // goes out at the turn's first pending activity. An input request as the
-    // first activity means the turn starts blocked on user action, so the
-    // turn leads with `requires_action` instead of `running`; anything else,
-    // or the turn's end without one, leads with `running`. The sink's sends
-    // run through a FIFO write queue in invocation order, so notifications
-    // issued synchronously after the lead cannot precede it on the wire.
+    // The turn's lead pair — the lifecycle snapshot and the user-message echo
+    // — goes out at the first activity; an input request as that first
+    // activity leads with `requires_action` instead of `running`. The sink's
+    // sends run through a FIFO write queue, so notifications issued
+    // synchronously after the lead cannot precede it on the wire.
     let leadState: 'running' | 'requires_action' | undefined;
     let leadWrite: Promise<unknown> = Promise.resolve();
     const leadWith = (state: 'running' | 'requires_action'): void => {
@@ -167,9 +163,6 @@ export class TurnRunner {
       announcedToolCalls,
       openPlans: new Set<string>(),
     };
-    // Delegated tasks are presented as child sessions: the forwarder
-    // announces them, routes their traffic, and registers every announced
-    // child in the connection-lifetime registry.
     const subagents = createSubagentForwarder({
       sink,
       session,
@@ -186,17 +179,17 @@ export class TurnRunner {
 
     agent.on(AgentEvents.MESSAGE, forward);
     agent.on(AgentEvents.TURN_INTERRUPTED, onAgentInterrupted);
-    // The parent's reasoning streams through the turn-scoped wiring like its
-    // content, so the lead snapshot precedes the first thought chunk too.
+    // Reasoning streams through the same turn-scoped wiring, so the lead
+    // snapshot precedes the first thought chunk too.
     const detachReasoning = forwardReasoning(agent, {
       sink,
       session,
       onActivity: () => leadWith('running'),
     });
-    // Tool channels and sub-agents emit on the process-wide bus, whose events
-    // carry the owning session id: the parent's own traffic is forwarded, a
-    // capable forwarder additionally routes announced children's traffic, and
-    // everything else (other sessions) is left to its own turn.
+    // Tool channels and sub-agents emit on the process-wide bus with the
+    // owning session id in the event: forward this session's traffic, route
+    // announced children's through the forwarder, leave other sessions' to
+    // their own turn.
     const onGlobalMessage = (event: AgentMessageEvent): void => {
       const { sessionId, message } = event.detail;
       leadWith('running');
@@ -207,17 +200,14 @@ export class TurnRunner {
       subagents.onChildMessage(sessionId, message);
     };
     const offGlobalMessages = eventOn(EventName.AGENT_MESSAGE, onGlobalMessage);
-    // A sub-agent's lifecycle is announced on the parent session; the first
-    // announcement of a child precedes any of its traffic.
     const offSubagentStates = eventOn(
       EventName.SUBAGENT,
-      (event: { detail: SubagentState }) => {
+      (event: { detail: SubagentStateChangeEventDetails }) => {
         if (event.detail.parentSessionId !== agent.sessionId) return;
         leadWith('running');
         subagents.onSubagentState(event.detail);
       }
     );
-    // A child's reasoning is streamed on the bus.
     const offChildReasoning = eventOn(
       EventName.AGENT_REASONING_DELTA,
       (event: {
@@ -231,10 +221,12 @@ export class TurnRunner {
     // that session's own turn — except an announced child's, which the same
     // client answers on the child session.
     let openInputRequests = 0;
-    /** Reports `running` again once the `requires_action` block the turn led
-     *  with ends: the protocol requires the resume snapshot when progress
-     *  continues, and resolving one of several pending requests is not a
-     *  resume. */
+    /**
+     * Reports `running` again once the `requires_action` block the turn led
+     * with ends: the protocol requires the resume snapshot when progress
+     * continues, and resolving one of several pending requests is not a
+     * resume.
+     */
     const resumeAfterInputRequest = async (): Promise<void> => {
       openInputRequests--;
       if (
@@ -257,8 +249,8 @@ export class TurnRunner {
         void answerInputRequest(
           client,
           // An announced child's request is answered on the child session; a
-          // client that does not advertise child sessions never sees one, so
-          // its request is presented on the parent session instead.
+          // client that does not advertise child sessions sees it on the
+          // parent instead.
           isChild && childSessionsAdvertised !== false
             ? { sessionId: request.sessionId }
             : session,
@@ -266,16 +258,14 @@ export class TurnRunner {
           {
             elicitation: elicitationCapability,
             toPermissionPayload,
-            // The turn's abort is the cancel signal: `session/cancel` aborts
-            // every live turn of the session, and the abort makes the SDK
-            // send `$/cancel_request` and stop waiting (v2 §7) — the turn
-            // chain is the in-flight request registry.
+            // `session/cancel` aborts every live turn, and the abort makes
+            // the SDK send `$/cancel_request` (v2 §7) — the turn chain is the
+            // in-flight request registry.
             cancellationSignal: turn.signal,
           }
         )
           .then(async answer => {
-            // A cancelled turn has no listener left to answer: skip the late
-            // emit instead of resolving a request nobody waits on.
+            // A cancelled turn has no listener left to answer.
             if (turn.signal.aborted) return;
             await resumeAfterInputRequest();
             emitEvent(
@@ -297,10 +287,6 @@ export class TurnRunner {
           );
       }
     );
-    // Context usage is emitted on the process-wide bus per completed primary
-    // step and carries the owning session id: only this session's snapshots
-    // are forwarded, so a sub-agent's or another session's usage never bleeds
-    // in.
     const offContextUsage = eventOn(
       EventName.CONTEXT_USAGE,
       (event: ContextUsageEvent) => {
@@ -309,8 +295,6 @@ export class TurnRunner {
         void track(sink.notifyUsage(session, event.detail));
       }
     );
-    // The agent's compaction status flags stream as compaction updates; at
-    // most one compaction runs per turn.
     const offCompaction = forwardCompactionStatus(agent, {
       sink,
       session,
@@ -320,12 +304,7 @@ export class TurnRunner {
       onActivity: () => leadWith('running'),
     });
     try {
-      // The prompt's user message is accepted for the turn before the work
-      // starts; the adapter settles what its request contract needs here.
       onPromptAccepted?.();
-      // A prompt beginning with `/<command>` that names an advertised command
-      // runs the command's agent operation instead of reaching the model; any
-      // other prompt is submitted as-is.
       const command = parseSlashCommand(prompt.text);
       if (
         command.hasValue() &&
@@ -350,9 +329,6 @@ export class TurnRunner {
         );
       }
     } catch (error) {
-      // The turn's own outcome is never the request's response: a failure
-      // surfaces as this turn's report, and the adapter shapes it for its
-      // contract.
       stopReason = AcpStopReason.ERROR;
       turnError = toTurnError(error);
       logSession(
@@ -364,20 +340,16 @@ export class TurnRunner {
         turnError.message
       );
     } finally {
-      // A turn with no forwarded activity never triggered the lead: report the
-      // work as started anyway before the idle snapshot ends it. A failed lead
-      // write was already logged by `track`; the flush must not mask the turn's
-      // own outcome.
+      // A turn with no forwarded activity never triggered the lead; a failed
+      // lead write was already logged by `track`.
       leadWith('running');
       await leadWrite.catch(() => undefined);
-      // Await in-flight updates so they are written before the idle report and
-      // reach the client in emission order.
+      // Await in-flight updates so they reach the client before the idle
+      // report, in emission order.
       await Promise.allSettled([...pendingNotifications]);
-      // On an aborted turn the sub-agents settle asynchronously (abort runs
-      // through delegate_task into the child's loop), while the listeners below
-      // detach immediately: give their terminal idle updates a bounded window
-      // to reach the client so announced children never stay stuck on running.
-      // A no-op once every announced child has already settled.
+      // Aborted sub-agents settle asynchronously while these listeners detach
+      // immediately: give their terminal updates a bounded window so announced
+      // children never stay stuck on `running`.
       await subagents.settle(SUBAGENT_SETTLE_TIMEOUT_MS);
       turn.signal.removeEventListener('abort', onTurnAborted);
       agent.off(AgentEvents.MESSAGE, forward);
@@ -391,13 +363,11 @@ export class TurnRunner {
       agent.off(AgentEvents.TURN_INTERRUPTED, onAgentInterrupted);
     }
 
-    // A plan board still open at turn end never reached its settled snapshot —
-    // the turn was cancelled or failed mid-batch — and must not outlive the
-    // turn that reported it.
+    // A plan board open at turn end never reached its settled snapshot and
+    // must not outlive the turn that reported it.
     removeOpenPlans(forwardState).forEach(removal => track(removal));
 
-    // The idle snapshot ends the turn — after the work's final updates, and
-    // before any queued prompt of the session starts its own foreground turn.
+    // The idle snapshot ends the turn, before any queued prompt starts its own turn.
     logSession(
       session.sessionId,
       'session/prompt',
@@ -418,9 +388,10 @@ export class TurnRunner {
   }
 }
 
-/** The turn outcome of a failed turn, as a plain JSON-RPC error object: a
- *  `RequestError` keeps its own code, anything else reports as an internal
- *  error. */
+/**
+ * The failed turn's outcome as a plain JSON-RPC error: a `RequestError` keeps
+ * its own code, anything else reports as an internal error.
+ */
 function toTurnError(error: unknown): { code: number; message: string } {
   const requestError =
     error instanceof RequestError
