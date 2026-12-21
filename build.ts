@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { chmodSync, statSync } from 'node:fs';
 import * as esbuild from 'esbuild';
 
 const DEV_PACKAGES = ['react-devtools-core'];
@@ -20,6 +20,7 @@ const excludeDevPackages: esbuild.Plugin = {
 // CJS dependencies call require() for node built-ins, which is undefined in an
 // ESM bundle; provide it via createRequire.
 const cjsInteropBanner = "import { createRequire } from 'module'; const require = createRequire(import.meta.url);";
+const nodeExecutableHeader = '#!/usr/bin/env node'
 
 interface Bundle {
   entryPoint: string;
@@ -33,31 +34,36 @@ const bundles: Bundle[] = [
     // entry (`eca`), so it must carry its own shebang.
     entryPoint: './packages/tui/src/main.tsx',
     outfile: './dist/index.js',
-    banner: `#!/usr/bin/env node\n${cjsInteropBanner}`,
+    banner: `${nodeExecutableHeader}\n${cjsInteropBanner}`,
   },
   {
     // The ACP stdio entry is launched as a bare binary by IDEs, so it must
     // carry its own shebang.
     entryPoint: './packages/acp/src/serve.ts',
     outfile: './packages/acp/dist/acp.js',
-    banner: `#!/usr/bin/env node\n${cjsInteropBanner}`,
+    banner: `${nodeExecutableHeader}\n${cjsInteropBanner}`,
   },
 ];
 
-for (const { entryPoint, outfile, banner } of bundles) {
-  await esbuild.build({
-    entryPoints: [entryPoint],
-    bundle: true,
-    minify: true,
-    platform: 'node',
-    format: 'esm',
-    outfile,
-    banner: { js: banner },
-    plugins: [excludeDevPackages],
-  });
+await Promise.all(
+  bundles.map(async ({ entryPoint, outfile, banner }) => {
+    await esbuild.build({
+      entryPoints: [entryPoint],
+      bundle: true,
+      minify: true,
+      platform: 'node',
+      format: 'esm',
+      outfile,
+      banner: { js: banner },
+      plugins: [excludeDevPackages],
+    });
+    // IDEs launch the bundles through their shebang, which requires the exec bit.
+    chmodSync(outfile, 0o755);
 
-  const { size } = statSync(outfile);
-  console.log(
-    `Build complete: ${outfile} (${(size / 1024 / 1024).toFixed(2)} MB)`
-  );
-}
+    const { size } = statSync(outfile);
+    console.log(
+      `Build complete: ${outfile} (${(size / 1024 / 1024).toFixed(2)} MB)`
+    );
+  })
+);
+
