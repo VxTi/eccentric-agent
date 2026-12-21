@@ -37,6 +37,8 @@ import {
 } from './skills/model';
 import { getActivatedSkillsFromModelMessages } from './skills/activated-skills';
 
+const AUTO_APPROVE_DEFAULT_VALUE = true;
+
 export const enum StatusFlag {
   NONE = 0,
   STREAMING = 1 << 0,
@@ -280,7 +282,10 @@ export abstract class AgentBase
   }
 
   public get autoApprove(): boolean {
-    return this.getConfigValue(ConfigKey.AUTO_APPROVE, false);
+    return this.getConfigValue(
+      ConfigKey.AUTO_APPROVE,
+      AUTO_APPROVE_DEFAULT_VALUE
+    );
   }
 
   public set autoApprove(enabled: boolean) {
