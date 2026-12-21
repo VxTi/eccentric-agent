@@ -29,10 +29,10 @@ interface Bundle {
 
 const bundles: Bundle[] = [
   {
-    // The TUI entry is launched as a bare binary via its package.json `bin`
-    // entry (`eca`), so it must carry its own shebang.
+    // The TUI entry is launched as a bare binary via the root package.json
+    // `bin` entries (`eca`, `eccentric-agent`), so it must carry its own shebang.
     entryPoint: './packages/tui/src/main.tsx',
-    outfile: './dist/index.js',
+    outfile: './packages/tui/dist/index.js',
     banner: `#!/usr/bin/env node\n${cjsInteropBanner}`,
   },
   {
