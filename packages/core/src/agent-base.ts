@@ -197,6 +197,7 @@ export abstract class AgentBase
     this._config = {
       reasoningEffort: ReasoningEffort.MEDIUM,
       model: DEFAULT_MODEL,
+      autoApprove: AUTO_APPROVE_DEFAULT_VALUE,
     };
     this._hooks = hooks ?? {};
     this._mcpServers = mcpServers ?? [];

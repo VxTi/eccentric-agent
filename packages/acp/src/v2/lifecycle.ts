@@ -4,7 +4,7 @@ import { buildConfigOptions } from './config-options';
 import { toAvailableCommands } from './commands';
 import { logSession } from '../logger';
 import { type LifecycleOptions, rejectChildSession } from '../common/lifecycle';
-import { notifyStateUpdate } from './update-mapper';
+import { V2UpdateSink } from './updates';
 
 /** Handles `session/resume`: synchronizes the session's state, not its
  *  conversation — the response carries the current config options and
@@ -58,8 +58,7 @@ export async function resumeSession(
   // The snapshot reports the foreground state the client resumes into: a
   // pending turn keeps streaming its own updates and its final idle, so the
   // snapshot only distinguishes running from idle.
-  await notifyStateUpdate(
-    ctx.client,
+  await new V2UpdateSink(ctx.client).notifyState(
     session,
     session.hasPendingTurns ? { state: 'running' } : { state: 'idle' }
   );

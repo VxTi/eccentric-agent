@@ -10,7 +10,7 @@ import {
 } from '../common/content-blocks';
 import { logSession } from '../logger';
 import { TurnRunner } from '../common/turn-runner';
-import { V2UpdateSink } from './update-mapper';
+import { V2UpdateSink } from './updates';
 
 /** The v2 payload: the request's own title describes the call, and the
  *  subject applies the identified tool call to the client's records — the

@@ -27,7 +27,7 @@ import {
   toV1ConfigOptions,
   toV1PermissionPayload,
   V1UpdateSink,
-} from './update-mapper';
+} from './updates';
 import { AcpStopReason } from '../common/types';
 import { PACKAGE_VERSION } from '../version';
 

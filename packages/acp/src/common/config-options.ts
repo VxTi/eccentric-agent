@@ -8,6 +8,7 @@ import {
 } from '@eccentric-agent/core';
 import type { EventCleanupFn } from '@eccentric-agent/utils';
 import { compact, isNil, isNonEmptyString } from '@vxti/typed';
+import * as z from 'zod';
 import { log } from '../logger';
 
 /** The config options this agent exposes over ACP. `IGNORED_FILES` is
@@ -22,31 +23,30 @@ const REASONING_EFFORTS: ReasoningEffort[] = Object.values(ReasoningEffort);
 
 const AUTO_APPROVE_DESCRIPTION = 'Run tool calls without asking for approval.';
 
-/** One selectable value of a select config option, version-neutrally. */
 export interface ConfigOptionChoice {
   value: string;
   name: string;
 }
 
-/** The config options this agent exposes, version-neutrally: v2 renames
- *  `id` to `configId` and leaves the boolean type baseline, v1 keeps `id`
- *  and gates the boolean type on the client capability. */
-export type ConfigOption =
-  | {
-      id: ConfigOptionId;
-      name: string;
-      category: 'model' | 'thought_level';
-      type: 'select';
-      currentValue: string;
-      options: ConfigOptionChoice[];
-    }
-  | {
-      id: ConfigOptionId;
-      name: string;
-      type: 'boolean';
-      description: string;
-      currentValue: boolean;
-    };
+interface IConfigOption {
+  id: ConfigOptionId;
+  name: string;
+}
+
+interface BooleanConfigOption extends IConfigOption {
+  type: 'boolean';
+  description: string;
+  currentValue: boolean;
+}
+
+interface SelectConfigOption extends IConfigOption {
+  type: 'select';
+  category: 'model' | 'thought_level';
+  options: ConfigOptionChoice[];
+  currentValue: string;
+}
+
+export type ConfigOption = BooleanConfigOption | SelectConfigOption;
 
 /** The ACP value id for a model: provider-bound models (TensorX, local
  *  servers) carry a `LanguageModel` instance as their id instead of a string,
@@ -58,11 +58,6 @@ function toModelValue(model: AgentBase['model']): string {
 
 function invalidParams(message: string): RequestError {
   return RequestError.invalidParams(undefined, message);
-}
-
-/** Widens `unknown` to the string `isNonEmptyString` expects. */
-function isNonEmptyStringValue(value: unknown): value is string {
-  return typeof value === 'string' && isNonEmptyString(value);
 }
 
 /** Builds the full current option set for the session, version-neutrally. */
@@ -111,8 +106,24 @@ export interface SetConfigOptionRequest {
   value: unknown;
 }
 
-/** Validates and applies a `session/set_config_option` payload. The value is
- *  dispatched on its `type` discriminator: `id` for the select options,
+/** The select options only accept a non-empty string value id. */
+const selectOptionRequestSchema = z.object({
+  type: z.literal('id'),
+  value: z.string().min(1),
+});
+
+const reasoningEffortOptionRequestSchema = selectOptionRequestSchema.extend({
+  value: z.enum(ReasoningEffort),
+});
+
+/** The boolean option only accepts the boolean discriminator. */
+const autoApproveOptionRequestSchema = z.object({
+  type: z.literal('boolean'),
+  value: z.boolean(),
+});
+
+/** Validates and applies a `session/set_config_option` payload. The payload
+ *  is parsed against a per-option schema: `id`-discriminated select options,
  *  `boolean` for `auto_approve`; unknown ids or values are rejected with
  *  `-32602` (Invalid params). A valid payload is applied through the agent's
  *  own config surface, so its events fire. */
@@ -120,33 +131,38 @@ export function applyConfigOption(
   agent: AgentBase,
   request: SetConfigOptionRequest
 ): void {
-  // The discriminator and value are passed as primitives: the request type's
-  // unknown-variant arms keep the structured narrowing too loose to dispatch
-  // on the object itself.
-  const { configId, type, value } = request;
+  const { configId } = request;
   switch (configId as ConfigOptionId) {
     case ConfigOptionId.MODEL:
-      applyModel(agent, type, value);
+      applyModel(agent, request);
       return;
     case ConfigOptionId.REASONING_EFFORT:
-      applyReasoningEffort(agent, type, value);
+      applyReasoningEffort(agent, request);
       return;
     case ConfigOptionId.AUTO_APPROVE:
-      applyAutoApprove(agent, type, value);
+      applyAutoApprove(agent, request);
       return;
     default:
       throw invalidParams(`Unknown config option \`${configId}\`.`);
   }
 }
 
-function applyModel(
-  agent: AgentBase,
-  type: string | undefined,
-  value: unknown
-): void {
-  if (type !== 'id' || !isNonEmptyStringValue(value)) {
-    throw invalidParams('The `model` option expects a value id.');
-  }
+function parseConfigRequest<Schema extends z.ZodType>(
+  schema: Schema,
+  request: SetConfigOptionRequest,
+  message: string
+): z.infer<Schema> {
+  const result = schema.safeParse(request);
+  if (!result.success) throw invalidParams(message);
+  return result.data;
+}
+
+function applyModel(agent: AgentBase, request: SetConfigOptionRequest): void {
+  const { value } = parseConfigRequest(
+    selectOptionRequestSchema,
+    request,
+    'The `model` option expects a value id.'
+  );
   const model = getModelCatalog().find(candidate => candidate.id === value);
   if (isNil(model)) {
     throw invalidParams(`Unknown value \`${value}\` for the \`model\` option.`);
@@ -156,30 +172,25 @@ function applyModel(
 
 function applyReasoningEffort(
   agent: AgentBase,
-  type: string | undefined,
-  value: unknown
+  request: SetConfigOptionRequest
 ): void {
-  if (
-    type !== 'id' ||
-    !isNonEmptyStringValue(value) ||
-    !REASONING_EFFORTS.includes(value as ReasoningEffort)
-  ) {
-    throw invalidParams(
-      `Unknown value for the \`reasoning_effort\` option: ${JSON.stringify(value)}.`
-    );
-  }
-  agent.setConfigValue(ConfigKey.REASONING_EFFORT, value as ReasoningEffort);
+  const { value } = parseConfigRequest(
+    reasoningEffortOptionRequestSchema,
+    request,
+    'The `reasoning_effort` option expects a reasoning effort value id.'
+  );
+  agent.setConfigValue(ConfigKey.REASONING_EFFORT, value);
 }
 
-/** The boolean option only accepts the boolean discriminator. */
 function applyAutoApprove(
   agent: AgentBase,
-  type: string | undefined,
-  value: unknown
+  request: SetConfigOptionRequest
 ): void {
-  if (type !== 'boolean' || typeof value !== 'boolean') {
-    throw invalidParams('The `auto_approve` option expects a boolean value.');
-  }
+  const { value } = parseConfigRequest(
+    autoApproveOptionRequestSchema,
+    request,
+    'The `auto_approve` option expects a boolean value.'
+  );
   agent.setConfigValue(ConfigKey.AUTO_APPROVE, value);
 }
 
