@@ -1,0 +1,57 @@
+name: Publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Require the tag to point at a commit on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Sanity checks
+        run: |
+          pnpm run check:types
+          pnpm run lint:ci
+          pnpm run check:circular
+          pnpm run test
+
+      - name: Build bundles
+        run: pnpm run build
+
+      - name: Strip bundled dependencies from the published manifest
+        run: node scripts/prepare-publish.mjs
+
+      - name: Publish eccentric-agent if its version is not on npm yet
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "eccentric-agent@$VERSION" version > /dev/null 2>&1; then
+            echo "eccentric-agent@$VERSION is already published, skipping"
+          else
+            npm publish --access public
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: true

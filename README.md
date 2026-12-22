@@ -74,7 +74,11 @@ step as it goes, and asks before editing files or running commands — `Ctrl+A`
 switches to Auto mode if you'd rather it didn't ask.
 
 Prefer a single-file bundle instead of running from source? `pnpm run build`
-produces `dist/index.js` (ESM, Node), which you run with `node dist/index.js`.
+produces `packages/tui/dist/index.js` (the `eca` CLI) and
+`packages/acp/dist/acp.js` (the ACP stdio server) — both ESM, Node, and run
+with `node packages/tui/dist/index.js` and `node packages/acp/dist/acp.js`.
+Or install the published CLI globally: `npm install -g eccentric-agent` provides
+the `eca`, `eccentric-agent`, and `eca-acp` commands.
 
 ---
 

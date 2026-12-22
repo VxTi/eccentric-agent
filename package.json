@@ -1,11 +1,16 @@
 {
   "name": "eccentric-agent",
-  "private": true,
   "version": "0.0.0",
   "type": "module",
   "bin": {
-    "eca": "./dist/index.js"
+    "eca": "./packages/tui/dist/index.js",
+    "eccentric-agent": "./packages/tui/dist/index.js",
+    "eca-acp": "./packages/acp/dist/acp.js"
   },
+  "files": [
+    "packages/tui/dist/index.js",
+    "packages/acp/dist/acp.js"
+  ],
   "scripts": {
     "lint": "eslint --fix \"./packages/**/src/**/*.{ts,tsx}\" --cache",
     "lint:ci": "eslint \"./packages/**/src/**/*.{ts,tsx}\" --cache --max-warnings 0",
