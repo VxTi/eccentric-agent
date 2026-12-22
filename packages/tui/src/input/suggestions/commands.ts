@@ -1,6 +1,8 @@
 import {
-  AGENT_COMMANDS,
   AppView,
+  Command,
+  CommandAvailability,
+  getAgentCommands,
   type Agent,
   ReasoningEffort,
   ConfigKey,
@@ -19,37 +21,7 @@ import { isNil } from '@vxti/typed';
 import { clearMessages, exitApp, store } from '../../state';
 import { MessageType, ellipsize, Position } from '@eccentric-agent/utils';
 
-/** The agent-level commands come from core so other front ends offer the same
- *  set; the rest are TUI-only views and actions with no agent-level meaning. */
-const SUPPORTED_COMMANDS: readonly Suggestion[] = [
-  agentCommand('clear'),
-  agentCommand('compact'),
-  {
-    value: 'diff',
-    description: 'Shows a rich diff of the files changed this session',
-  },
-  agentCommand('effort'),
-  { value: 'quit', description: 'Exits the agent' },
-  agentCommand('model'),
-  { value: 'mcp', description: 'Shows loaded MCP servers and their tools' },
-  {
-    value: 'lsp',
-    description: 'Shows active and available language servers',
-  },
-  { value: 'system-prompt', description: 'Prints the current system prompt' },
-];
-
 const SKILL_ACTIVE_MARKER = '✓';
-
-/** The suggestion entry for a core-defined agent command, placed explicitly so
- *  the TUI's list order stays as it was before the definitions moved to core. */
-function agentCommand(name: string): Suggestion {
-  const command = AGENT_COMMANDS.find(candidate => candidate.name === name);
-  if (isNil(command)) {
-    throw new Error(`Unknown agent command: ${name}`);
-  }
-  return { value: command.name, description: command.description };
-}
 
 function buildSkillDescription(skill: StatefulAgentSkill): string {
   const description = ellipsize(skill.description, 100, Position.END);
@@ -59,17 +31,28 @@ function buildSkillDescription(skill: StatefulAgentSkill): string {
 }
 
 export function getCommandSuggestions(agent: Agent): Suggestion[] {
-  const builtIn: Suggestion[] = [...SUPPORTED_COMMANDS];
-  const skills: Suggestion[] = agent.skills.map(s => ({
-    value: s.name,
-    ...(s.inclusion === SkillInclusion.ALWAYS
-      ? {
-          disabled: true,
-          disabledReason: 'This skill is always enabled',
-        }
-      : {}),
-    description: buildSkillDescription(s),
-  }));
+  // Skills are built below with TUI-specific state (active marker, disabled
+  // reason), so only the built-in commands come from core.
+  const builtIn: Suggestion[] = getAgentCommands(agent, CommandAvailability.TUI)
+    .filter(command => command.type === 'command')
+    .map(command => ({
+      value: command.name,
+      description: command.description,
+    }));
+  const skills: Suggestion[] = agent.skills.map(s => {
+    const base = {
+      value: s.name,
+      description: buildSkillDescription(s),
+    };
+
+    if (s.inclusion === SkillInclusion.ALWAYS)
+      return {
+        ...base,
+        disabled: true,
+        disabledReason: 'This skill is always enabled',
+      };
+    return base;
+  });
   const byName = (a: Suggestion, b: Suggestion) =>
     a.value.localeCompare(b.value);
 
@@ -143,40 +126,40 @@ export async function processCommand(command: string, agent: Agent) {
   const dispatch = store.dispatch;
 
   switch (command) {
-    case 'clear': {
+    case Command.CLEAR: {
       agent.clear();
       dispatch(clearMessages());
       emitResponseTokensEvent(agent, { output: 0, reset: true });
       emitContextUsageEvent(agent, { input: 0, output: 0 });
       break;
     }
-    case 'compact':
+    case Command.COMPACT:
       void agent.compact();
       break;
-    case 'diff': {
+    case Command.DIFF: {
       requestAppView(AppView.DIFF);
       break;
     }
-    case 'effort':
+    case Command.EFFORT:
       openEffortMenu(agent);
       break;
-    case 'model':
+    case Command.MODEL:
       openModelMenu(agent);
       break;
-    case 'mcp': {
+    case Command.MCP: {
       requestAppView(AppView.MCP_OVERVIEW);
       break;
     }
-    case 'lsp': {
+    case Command.LSP: {
       requestAppView(AppView.LSP_OVERVIEW);
       break;
     }
-    case 'exit':
-    case 'quit': {
+    case Command.QUIT:
+    case 'exit': {
       exitApp();
       break;
     }
-    case 'system-prompt':
+    case Command.SYSTEM_PROMPT:
       emitMessage(agent, {
         type: MessageType.GENERIC,
         content: `Here is the system prompt:\n\n${await agent.getSystemPrompt()}`,

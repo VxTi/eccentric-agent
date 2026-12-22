@@ -1,5 +1,6 @@
 import {
   AgentEvents,
+  CommandAvailability,
   ConfigKey,
   emitContextUsageEvent,
   emitMessage,
@@ -10,6 +11,7 @@ import {
   ReasoningEffort,
   type Agent,
   type AgentBase,
+  Command,
 } from '@eccentric-agent/core';
 import {
   type EventCleanupFn,
@@ -17,7 +19,7 @@ import {
   type Optional,
   optional,
 } from '@eccentric-agent/utils';
-import { isNil } from '@vxti/typed';
+import { isNil, isNonEmptyString } from '@vxti/typed';
 import { logSession } from '../logger';
 
 /** A session command as the versions share it: v2's `AvailableCommand` adds
@@ -29,12 +31,12 @@ export interface AgentCommand {
 
 /** The commands advertised to the client for a session, version-neutrally:
  *  the agent-level commands shared with the TUI plus one command per
- *  toggleable skill. */
+ *  toggleable skill. TUI-only commands stay out, since this front end has no
+ *  handler for them. */
 export function toAgentCommands(agent: AgentBase): AgentCommand[] {
-  return getAgentCommands(agent).map(({ name, description }) => ({
-    name,
-    description,
-  }));
+  return getAgentCommands(agent, CommandAvailability.ACP).map(
+    ({ name, description }) => ({ name, description })
+  );
 }
 
 /** Re-delivers the command list whenever the agent's skills change, so the
@@ -89,7 +91,9 @@ export function parseSlashCommand(text: string): Optional<SlashCommand> {
 /** Whether `name` is one of the session's advertised commands; only those are
  *  run, any other slash-prefixed prompt stays an ordinary prompt. */
 export function isAdvertisedCommand(agent: AgentBase, name: string): boolean {
-  return getAgentCommands(agent).some(command => command.name === name);
+  return getAgentCommands(agent, CommandAvailability.ACP).some(
+    command => command.name === name
+  );
 }
 
 /** Runs an advertised command's agent-level operation; feedback reaches the
@@ -99,17 +103,17 @@ export async function executeAgentCommand(
   command: SlashCommand
 ): Promise<void> {
   switch (command.name) {
-    case 'clear':
+    case Command.CLEAR:
       agent.clear();
       emitContextUsageEvent(agent, { input: 0, output: 0 });
       return;
-    case 'compact':
+    case Command.COMPACT:
       await agent.compact();
       return;
-    case 'effort':
+    case Command.EFFORT:
       applyReasoningEffort(agent, command.args);
       return;
-    case 'model':
+    case Command.MODEL:
       applyModel(agent, command.args);
       return;
     default:
@@ -122,7 +126,7 @@ export async function executeAgentCommand(
  *  picker. */
 function applyReasoningEffort(agent: AgentBase, args: string): void {
   const efforts = Object.values(ReasoningEffort);
-  if (args === '') {
+  if (!isNonEmptyString(args, true)) {
     const index = efforts.indexOf(agent.reasoningEffort);
     const next = efforts[(index + 1) % efforts.length] as ReasoningEffort;
     setReasoningEffort(agent, next);
