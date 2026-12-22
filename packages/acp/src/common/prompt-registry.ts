@@ -10,41 +10,36 @@ import { optional, type Optional } from '@eccentric-agent/utils';
  *  acknowledgment, so a retry shares the original's outcome; settling twice
  *  is a no-op because the cancel sweep and the turn's own bookkeeping can
  *  both reach for it. */
-export class PromptAck {
-  public readonly messageId: string;
-  public readonly key: Optional<IdempotencyKey>;
+export class SessionPromptAcknowledgment {
   /** Resolves with `{ messageId }` once the user message is inserted, or
    *  rejects with `-32800` when the prompt is dropped before insertion. */
-  public readonly response: Promise<PromptResponse>;
-  private readonly _settle: (response: PromptResponse) => void;
-  private readonly _fail: (error: unknown) => void;
-  private _settled = false;
+  public readonly insertionOutcome: Promise<PromptResponse>;
+  private readonly _resolve: (response: PromptResponse) => void;
+  private readonly _reject: (error: unknown) => void;
+  private _hasSettled = false;
 
-  constructor(messageId: string, key: Optional<IdempotencyKey>) {
-    this.messageId = messageId;
-    this.key = key;
-    let settleAck!: (response: PromptResponse) => void;
-    let failAck!: (error: unknown) => void;
-    this.response = new Promise<PromptResponse>((resolve, reject) => {
-      settleAck = resolve;
-      failAck = reject;
-    });
-    this._settle = settleAck;
-    this._fail = failAck;
+  constructor(
+    public readonly messageId: string,
+    public readonly idempotencyKey: Optional<IdempotencyKey>
+  ) {
+    const outcome = Promise.withResolvers<PromptResponse>();
+    this.insertionOutcome = outcome.promise;
+    this._resolve = outcome.resolve;
+    this._reject = outcome.reject;
   }
 
   /** Resolves the pending requests with the message id. */
-  public insert(): void {
-    if (this._settled) return;
-    this._settled = true;
-    this._settle({ messageId: this.messageId });
+  public resolveAsInserted(): void {
+    if (this._hasSettled) return;
+    this._hasSettled = true;
+    this._resolve({ messageId: this.messageId });
   }
 
   /** Rejects the pending requests with `Request cancelled`. */
-  public drop(): void {
-    if (this._settled) return;
-    this._settled = true;
-    this._fail(RequestError.requestCancelled());
+  public rejectAsCancelled(): void {
+    if (this._hasSettled) return;
+    this._hasSettled = true;
+    this._reject(RequestError.requestCancelled());
   }
 }
 
@@ -54,60 +49,105 @@ export class PromptAck {
  *  live-session scoped — the messages are not retained, so v2 only requires
  *  the key while the session stays active on a connection, which is exactly
  *  the registry's lifetime. */
-export class PromptRegistry {
+export class SessionPromptRegistry {
   /** Acknowledgments received but not yet inserted, keyed by message id. */
-  private readonly _held = new Map<string, PromptAck>();
-  private readonly _heldKeys = new Map<IdempotencyKey, PromptAck>();
-  private readonly _recordedKeys = new Map<IdempotencyKey, string>();
+  private readonly _pendingAcknowledgmentsByMessageId = new Map<
+    string,
+    SessionPromptAcknowledgment
+  >();
+  private readonly _pendingAcknowledgmentsByIdempotencyKey = new Map<
+    IdempotencyKey,
+    SessionPromptAcknowledgment
+  >();
+  private readonly _insertedMessageIdsByIdempotencyKey = new Map<
+    IdempotencyKey,
+    string
+  >();
 
-  /** The message id an inserted submission recorded under `key`. */
-  public messageIdOf(key: IdempotencyKey): Optional<string> {
-    return optional(this._recordedKeys.get(key));
+  /** The message id an inserted submission recorded under `idempotencyKey`. */
+  public getInsertedMessageId(
+    idempotencyKey: IdempotencyKey
+  ): Optional<string> {
+    return optional(
+      this._insertedMessageIdsByIdempotencyKey.get(idempotencyKey)
+    );
   }
 
-  /** The pending acknowledgment of a held submission with this `key`: a
+  /** The pending acknowledgment of a pending submission with this `key`: a
    *  retried key shares the first request's outcome instead of queueing a
    *  second prompt. */
-  public heldAckOf(key: IdempotencyKey): Optional<PromptAck> {
-    return optional(this._heldKeys.get(key));
+  public getPendingAcknowledgment(
+    idempotencyKey: IdempotencyKey
+  ): Optional<SessionPromptAcknowledgment> {
+    return optional(
+      this._pendingAcknowledgmentsByIdempotencyKey.get(idempotencyKey)
+    );
   }
 
   /** Records a received-but-uninserted submission under its key, when given. */
-  public hold(messageId: string, key?: IdempotencyKey): PromptAck {
-    const ack = new PromptAck(messageId, optional(key));
-    this._held.set(messageId, ack);
-    if (ack.key.hasValue()) this._heldKeys.set(ack.key.value(), ack);
-    return ack;
+  public holdPendingSubmission(
+    messageId: string,
+    idempotencyKey?: IdempotencyKey
+  ): SessionPromptAcknowledgment {
+    const acknowledgment = new SessionPromptAcknowledgment(
+      messageId,
+      optional(idempotencyKey)
+    );
+    this._pendingAcknowledgmentsByMessageId.set(messageId, acknowledgment);
+    if (acknowledgment.idempotencyKey.hasValue())
+      this._pendingAcknowledgmentsByIdempotencyKey.set(
+        acknowledgment.idempotencyKey.value(),
+        acknowledgment
+      );
+    return acknowledgment;
   }
 
   /** Settles the acknowledgment: the user message is inserted, so its
    *  idempotency key is recognized from now on. */
-  public insert(ack: PromptAck): void {
-    // Presence in `_held` is the unsettled mark; the turn whose message this
-    // acknowledgment belongs to inserts exactly once.
-    if (!this._held.delete(ack.messageId)) return;
-    if (ack.key.hasValue()) {
-      const key = ack.key.value();
-      this._heldKeys.delete(key);
-      this._recordedKeys.set(key, ack.messageId);
+  public recordInsertion(acknowledgment: SessionPromptAcknowledgment): void {
+    // Presence in `_pendingAcknowledgmentsByMessageId` is the unsettled mark;
+    // the turn whose message this acknowledgment belongs to inserts exactly
+    // once.
+    const { messageId } = acknowledgment;
+    if (!this._pendingAcknowledgmentsByMessageId.delete(messageId)) return;
+    if (acknowledgment.idempotencyKey.hasValue()) {
+      const idempotencyKey = acknowledgment.idempotencyKey.value();
+      this._pendingAcknowledgmentsByIdempotencyKey.delete(idempotencyKey);
+      this._insertedMessageIdsByIdempotencyKey.set(
+        idempotencyKey,
+        acknowledgment.messageId
+      );
     }
-    ack.insert();
+    acknowledgment.resolveAsInserted();
   }
 
-  /** Rejects one held acknowledgment with `-32800`. Its key is freed: the
+  /** Rejects one pending acknowledgment with `-32800`. Its key is freed: the
    *  message was never inserted, so a retry with the key is a new
    *  submission. */
-  public dropHeld(ack: PromptAck): void {
-    if (!this._held.delete(ack.messageId)) return;
-    if (ack.key.hasValue() && this._heldKeys.get(ack.key.value()) === ack) {
-      this._heldKeys.delete(ack.key.value());
+  public dropPendingAcknowledgment(
+    acknowledgment: SessionPromptAcknowledgment
+  ): void {
+    const { messageId } = acknowledgment;
+    if (!this._pendingAcknowledgmentsByMessageId.delete(messageId)) return;
+    if (
+      acknowledgment.idempotencyKey.hasValue() &&
+      this._pendingAcknowledgmentsByIdempotencyKey.get(
+        acknowledgment.idempotencyKey.value()
+      ) === acknowledgment
+    ) {
+      this._pendingAcknowledgmentsByIdempotencyKey.delete(
+        acknowledgment.idempotencyKey.value()
+      );
     }
-    ack.drop();
+    acknowledgment.rejectAsCancelled();
   }
 
-  /** Rejects every held acknowledgment — the `session/cancel` and connection
-   *  close sweep for prompts received but not inserted. */
-  public dropAllHeld(): void {
-    for (const ack of [...this._held.values()]) this.dropHeld(ack);
+  /** Rejects every pending acknowledgment — the `session/cancel` and
+   *  connection close sweep for prompts received but not inserted. */
+  public dropAllPendingAcknowledgments(): void {
+    for (const acknowledgment of [
+      ...this._pendingAcknowledgmentsByMessageId.values(),
+    ])
+      this.dropPendingAcknowledgment(acknowledgment);
   }
 }

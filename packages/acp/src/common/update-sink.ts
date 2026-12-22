@@ -8,13 +8,13 @@ import {
   type ContextUsageProps,
   type InputOption,
   type InternalToolName,
-  type ReasoningDelta,
   type Session,
   type SessionRef,
   type SomeTool,
   StatusFlag,
   ToolSelectionOption,
   toolRegistry,
+  type StreamMessageDelta,
 } from '@eccentric-agent/core';
 import {
   type AssistantMessage,
@@ -175,7 +175,6 @@ export function forwardMessage(
   const delta = takeUnseenSuffix(forwarded, message.id, message.content);
   if (delta.length === 0) return;
 
-  // A GENERIC message is always a notice update, never assistant text.
   if (message.type === MessageType.GENERIC) {
     track(sink.notifyNotice(session, message));
     return;
@@ -184,10 +183,9 @@ export function forwardMessage(
 }
 
 /** The unseen suffix of an accumulated content block under `id`, advancing
- *  the map. Blocks repeat their full content under one id, so only the suffix
- *  beyond what was already forwarded is new; entries are simply left behind
- *  once their block ends (bounded by the number of blocks per session), so
- *  interleaved blocks never duplicate each other's content. */
+ *  the map. Entries are simply left behind once their block ends (bounded by
+ *  the number of blocks per session), so interleaved blocks never duplicate
+ *  each other's content. */
 export function takeUnseenSuffix(
   forwarded: Map<string, number>,
   id: string,
@@ -209,18 +207,15 @@ function isForwardableMessage(
 }
 
 /** Maps a `delegate_task` batch's DEFERRED_TASK record onto plan updates.
- *  One entry per task (`content` = the task goal; deferred tasks carry no
- *  priority, so every entry is `medium`), with statuses mapped
- *  `pending`→`pending`, `running`→`in_progress` and
- *  `succeeded`/`failed`→`completed` — plan statuses have no failure state, so
- *  a failed task settles as `completed` and carries its report in the content
- *  instead. Each record is a full snapshot, so every update replaces the
- *  whole plan with that record's id: core keys every snapshot of a delegate
- *  batch under the execution's channel id (`delegate-task.ts` mints
- *  `${channel.channelId}-deferred` once per batch), so one board keeps one
- *  planId for its lifetime. When every task has settled the batch is over and
- *  the board goes away with a removal; a batch the turn terminates early is
- *  swept by `removeOpenPlans`. */
+ *  Deferred tasks carry no priority, so every entry is `medium`; plan
+ *  statuses have no failure state, so a failed task settles as `completed`
+ *  and carries its report in the content instead. Each record is a full
+ *  snapshot, so every update replaces the whole plan with that record's id:
+ *  core keys every snapshot of a delegate batch under the execution's
+ *  channel id (`delegate-task.ts` mints `${channel.channelId}-deferred` once
+ *  per batch), so one board keeps one planId for its lifetime. When every
+ *  task has settled the batch is over and the board goes away with a
+ *  removal; a batch the turn terminates early is swept by `removeOpenPlans`. */
 function forwardPlan(
   message: DeferredTaskMessage,
   state: ForwardMessageState
@@ -325,9 +320,12 @@ export function toToolCallIdentity(message: ToolCallMessage): {
   title: string;
 } {
   const tool = toolDefinition(message.toolCallId);
+  if (!tool.hasValue()) {
+    return { name: message.toolCallId, kind: 'other', title: message.content };
+  }
   return {
-    name: tool.hasValue() ? tool.value().name : message.toolCallId,
-    kind: tool.hasValue() ? (tool.value().acpKind ?? 'other') : 'other',
+    name: tool.value().name,
+    kind: tool.value().acpKind ?? 'other',
     title: message.content,
   };
 }
@@ -405,7 +403,7 @@ export function forwardReasoning(
 ): () => void {
   const { onActivity, session, sink } = state;
   const forwarded = new Map<string, number>();
-  const onReasoningDelta = (delta: ReasoningDelta): void => {
+  const onReasoningDelta = (delta: StreamMessageDelta): void => {
     const text = takeUnseenSuffix(forwarded, delta.id, delta.content);
     if (text.length === 0) return;
     onActivity?.();

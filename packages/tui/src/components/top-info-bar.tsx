@@ -122,9 +122,11 @@ function GitInfo() {
 }
 
 function ProjectName({ repoName }: { repoName: string }) {
-  const { width } = useMinSize({ width: 80 });
+  const { width: fitsFullWidth } = useMinSize({ width: 80 });
 
-  const text = !width ? ellipsize(repoName, 24, Position.MIDDLE) : repoName;
+  const text = fitsFullWidth
+    ? repoName
+    : ellipsize(repoName, 24, Position.MIDDLE);
 
   return <Text color={Color.DISABLED_FG}>{text}</Text>;
 }

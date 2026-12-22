@@ -14,6 +14,7 @@ import {
   isEmptyArray,
   compact,
 } from '@vxti/typed';
+import { type StreamMessageDelta } from './stream-blocks';
 import { TaskList } from './tasks';
 import { EventEmitter } from 'node:events';
 import { ContextCompactor } from './context-compaction';
@@ -36,6 +37,8 @@ import {
   type StatefulSkillMap,
 } from './skills/model';
 import { getActivatedSkillsFromModelMessages } from './skills/activated-skills';
+
+const AUTO_APPROVE_DEFAULT_VALUE = true;
 
 export const enum StatusFlag {
   NONE = 0,
@@ -67,6 +70,7 @@ export const enum AgentEvents {
   MESSAGE = 'message-delta',
   REASONING_DELTA = 'reasoning-delta',
   USER_MESSAGE_SUBMITTED = 'user-message-submitted',
+  CONVERSATION_SUMMARY = 'conversation-summary',
   TURN_INTERRUPTED = 'turn-interrupted',
   SKILL_LOADED = 'skill-loaded',
   SKILL_ACTIVATED = 'skill-activated',
@@ -85,17 +89,6 @@ export const enum HookType {
   STATUS_UPDATE = 'status-update',
 }
 
-/**
- * Reasoning (thinking) text of the stream. Like MESSAGE, `content` carries the
- * text ACCUMULATED so far under a stable per-block `id` — the same
- * accumulated-content pattern — so consumers such as ACP can reuse their
- * per-id suffix-diff logic instead of re-buffering deltas.
- */
-export interface ReasoningDelta {
-  id: string;
-  content: string;
-}
-
 interface HookMap {
   [HookType.SYSTEM_PROMPT_INITIALIZATION]: HookFn<MaybePromise<string>>;
   [HookType.STATUS_UPDATE]: HookFn<any, [string]>;
@@ -103,8 +96,9 @@ interface HookMap {
 
 interface EventMap {
   [AgentEvents.MESSAGE]: [Message];
-  [AgentEvents.REASONING_DELTA]: [ReasoningDelta];
+  [AgentEvents.REASONING_DELTA]: [StreamMessageDelta];
   [AgentEvents.USER_MESSAGE_SUBMITTED]: [string];
+  [AgentEvents.CONVERSATION_SUMMARY]: [string];
   [AgentEvents.TURN_INTERRUPTED]: [];
   [AgentEvents.MODEL_CHANGE]: [ModelDefinition];
   [AgentEvents.CONFIG_CHANGE]: [ConfigKey, AgentConfigMap[ConfigKey]];
@@ -203,6 +197,7 @@ export abstract class AgentBase
     this._config = {
       reasoningEffort: ReasoningEffort.MEDIUM,
       model: DEFAULT_MODEL,
+      autoApprove: AUTO_APPROVE_DEFAULT_VALUE,
     };
     this._hooks = hooks ?? {};
     this._mcpServers = mcpServers ?? [];
@@ -280,7 +275,10 @@ export abstract class AgentBase
   }
 
   public get autoApprove(): boolean {
-    return this.getConfigValue(ConfigKey.AUTO_APPROVE, false);
+    return this.getConfigValue(
+      ConfigKey.AUTO_APPROVE,
+      AUTO_APPROVE_DEFAULT_VALUE
+    );
   }
 
   public set autoApprove(enabled: boolean) {

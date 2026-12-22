@@ -136,27 +136,21 @@ export class V1UpdateSink implements UpdateSink {
   ): Promise<void> {
     // v1 has no whole-message user echo, only chunks: the head rides the
     // first chunk and a longer prompt continues under the same message id.
-    await this.send(session, {
-      sessionUpdate: 'user_message_chunk',
-      messageId,
-      content: {
-        type: 'text',
-        text: text.slice(0, MAX_USER_MESSAGE_NOTIFICATION_LENGTH),
-      },
-    });
+    const chunk = (text: string) =>
+      this.send(session, {
+        sessionUpdate: 'user_message_chunk',
+        messageId,
+        content: { type: 'text', text },
+      });
+    await chunk(text.slice(0, MAX_USER_MESSAGE_NOTIFICATION_LENGTH));
     for (
       let start = MAX_USER_MESSAGE_NOTIFICATION_LENGTH;
       start < text.length;
       start += MAX_USER_MESSAGE_NOTIFICATION_LENGTH
     ) {
-      await this.send(session, {
-        sessionUpdate: 'user_message_chunk',
-        messageId,
-        content: {
-          type: 'text',
-          text: text.slice(start, start + MAX_USER_MESSAGE_NOTIFICATION_LENGTH),
-        },
-      });
+      await chunk(
+        text.slice(start, start + MAX_USER_MESSAGE_NOTIFICATION_LENGTH)
+      );
     }
   }
 
@@ -192,11 +186,15 @@ export class V1UpdateSink implements UpdateSink {
     const identity = toToolCallIdentity(message);
     const status = toolCallStatus(message, announced);
     const locations = toolLocations(message);
+    const withLocations = isNonEmptyArray(locations) ? { locations } : {};
+    const withRawInput = isNotNil(message.input)
+      ? { rawInput: message.input }
+      : {};
     if (!announced) {
       this.announcedCalls.set(message.id, {
         ...identity,
-        ...(isNonEmptyArray(locations) ? { locations } : {}),
-        ...(isNotNil(message.input) ? { rawInput: message.input } : {}),
+        ...withLocations,
+        ...withRawInput,
       });
       return this.send(session, {
         sessionUpdate: 'tool_call',
@@ -214,8 +212,8 @@ export class V1UpdateSink implements UpdateSink {
         ...(message.loading === true
           ? {}
           : { content: toV1ToolCallContent(message) }),
-        ...(isNonEmptyArray(locations) ? { locations } : {}),
-        ...(isNotNil(message.input) ? { rawInput: message.input } : {}),
+        ...withLocations,
+        ...withRawInput,
       });
     }
     return this.send(session, {
@@ -223,7 +221,7 @@ export class V1UpdateSink implements UpdateSink {
       toolCallId: message.id,
       status,
       content: toV1ToolCallContent(message),
-      ...(isNonEmptyArray(locations) ? { locations } : {}),
+      ...withLocations,
       ...(isNotNil(message.output) ? { rawOutput: message.output } : {}),
     });
   }
@@ -315,9 +313,10 @@ export class V1UpdateSink implements UpdateSink {
       sessionId,
     }));
     const announced = this.announcedCalls.has(call.toolCallId);
+    const kind = delegateTask.acpKind ?? 'other';
     this.announcedCalls.set(call.toolCallId, {
       name: delegateTask.name,
-      kind: delegateTask.acpKind ?? 'other',
+      kind,
       title: delegateTask.name,
     });
     if (announced) {
@@ -333,7 +332,7 @@ export class V1UpdateSink implements UpdateSink {
       toolCallId: call.toolCallId,
       title: delegateTask.name,
       name: delegateTask.name,
-      kind: delegateTask.acpKind ?? 'other',
+      kind,
       status: 'in_progress',
       content,
     });

@@ -13,24 +13,10 @@ import {
   FakeAgent,
   type FakeAgentProps,
 } from '@eccentric-agent/core/__testutils__/fake-agent';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
-import {
-  teardownApplicationLogFixture,
-  useApplicationLogFixture,
-} from '../__testutils__';
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
 
 const TEST_CWD = '/tmp/acp-plan-test-cwd';
-
-beforeEach(useApplicationLogFixture);
-afterEach(teardownApplicationLogFixture);
 
 /** The plan updates this agent sends are always `items` plans. */
 type ItemsPlanUpdate = Extract<PlanUpdate['plan'], { type: 'items' }>;

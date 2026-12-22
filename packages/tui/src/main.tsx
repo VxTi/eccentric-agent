@@ -1,5 +1,5 @@
 import { Agent } from '@eccentric-agent/core';
-import { loadEnv, getGitInfo } from '@eccentric-agent/utils';
+import { loadEnv, getGitInfo, getProjectRoot } from '@eccentric-agent/utils';
 import { marked } from 'marked';
 import { stdin, stdout } from 'node:process';
 import { render } from 'ink';
@@ -15,8 +15,7 @@ import { createInkStdin } from './utils/mouse-input';
 import { v7 as uuid } from 'uuid';
 import chalk from 'chalk';
 
-const workingDirectory =
-  process.env.ECA_CWD ?? process.env.CWD ?? process.cwd();
+const workingDirectory = getProjectRoot();
 
 loadEnv(workingDirectory);
 

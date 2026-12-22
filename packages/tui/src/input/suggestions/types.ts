@@ -3,14 +3,22 @@ export const enum SuggestionType {
   COMMAND = 'command',
 }
 
-export interface Suggestion {
+interface ISuggestion {
   value: string;
-  // Description shown after a suggestion, when highlighted
-  description?: string;
-
-  disabled?: boolean;
-  disabledReason?: string;
+  description?: string; // Description shown after a suggestion, when highlighted
 }
+
+interface DisabledSuggestion extends ISuggestion {
+  disabled: true;
+  disabledReason: string;
+}
+
+interface EnabledSuggestion extends ISuggestion {
+  disabled?: never;
+  disabledReason?: never;
+}
+
+export type Suggestion = DisabledSuggestion | EnabledSuggestion;
 
 export interface Suggestions {
   type: SuggestionType;

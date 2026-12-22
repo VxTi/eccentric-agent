@@ -27,7 +27,7 @@ import {
   toV1ConfigOptions,
   toV1PermissionPayload,
   V1UpdateSink,
-} from './update-mapper';
+} from './updates';
 import { AcpStopReason } from '../common/types';
 import { PACKAGE_VERSION } from '../version';
 
@@ -55,6 +55,11 @@ export class AcpV1 extends AcpClient {
     target: v1.Stream | v1.ClientApp,
     options?: v1.AgentConnectOptions
   ): v1.AgentConnection {
+    type StreamConnectFn = (
+      stream: v1.Stream,
+      options?: v1.AgentConnectOptions
+    ) => v1.AgentConnection;
+
     // The branches are intentionally identical: `instanceof` narrowing only
     // lets each call match a distinct `AgentApp.connect` overload.
     return target instanceof v1.ClientApp
@@ -62,12 +67,7 @@ export class AcpV1 extends AcpClient {
       : // The SDK's public `connect` overloads omit `options`, but the runtime
         // accepts `deferConnectHandlers`; the router needs it forwarded so its
         // `startConnectHandlers()` runs the connect handlers exactly once.
-        (
-          this.app.connect as (
-            stream: v1.Stream,
-            options?: v1.AgentConnectOptions
-          ) => v1.AgentConnection
-        )(target, options);
+        (this.app.connect as StreamConnectFn)(target, options);
   }
 
   protected initialize(
@@ -77,18 +77,19 @@ export class AcpV1 extends AcpClient {
     // v2 (fs/terminal false, `configOptions.boolean: {}`, `plan: {}`), so
     // the raw declaration is logged for live debugging instead of being
     // taken at face value beyond the normal gating.
+    const { clientInfo, protocolVersion, clientCapabilities } = ctx.params;
     log(
       'initialize',
       'client',
-      ctx.params.clientInfo,
+      clientInfo,
       'protocolVersion',
-      ctx.params.protocolVersion,
+      protocolVersion,
       'clientCapabilities',
-      ctx.params.clientCapabilities
+      clientCapabilities
     );
-    this.capabilities = ctx.params.clientCapabilities;
+    this.capabilities = clientCapabilities;
     this.engine.captureElicitationCapability(
-      ctx.params.clientCapabilities?.elicitation ?? undefined
+      clientCapabilities?.elicitation ?? undefined
     );
     return {
       protocolVersion: v1.PROTOCOL_VERSION,
@@ -182,6 +183,11 @@ export class AcpV1 extends AcpClient {
               },
             })
         : undefined,
+      notifySessionInfo: title =>
+        ctx.client.notify('session/update', {
+          sessionId: session.sessionId,
+          update: { sessionUpdate: 'session_info_update', title },
+        }),
     });
     await notifyCommands();
     return {
@@ -320,5 +326,5 @@ export class AcpV1 extends AcpClient {
 function hasConfigOptions(
   capabilities: v1.ClientCapabilities | undefined
 ): boolean {
-  return capabilities?.session?.configOptions !== undefined;
+  return isNotNil(capabilities?.session?.configOptions);
 }

@@ -1,6 +1,6 @@
 import { ndJsonStream } from '@agentclientprotocol/sdk/experimental/v2';
 import { Readable, Writable } from 'node:stream';
-import { loadEnv } from '@eccentric-agent/utils';
+import { getProjectRoot, loadEnv } from '@eccentric-agent/utils';
 import { serve } from './serve-agent';
 
 // Nothing but the ACP protocol may be written to stdout: an IDE parses the
@@ -14,10 +14,7 @@ function stdioStream() {
   );
 }
 
-const workingDirectory =
-  process.env.ECA_CWD ?? process.env.CWD ?? process.cwd();
-
-loadEnv(workingDirectory);
+loadEnv(getProjectRoot());
 
 serve(stdioStream())
   .then(() => process.exit(0))

@@ -1,14 +1,14 @@
 import type { Nullable } from '@vxti/typed';
 import type { DOMElement } from 'ink';
 import { type RefObject, useEffect, useRef, useState } from 'react';
-import { createCoalescer } from '../utils/frame-coalescer';
-import { ScrollAcceleration, useScroll } from './use-scroll';
+import { createCoalescer, FRAME_INTERVAL_MS } from '../utils/frame-coalescer';
+import { useScroll } from './use-scroll';
 import { usePointerFocus } from './use-pointer-focus';
 
-// Wheel deltas are applied once per frame; matches the `maxFps: 60` Ink render cap in main.tsx.
-const WHEEL_FRAME_INTERVAL_MS = Math.ceil(1000 / 60);
-
 const sumDeltas = (total: number, delta: number): number => total + delta;
+
+// Constant 3 lines per wheel notch, matching vim/less wheel scrolling — deterministic like vi.
+const WHEEL_LINES_PER_EVENT = 3;
 
 /**
  * Turns wheel events over the referenced container into coalesced scroll
@@ -28,7 +28,7 @@ export function useWheelScroll(
 
   const [queueWheelDelta] = useState(() =>
     createCoalescer({
-      intervalMs: WHEEL_FRAME_INTERVAL_MS,
+      intervalMs: FRAME_INTERVAL_MS,
       empty: 0,
       merge: sumDeltas,
       flush: delta => onDeltaRef.current(delta),
@@ -44,6 +44,6 @@ export function useWheelScroll(
       if (!isPointerInScrollArea) return;
       queueWheelDelta(scrollDy);
     },
-    { scrollAccelerator: ScrollAcceleration.accelerated }
+    { linesPerEvent: WHEEL_LINES_PER_EVENT }
   );
 }

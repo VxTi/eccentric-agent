@@ -123,6 +123,11 @@ export class AcpV2 extends AcpClient {
             configOptions: toV2ConfigOptions(options),
           },
         }),
+      notifySessionInfo: title =>
+        ctx.client.notify('session/update', {
+          sessionId: session.sessionId,
+          update: { sessionUpdate: 'session_info_update', title },
+        }),
     });
     // The first command list rides the response itself: v2 lets the
     // `session/new` response carry `availableCommands`, which replaces any
@@ -132,6 +137,32 @@ export class AcpV2 extends AcpClient {
       configOptions: buildConfigOptions(session.agent),
       availableCommands: toAvailableCommands(session.agent),
     };
+  }
+
+  private setConfigOption(
+    ctx: v2.AgentRequestContext<v2.SetSessionConfigOptionRequest>
+  ): v2.SetSessionConfigOptionResponse {
+    rejectChildSession(
+      this.engine.childSessions,
+      ctx.params.sessionId,
+      'session/set_config_option'
+    );
+    const lookup = this.engine.sessions.get(ctx.params.sessionId);
+    if (!lookup.hasValue()) {
+      throw v2.RequestError.sessionNotFound(ctx.params.sessionId);
+    }
+    const session = lookup.value();
+    const agent = session.agent;
+    applyConfigOption(agent, ctx.params);
+    logSession(
+      session.sessionId,
+      'session/set_config_option',
+      'sessionId',
+      session.sessionId,
+      'configId',
+      ctx.params.configId
+    );
+    return { configOptions: buildConfigOptions(agent) };
   }
 
   protected prompt(
@@ -179,7 +210,7 @@ export class AcpV2 extends AcpClient {
     // after the cancel is not rejected: it is held until the cancelled work
     // has reported idle, which `Session.enqueueTurn` already guarantees by
     // serializing turns.
-    this.engine.prompts.get(session.sessionId)?.dropAllHeld();
+    this.engine.prompts.get(session.sessionId)?.dropAllPendingAcknowledgments();
     // Every live turn is interrupted, queued ones included; a prompt sent
     // after the cancel ran is untouched and starts a fresh turn.
     session.interruptTurns();
@@ -200,29 +231,9 @@ export class AcpV2 extends AcpClient {
 
     this.app.onRequest('session/new', async ctx => this.createSession(ctx));
 
-    this.app.onRequest('session/set_config_option', ctx => {
-      rejectChildSession(
-        this.engine.childSessions,
-        ctx.params.sessionId,
-        'session/set_config_option'
-      );
-      const lookup = this.engine.sessions.get(ctx.params.sessionId);
-      if (!lookup.hasValue()) {
-        throw v2.RequestError.sessionNotFound(ctx.params.sessionId);
-      }
-      const session = lookup.value();
-      const agent = session.agent;
-      applyConfigOption(agent, ctx.params);
-      logSession(
-        session.sessionId,
-        'session/set_config_option',
-        'sessionId',
-        session.sessionId,
-        'configId',
-        ctx.params.configId
-      );
-      return { configOptions: buildConfigOptions(agent) };
-    });
+    this.app.onRequest('session/set_config_option', ctx =>
+      this.setConfigOption(ctx)
+    );
 
     this.app.onRequest('session/prompt', ctx => this.prompt(ctx));
 

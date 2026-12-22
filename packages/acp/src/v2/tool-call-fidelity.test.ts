@@ -7,7 +7,7 @@ import {
   makeDiffMessagePart,
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
-import { notifyToolCall } from './update-mapper';
+import { V2UpdateSink } from './updates';
 
 const SESSION = { sessionId: 'session-1' } as Session;
 
@@ -50,7 +50,7 @@ async function notify(
   announced: boolean
 ): Promise<unknown[]> {
   const { client, updates } = makeClient();
-  await notifyToolCall(client, SESSION, message, announced);
+  await new V2UpdateSink(client).notifyToolCall(SESSION, message, announced);
   // Every notification is a `session/update`; the payload of interest is
   // its `update` member.
   return updates.map(params => (params as { update: unknown }).update);

@@ -1,60 +1,29 @@
-import os from 'node:os';
 import {
-  afterAll,
   afterEach,
   beforeEach,
   describe,
   expect,
   it,
+  type MockInstance,
   vi,
 } from 'vitest';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
-
-import {
   getApplicationLogFilePath,
   getSessionLogFilePath,
-  resetApplicationDirectoryCache,
 } from '@eccentric-agent/core';
+import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { log, logSession } from './logger';
 
-const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-const platformDescriptor = Object.getOwnPropertyDescriptor(
-  process,
-  'platform'
-) as PropertyDescriptor;
+let stderr: MockInstance<typeof process.stderr.write>;
 
 beforeEach(() => {
-  resetFakeFs();
-  resetApplicationDirectoryCache();
-  vi.spyOn(os, 'homedir').mockReturnValue('/home/tester');
-  Object.defineProperty(process, 'platform', {
-    configurable: true,
-    enumerable: true,
-    value: 'darwin',
-  });
-  stderr.mockImplementation(() => true);
+  stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2025-06-01T12:34:56.789Z'));
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  Object.defineProperty(process, 'platform', platformDescriptor);
-  stderr.mockClear();
-});
-
-afterAll(() => {
-  stderr.mockRestore();
 });
 
 function logFileContent(): string {

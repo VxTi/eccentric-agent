@@ -10,18 +10,20 @@ import {
   AgentEvents,
   ConfigKey,
   ReasoningEffort,
-  type ReasoningDelta,
   StatusFlag,
 } from '../agent-base';
 import {
   emitEvent,
   EventName,
   type SelectedInputOption,
+  SubagentState,
+  SubagentStopReason,
   type UserInputRequest,
 } from '../events';
-import { requestUserInput } from '../events/emitters/user-input';
+import { requestUserInput } from '../events';
 import type { AgentSkill, StatefulAgentSkill } from '../skills/model';
-import { type ToolSelectionOption } from '../tools/tool-definition';
+import type { StreamMessageDelta } from '../stream-blocks';
+import type { ToolSelectionOption } from '../tools';
 
 /** One CONTEXT_USAGE event the fake emits while a turn runs. */
 export interface EmittedUsage {
@@ -78,7 +80,7 @@ export interface FakeAgentProps {
   /** Tool-call lifecycle messages emitted after the noise, before the text. */
   tools?: Message[];
   /** REASONING_DELTA events emitted at the top of the turn, in order. */
-  reasoning?: ReasoningDelta[];
+  reasoning?: StreamMessageDelta[];
   /** DEFERRED_TASK snapshots of one delegate batch, emitted on the agent bus
    *  in order — core keys every snapshot of a batch under the execution's
    *  channel id, so the fixture does the same. */
@@ -128,7 +130,7 @@ export class FakeAgent extends EventEmitter {
   private readonly _script: string[];
   private readonly _noise: Message[];
   private readonly _tools: Message[];
-  private readonly _reasoning: ReasoningDelta[];
+  private readonly _reasoning: StreamMessageDelta[];
   private readonly _deferred: Record<string, DeferredTaskSpec>[];
   private readonly _compaction?: FakeAgentProps['compaction'];
   private readonly _contextUsages: EmittedUsage[];
@@ -427,7 +429,7 @@ export class FakeAgent extends EventEmitter {
       title: child.title,
       description: child.goal,
     };
-    emitEvent(EventName.SUBAGENT, { ...base, state: 'running' });
+    emitEvent(EventName.SUBAGENT, { ...base, state: SubagentState.RUNNING });
     return new Promise<void>(resolve => {
       this._pendingChildSettles.push(resolve);
     }).then(() => {
@@ -435,8 +437,8 @@ export class FakeAgent extends EventEmitter {
         () =>
           emitEvent(EventName.SUBAGENT, {
             ...base,
-            state: 'idle',
-            stopReason: 'cancelled',
+            state: SubagentState.IDLE,
+            stopReason: SubagentStopReason.CANCELLED,
           }),
         0
       );
@@ -457,7 +459,7 @@ async function runFakeSubagent(
     title: child.title,
     description: child.goal,
   };
-  emitEvent(EventName.SUBAGENT, { ...base, state: 'running' });
+  emitEvent(EventName.SUBAGENT, { ...base, state: SubagentState.RUNNING });
   for (const delta of child.reasoning ?? []) {
     emitEvent(EventName.AGENT_REASONING_DELTA, childId, delta);
   }
@@ -487,7 +489,10 @@ async function runFakeSubagent(
   }
   emitEvent(EventName.SUBAGENT, {
     ...base,
-    state: 'idle',
-    stopReason: child.settle === 'error' ? 'error' : 'end_turn',
+    state: SubagentState.IDLE,
+    stopReason:
+      child.settle === 'error'
+        ? SubagentStopReason.ERROR
+        : SubagentStopReason.END_TURN,
   });
 }

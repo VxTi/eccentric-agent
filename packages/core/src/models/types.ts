@@ -16,5 +16,5 @@ export interface ModelDefinition {
 }
 
 export type DecisionModel =
-  | 'typesafe-ai/jev-1.14.0'
+  | 'typesafe-ai/jev-1.16.0'
   | 'google/gemini-decision-1';

@@ -8,6 +8,7 @@ import {
   type SessionNotification,
 } from '@agentclientprotocol/sdk';
 import {
+  AgentEvents,
   AgentMetadata,
   getApplicationLogFilePath,
   SkillInclusion,
@@ -26,26 +27,12 @@ import {
   type FakeSubagent,
 } from '@eccentric-agent/core/__testutils__/fake-agent';
 import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import packageManifest from '../../package.json';
 import { AcpV1 } from './acp';
-import {
-  connectOverPipe,
-  teardownApplicationLogFixture,
-  useApplicationLogFixture,
-} from '../__testutils__';
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
+import { connectOverPipe } from '../__testutils__';
 
 const TEST_CWD = '/tmp/acp-v1-test-cwd';
-
-beforeEach(useApplicationLogFixture);
-afterEach(teardownApplicationLogFixture);
 
 /** Every capability a v1 client can advertise; the gating tests drop entries
  *  from it. */
@@ -292,6 +279,40 @@ describe('ACP v1 session/new', () => {
     const response = await agent.request('session/list', {});
 
     expect(response.sessions).toEqual([{ sessionId, cwd: TEST_CWD }]);
+    close();
+  });
+});
+
+describe('ACP v1 session info', () => {
+  it('delivers the agent conversation summary as a session_info_update', async () => {
+    const { agent, updates, fakes, close } = makeHarness();
+
+    await initialize(agent);
+    await newSession(agent);
+    updates.length = 0;
+    requireFake(fakes).emit(
+      AgentEvents.CONVERSATION_SUMMARY,
+      'Fix the flaky login test'
+    );
+
+    await vi.waitFor(() =>
+      expect(updatesOfKind(updates, 'session_info_update')).toEqual([
+        {
+          sessionUpdate: 'session_info_update',
+          title: 'Fix the flaky login test',
+        },
+      ])
+    );
+    close();
+  });
+
+  it('sends no session_info_update before the summary exists', async () => {
+    const { agent, updates, close } = makeHarness();
+
+    await initialize(agent);
+    await newSession(agent);
+
+    expect(updatesOfKind(updates, 'session_info_update')).toEqual([]);
     close();
   });
 });

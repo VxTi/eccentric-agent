@@ -14,12 +14,8 @@ import {
   type Agent,
   AgentEvents,
 } from '@eccentric-agent/core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
-import {
-  teardownApplicationLogFixture,
-  useApplicationLogFixture,
-} from '../__testutils__';
 
 const { streamTextMock } = vi.hoisted(() => ({ streamTextMock: vi.fn() }));
 
@@ -28,17 +24,7 @@ vi.mock('ai', async importOriginal => {
   return { ...actual, streamText: streamTextMock };
 });
 
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
-
 const TEST_CWD = '/tmp/acp-test-cwd';
-
-beforeEach(useApplicationLogFixture);
-afterEach(teardownApplicationLogFixture);
 
 /** Minimal AgentBase surface over an EventEmitter: getters the config-option
  *  mapping reads, `setConfigValue`/`model` the writes go through. */

@@ -1,22 +1,8 @@
 import { ndJsonStream } from '@agentclientprotocol/sdk/experimental/v2';
 import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getApplicationLogFilePath } from '@eccentric-agent/core';
-import {
-  teardownApplicationLogFixture,
-  useApplicationLogFixture,
-} from './__testutils__';
 import { serve } from './serve-agent';
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
-
-beforeEach(useApplicationLogFixture);
-afterEach(teardownApplicationLogFixture);
 
 function logOutput(): string {
   return fakeFs.files.get(getApplicationLogFilePath()) ?? '';

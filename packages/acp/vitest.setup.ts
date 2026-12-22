@@ -1,0 +1,15 @@
+import { afterEach, beforeEach, vi } from 'vitest';
+import {
+  teardownApplicationLogFixture,
+  useApplicationLogFixture,
+} from './src/__testutils__';
+
+vi.mock('node:fs', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const { fakeNodeFsModule } =
+    await import('@eccentric-agent/utils/__testutils__/fake-fs');
+  return fakeNodeFsModule(actual);
+});
+
+beforeEach(useApplicationLogFixture);
+afterEach(teardownApplicationLogFixture);

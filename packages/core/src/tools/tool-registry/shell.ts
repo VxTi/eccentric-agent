@@ -25,8 +25,12 @@ export const shell = createTool({
     ' `replace_in_file` (not sed/awk), create with `create_file` (not echo' +
     ' redirection). Reach for the dedicated tools first; use this tool only when' +
     ' no other tool fits, or when the user makes the request to do so.' +
-    ' Commands are matched against an allow-list of safe patterns — a command' +
-    ' that does not match is rejected — and execution needs user approval.',
+    ' Use it optimally: chain dependent commands into one call with `&&` (stop on' +
+    ' failure) or `;` (always continue) — e.g. `npm run build && npm test` —' +
+    ' instead of one call per command, and issue independent commands as parallel' +
+    ' calls in the same step. Pass a `cwd` rather than prefixing `cd`.' +
+    ' Commands the user has not trusted yet are safety-checked and may require' +
+    ' approval.',
 
   get inputSchema() {
     return inputSchema;
@@ -148,8 +152,8 @@ const inputSchema = z.object({
   command: z
     .string()
     .describe(
-      'The shell command to execute. Commands are matched against an allow-list of safe patterns; commands' +
-        ' that do not match are rejected.'
+      'The shell command to execute. Chain dependent steps with `&&` (or `;`)' +
+        ' to get more done per call instead of running one command at a time.'
     ),
   cwd: z
     .string()

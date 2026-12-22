@@ -30,10 +30,16 @@ function constructOperatingGuide(lspAvailable: boolean): string {
 
 Spend a tool call only when it yields information you do not already have.
 
+- Start working as soon as the context suffices. If the request plus attached excerpts, referenced files,
+  and prior tool results already tell you what to do, act on them — do not re-verify known facts with
+  extra reads or searches. Research only what is genuinely missing.
 - Reuse context first. If a file's content, a path, or a search result already appears in this
   conversation, do NOT read, find, or search for it again — answer from what is in front of you.
 - Batch independent calls. When several reads, searches, or fetches do not depend on one
   another, issue them together in a single step instead of one at a time.
+- Chain shell work. Combine dependent commands into one \`shell\` call with \`&&\` (or \`;\`) — e.g.
+  \`npm run build && npm test\` — instead of one call per command, and issue independent commands
+  as parallel calls.
 - Pick the narrowest tool for the job. Each tool's description states what it is for, what it
   is NOT for, and when to prefer it over alternatives — follow that instead of reaching for
   the first tool that could work.${lspSteer}`;
@@ -280,13 +286,24 @@ async function loadAgentFile({
   const entries = await fs.promises.readdir(cwd, { recursive: true });
   const agentFile = entries.find(
     entry =>
-      !ignored.has(entry) && isSupportedAgentFile(entry, supportedFileNames)
+      !isIgnoredPath(entry, ignored) &&
+      isSupportedAgentFile(entry, supportedFileNames)
   );
   if (isNil(agentFile)) return DEFAULT_SYSTEM_PROMPT;
 
   // readdir reports paths relative to `cwd`; reading must resolve against the same
   // base, not the process cwd, which differs under embedded hosts (ACP, IDEs).
   return fs.readFileSync(resolve(cwd, agentFile), 'utf-8');
+}
+
+/** Whether `entry` sits inside an ignored directory: `getGitInfo` lists ignored
+ *  directories themselves (`git ls-files --directory`), so any ignored ancestor
+ *  prunes the entry — matching what the previous glob-based search excluded. */
+function isIgnoredPath(entry: string, ignored: ReadonlySet<string>): boolean {
+  const segments = entry.split(/[\\/]/);
+  return segments.some((_, index) =>
+    ignored.has(segments.slice(0, index + 1).join('/'))
+  );
 }
 
 function isSupportedAgentFile(

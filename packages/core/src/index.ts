@@ -21,4 +21,5 @@ export * from './models/model-catalogue';
 export * from './rag/file-retrieval';
 export * from './skills/model';
 export * from './types/ui';
+export * from './stream-blocks';
 export { AgentMetadata } from './constants';

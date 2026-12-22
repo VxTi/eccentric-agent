@@ -1,10 +1,16 @@
-import type { ModelDefinition } from './models/types';
+import type { ModelDefinition } from './models';
 import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
-import type { NotifierChannel } from './events/notifier';
-import { EventName, emitEvent, type SubagentState } from './events';
-import { emitMessage } from './events/emitters/messaging';
-import type { StepUsage } from './events/emitters/token-usage';
 import type { SkillName } from './skills/model';
+import {
+  type NotifierChannel,
+  type SubagentStateChangeEventDetails,
+  type StepUsage,
+  EventName,
+  emitEvent,
+  SubagentState,
+  SubagentStopReason,
+} from './events';
+import { emitMessage, emitReasoningDelta } from './events';
 import {
   hasToolCall,
   type AsyncIterableStream,
@@ -17,16 +23,16 @@ import {
 } from 'ai';
 import * as z from 'zod';
 import { isNil, isNotNil } from '@vxti/typed';
-import chalk from 'chalk';
 import { compact } from 'lodash-es';
 import { v7 as uuid } from 'uuid';
-import { Color, MessageType, sleepFor, Result } from '@eccentric-agent/utils';
+import { MessageType, sleepFor, Result } from '@eccentric-agent/utils';
 import { getModelDefinition, TaskComplexity } from './inference';
-import { approveToolUse, emitToolCallMessage, toRawValue } from './tools/core';
+import { emitToolCallMessage, runToolCall } from './tools/core';
 import { contextCompactionNotice } from './context-compaction';
 import { AgentBase, ConfigKey, HookType, ReasoningEffort } from './agent-base';
 import { subAgentTools } from './tools/sub-agent-tools';
 import { constructDelegatedSkillsFragment } from './system-prompt';
+import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
 
 const SUB_AGENT_MAX_STEPS = 500;
 const RETRY_DELAY_BASE_MS = 1_000;
@@ -94,7 +100,7 @@ export class SubAgent extends AgentBase {
   private readonly callback: (data: Result<string, Error>) => void;
   private readonly signal: AbortSignal;
   private readonly channel: NotifierChannel<ToolChannelParams>;
-  /** The delegating agent's session, kept for the sub-agent task (15). */
+  /** The delegating agent's session id; the child's state events carry it. */
   public readonly parentSessionId: string;
   private readonly complexity: TaskComplexity | undefined;
   private readonly tools: SomeTool[];
@@ -141,7 +147,7 @@ export class SubAgent extends AgentBase {
   public start(): void {
     // Announced before any child traffic exists, so consumers can register
     // the child session before routing its updates.
-    this.emitSubagentState({ state: 'running' });
+    this.emitSubagentState({ state: SubagentState.RUNNING });
     this.modelDefinition = getModelDefinition(
       this.complexity ?? TaskComplexity.MEDIUM
     );
@@ -160,7 +166,7 @@ export class SubAgent extends AgentBase {
   }
 
   private emitSubagentState(
-    state: Pick<SubagentState, 'state' | 'stopReason'>
+    state: Pick<SubagentStateChangeEventDetails, 'state' | 'stopReason'>
   ): void {
     emitEvent(EventName.SUBAGENT, {
       sessionId: this.sessionId,
@@ -181,15 +187,14 @@ export class SubAgent extends AgentBase {
   }
 
   private settleAgentTaskResult(result: Result<string, Error>): void {
+    const stopReason = result.ok
+      ? SubagentStopReason.END_TURN
+      : this.signal.aborted
+        ? SubagentStopReason.CANCELLED
+        : SubagentStopReason.ERROR;
+
     this.detachPrimaryConfigListener();
-    this.emitSubagentState({
-      state: 'idle',
-      stopReason: result.ok
-        ? 'end_turn'
-        : this.signal.aborted
-          ? 'cancelled'
-          : 'error',
-    });
+    this.emitSubagentState({ state: SubagentState.IDLE, stopReason });
     this.callback(result);
   }
 
@@ -285,8 +290,8 @@ export class SubAgent extends AgentBase {
   private async forwardStream(
     stream: AsyncIterableStream<TextStreamPart<ToolSet>>
   ): Promise<void> {
-    const textBlocks = new Map<string, { id: string; content: string }>();
-    const reasoningBlocks = new Map<string, { id: string; content: string }>();
+    const textBlocks = new Map<string, StreamMessageDelta>();
+    const reasoningBlocks = new Map<string, StreamMessageDelta>();
     try {
       for await (const part of stream) {
         switch (part.type) {
@@ -294,10 +299,11 @@ export class SubAgent extends AgentBase {
             textBlocks.set(part.id, { id: uuid(), content: '' });
             break;
           case 'text-delta': {
-            const block = textBlocks.get(part.id);
-            const content = (block?.content ?? '') + part.text;
-            const id = block?.id ?? uuid();
-            textBlocks.set(part.id, { id, content });
+            const { id, content } = aggregateStreamDelta(
+              textBlocks,
+              part.id,
+              part.text
+            );
             if (content.length > 0) {
               emitMessage(this, { type: MessageType.ASSISTANT, id, content });
             }
@@ -310,15 +316,13 @@ export class SubAgent extends AgentBase {
             reasoningBlocks.set(part.id, { id: uuid(), content: '' });
             break;
           case 'reasoning-delta': {
-            const block = reasoningBlocks.get(part.id);
-            const content = (block?.content ?? '') + part.text;
-            const id = block?.id ?? uuid();
-            reasoningBlocks.set(part.id, { id, content });
+            const { id, content } = aggregateStreamDelta(
+              reasoningBlocks,
+              part.id,
+              part.text
+            );
             if (content.length > 0) {
-              emitEvent(EventName.AGENT_REASONING_DELTA, this.sessionId, {
-                id,
-                content,
-              });
+              emitReasoningDelta(this, { id, content });
             }
             break;
           }
@@ -424,83 +428,18 @@ export class SubAgent extends AgentBase {
           notice =>
             emitToolCallMessage(this, tool, { input, toolCallId }, notice)
         );
-        const quiet = tool.quiet === true;
-        const loadingNotice = tool.inputToString({
-          agent: this,
-          input,
-          channel,
-        });
 
         try {
-          // The queued notice goes out before approval, so a permission
-          // request never references a tool call the client has not seen;
-          // the repeated one announces the start of execution after it.
-          if (!quiet) {
-            channel.notify({ loading: true, content: loadingNotice });
-          }
-
-          const approvalResult = await approveToolUse({
+          const result = await runToolCall({
             tool,
             input,
             channel,
+            agent: this,
             signal: this.signal,
             timeoutMs: APPROVAL_TIMEOUT_MS,
-            agent: this,
           });
-          if (!approvalResult.approved) {
-            channel.notify({
-              failure: true,
-              loading: false,
-              content: approvalResult.reason,
-            });
-            return Result.Error(approvalResult.reason);
-          }
-
-          if (!quiet) {
-            channel.notify({ loading: true, content: loadingNotice });
-          }
-
-          const output = await Result.trySafe(() =>
-            tool.handle({
-              input,
-              channel,
-              signal: this.signal,
-              agent: this,
-            })
-          );
-          if (!output.ok) {
-            channel.notify({
-              loading: false,
-              failure: true,
-              content: chalk.red(
-                `\`${tool.name}\` failed: ${output.error.trim()}`
-              ),
-            });
-            return output;
-          }
-
-          const { data: toolOutput, context = {} } = output.data;
-          if (!quiet) {
-            channel.notify({
-              loading: false,
-              content: `${chalk.hex(Color.PRIMARY_FG)('→')} ${tool
-                .outputToString({
-                  agent: this,
-                  output: toolOutput,
-                  channel,
-                  context,
-                })
-                .trim()}`,
-              parts: tool.outputToParts?.({
-                agent: this,
-                output: toolOutput,
-                channel,
-                context,
-              }),
-              output: toRawValue(toolOutput),
-            });
-          }
-          return toolOutput;
+          if (!result.ok) return result;
+          return result.data.data;
         } finally {
           this._notifier.unsubscribe(toolCallId);
         }

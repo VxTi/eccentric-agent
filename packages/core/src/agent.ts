@@ -36,10 +36,14 @@ import {
   HookType,
   StatusFlag,
 } from './agent-base';
-import { contextCompactionNotice } from './context-compaction';
+import {
+  contextCompactionNotice,
+  generateConversationSummary,
+} from './context-compaction';
 import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
 import { toolRegistry } from './tools/registry';
 import type { SessionMcpServer } from './mcp/registry';
+import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
 
 const STREAMING_LINES_PER_SECOND = 10;
 const STREAMING_LINES_INTERVAL_MS = 1000 / STREAMING_LINES_PER_SECOND;
@@ -70,6 +74,9 @@ export class Agent extends AgentBase {
   // tearing down the process, which the app-lifetime signal does.
   private readonly _messageQueue: Queue<QueuedMessage> =
     new Queue<QueuedMessage>();
+
+  private _conversationSummary: Nullable<string>;
+  private _conversationSummaryController = new AbortController();
 
   public constructor({
     sessionId = uuid(),
@@ -104,6 +111,13 @@ export class Agent extends AgentBase {
     this.clearContext();
     this.clearMessageQueue();
     this.status.clear(StatusFlag.STREAMING);
+    this._conversationSummary = undefined;
+    this._conversationSummaryController.abort();
+    this._conversationSummaryController = new AbortController();
+  }
+
+  public get conversationSummary(): Nullable<string> {
+    return this._conversationSummary;
   }
 
   /**
@@ -270,6 +284,10 @@ export class Agent extends AgentBase {
       // The final step's occupancy snapshot was already emitted by
       // `onStepEnd`, which fires for every step including the last one.
       await this.compactContextIfOverloaded(finalStep.usage, controller.signal);
+
+      if (isNil(this._conversationSummary)) {
+        this.generateConversationSummaryDeferred();
+      }
     } catch (err: unknown) {
       this.status.update({
         clear: [StatusFlag.STREAMING],
@@ -291,6 +309,19 @@ export class Agent extends AgentBase {
       this._requestController = undefined;
       this.status.clear(StatusFlag.STREAMING);
     }
+  }
+
+  private generateConversationSummaryDeferred(): void {
+    void generateConversationSummary(
+      this._context.messages,
+      this._conversationSummaryController.signal
+    )
+      .then(title => {
+        if (!isNonEmptyString(title)) return;
+        this._conversationSummary = title;
+        this.emit(AgentEvents.CONVERSATION_SUMMARY, title);
+      })
+      .catch(() => {});
   }
 
   private finishInterruptedTurn(finishedStepMessages: ModelMessage[]): void {
@@ -363,7 +394,7 @@ export class Agent extends AgentBase {
   private async handleResponseStream(
     stream: AsyncIterableStream<TextStreamPart<ToolSet>>
   ): Promise<void> {
-    const messages = new Map<string, { content: string; messageId: string }>();
+    const messages = new Map<string, StreamMessageDelta>();
 
     // Reasoning is surfaced in the info bar via AGENT_REASONING, not as a
     // message row. The text itself is forwarded on REASONING_DELTA with the
@@ -382,20 +413,20 @@ export class Agent extends AgentBase {
       for await (const part of stream) {
         switch (part.type) {
           case 'text-start':
-            messages.set(part.id, { content: '', messageId: uuid() });
+            messages.set(part.id, { id: uuid(), content: '' });
             break;
           case 'text-delta': {
-            const prev = messages.get(part.id);
-            const updated = (prev?.content ?? '') + part.text;
-            const messageId = prev?.messageId ?? uuid();
+            const { id: messageId, content } = aggregateStreamDelta(
+              messages,
+              part.id,
+              part.text
+            );
 
-            messages.set(part.id, { content: updated, messageId });
-
-            if (isNonEmptyString(updated)) {
+            if (isNonEmptyString(content)) {
               this.emitMessageEvent({
                 type: MessageType.ASSISTANT,
                 id: messageId,
-                content: updated,
+                content,
               });
             }
             break;
@@ -410,13 +441,14 @@ export class Agent extends AgentBase {
             emitReasoningState(this, { active: reasoningActive });
             break;
           case 'reasoning-delta': {
-            const block = reasoningBlocks.get(part.id);
-            const updated = (block?.content ?? '') + part.text;
-            const id = block?.id ?? uuid();
-            reasoningBlocks.set(part.id, { id, content: updated });
+            const { id, content } = aggregateStreamDelta(
+              reasoningBlocks,
+              part.id,
+              part.text
+            );
 
-            if (isNonEmptyString(updated)) {
-              this.emit(AgentEvents.REASONING_DELTA, { id, content: updated });
+            if (isNonEmptyString(content)) {
+              this.emit(AgentEvents.REASONING_DELTA, { id, content });
             }
             break;
           }

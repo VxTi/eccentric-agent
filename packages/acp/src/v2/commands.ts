@@ -1,23 +1,21 @@
-import {
-  type AgentContext,
-  type AvailableCommand,
-} from '@agentclientprotocol/sdk/experimental/v2';
-import { type AgentBase } from '@eccentric-agent/core';
+import type { AgentBase } from '@eccentric-agent/core';
+import type { v2 } from '../acp';
 import { toAgentCommands } from '../common/commands';
 
 /** The commands advertised to the client for a session, in the v2 wire
  *  shape. */
-export function toAvailableCommands(agent: AgentBase): AvailableCommand[] {
-  return toAgentCommands(agent).map(command => ({
-    ...command,
-    // v2 entries carry a `type` discriminator in their serialized form.
-    type: 'command' as const,
-  }));
+export function toAvailableCommands(agent: AgentBase): v2.AvailableCommand[] {
+  return toAgentCommands(agent).map(
+    (command): v2.AvailableCommand => ({
+      ...command,
+      type: 'command',
+    })
+  );
 }
 
 /** Delivers the current command list to the client. */
 export async function notifyAvailableCommands(
-  client: AgentContext,
+  client: v2.AgentContext,
   agent: AgentBase,
   sessionId: string
 ): Promise<void> {

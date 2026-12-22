@@ -1,6 +1,5 @@
 import os from 'node:os';
 import { vi } from 'vitest';
-import { resetApplicationDirectoryCache } from '@eccentric-agent/core';
 import { resetFakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
 
 const TEST_HOME_DIR = '/home/tester';
@@ -12,7 +11,13 @@ const platformDescriptor = Object.getOwnPropertyDescriptor(
 
 /** Pins app-directory resolution to a deterministic fake home and clears the
  *  fake filesystem between tests, so log assertions are isolated. */
-export function useApplicationLogFixture(): void {
+export async function useApplicationLogFixture(): Promise<void> {
+  // Imported lazily so the setup file evaluating this fixture never pulls the
+  // core barrel (and through it `ai`) before a test file's own `vi.mock('ai')`
+  // is registered — core binds `streamText` at import time, so an early import
+  // would freeze the root setup's mock over every test file's override.
+  const { resetApplicationDirectoryCache } =
+    await import('@eccentric-agent/core');
   resetFakeFs();
   resetApplicationDirectoryCache();
   vi.spyOn(os, 'homedir').mockReturnValue(TEST_HOME_DIR);

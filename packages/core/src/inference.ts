@@ -63,7 +63,7 @@ export function decide<
 }
 
 /** Default decision model for cheap classification calls (`decide`). */
-export const DECISION_MODEL_ID: DecisionModel = 'typesafe-ai/jev-1.14.0';
+export const DECISION_MODEL_ID: DecisionModel = 'typesafe-ai/jev-1.16.0';
 
 const SIMPLE_MODEL_ID: SupportedModel = 'zai/glm-5.3-flash';
 const COMPLEX_MODEL_ID: SupportedModel = 'zai/glm-5.3-flash'; //'alibaba/qwen3.8-omni-flash';

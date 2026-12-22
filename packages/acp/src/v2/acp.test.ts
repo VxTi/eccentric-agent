@@ -11,6 +11,7 @@ import {
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
   type Agent,
+  AgentEvents,
   getApplicationLogFilePath,
   getSessionLogFilePath,
   ReasoningEffort,
@@ -28,25 +29,11 @@ import {
   type FakeAgentProps,
 } from '@eccentric-agent/core/__testutils__/fake-agent';
 import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import packageManifest from '../../package.json';
 import { AcpV2 } from './acp';
-import {
-  teardownApplicationLogFixture,
-  useApplicationLogFixture,
-} from '../__testutils__';
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
 
 const TEST_CWD = '/tmp/acp-test-cwd';
-
-beforeEach(useApplicationLogFixture);
-afterEach(teardownApplicationLogFixture);
 
 interface Harness {
   acp: AcpV2;
@@ -364,6 +351,59 @@ describe('ACP.session/new', () => {
     expect(props[0]?.cwd).toBe(TEST_CWD);
     expect(props[0]?.signal).toBeInstanceOf(AbortSignal);
     expect(props[0]?.signal.aborted).toBe(false);
+    close();
+  });
+});
+
+describe('ACP session info', () => {
+  function sessionInfoUpdatesOf(
+    updates: UpdateSessionNotification[]
+  ): Array<
+    Extract<
+      UpdateSessionNotification['update'],
+      { sessionUpdate: 'session_info_update' }
+    >
+  > {
+    return updates
+      .filter(update => update.update.sessionUpdate === 'session_info_update')
+      .map(
+        update =>
+          update.update as Extract<
+            UpdateSessionNotification['update'],
+            { sessionUpdate: 'session_info_update' }
+          >
+      );
+  }
+
+  it('delivers the agent conversation summary as a session_info_update', async () => {
+    const { agent, updates, fakes, close } = makeHarness();
+
+    await initialize(agent);
+    await newSession(agent);
+    updates.length = 0;
+    requireFake(fakes).emit(
+      AgentEvents.CONVERSATION_SUMMARY,
+      'Fix the flaky login test'
+    );
+
+    await vi.waitFor(() =>
+      expect(sessionInfoUpdatesOf(updates)).toEqual([
+        {
+          sessionUpdate: 'session_info_update',
+          title: 'Fix the flaky login test',
+        },
+      ])
+    );
+    close();
+  });
+
+  it('sends no session_info_update before the summary exists', async () => {
+    const { agent, updates, close } = makeHarness();
+
+    await initialize(agent);
+    await newSession(agent);
+
+    expect(sessionInfoUpdatesOf(updates)).toEqual([]);
     close();
   });
 });

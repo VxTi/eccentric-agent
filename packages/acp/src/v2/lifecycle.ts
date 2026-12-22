@@ -4,7 +4,7 @@ import { buildConfigOptions } from './config-options';
 import { toAvailableCommands } from './commands';
 import { logSession } from '../logger';
 import { type LifecycleOptions, rejectChildSession } from '../common/lifecycle';
-import { notifyStateUpdate } from './update-mapper';
+import { V2UpdateSink } from './updates';
 
 /** Handles `session/resume`: synchronizes the session's state, not its
  *  conversation — the response carries the current config options and
@@ -58,8 +58,7 @@ export async function resumeSession(
   // The snapshot reports the foreground state the client resumes into: a
   // pending turn keeps streaming its own updates and its final idle, so the
   // snapshot only distinguishes running from idle.
-  await notifyStateUpdate(
-    ctx.client,
+  await new V2UpdateSink(ctx.client).notifyState(
     session,
     session.hasPendingTurns ? { state: 'running' } : { state: 'idle' }
   );
@@ -87,7 +86,7 @@ export async function closeSession(
   // Prompts received but never inserted are answered with `-32800`, exactly
   // as `session/cancel` answers them; inserted prompts keep resolving with
   // their message id.
-  options.prompts.get(sessionId)?.dropAllHeld();
+  options.prompts.get(sessionId)?.dropAllPendingAcknowledgments();
   // Interrupting the turns aborts their cancellation signals, which cancels
   // every pending permission/elicitation with `$/cancel_request` (v2 §7) and
   // lets each turn deliver its final updates and its idle snapshot.

@@ -36,11 +36,13 @@ export const createFile = createTool({
 
   handle: async ({
     input: { overwrite, createDirectories, path: filePath, content },
+    agent,
   }) => {
     const override = overwrite ?? false;
+    const autoApproved = agent.getConfigValue(ConfigKey.AUTO_APPROVE, false);
 
     const alreadyExists = await existsAsync(filePath);
-    if (alreadyExists && !override) {
+    if (alreadyExists && !override && !autoApproved) {
       return Result.Error(
         `File already exists at ${filePath}. Pass overwrite: true to replace it.`
       );
