@@ -1,5 +1,5 @@
 import type { EventCleanupFn } from '@eccentric-agent/utils';
-import type { PromptRegistry } from './prompt-registry';
+import type { SessionPromptRegistry } from './prompt-registry';
 import type { ChildSessionRegistry } from './subagents';
 import { v2 } from '../acp';
 import {
@@ -18,7 +18,7 @@ export interface LifecycleOptions {
   sessions: SessionManager;
   /** The per-session prompt registries; `session/close` sweeps the closed
    *  session's held prompts. */
-  prompts: Map<string, PromptRegistry>;
+  prompts: Map<string, SessionPromptRegistry>;
   childSessions: ChildSessionRegistry;
 }
 

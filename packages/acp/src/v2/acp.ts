@@ -210,7 +210,7 @@ export class AcpV2 extends AcpClient {
     // after the cancel is not rejected: it is held until the cancelled work
     // has reported idle, which `Session.enqueueTurn` already guarantees by
     // serializing turns.
-    this.engine.prompts.get(session.sessionId)?.dropAllHeld();
+    this.engine.prompts.get(session.sessionId)?.dropAllPendingAcknowledgments();
     // Every live turn is interrupted, queued ones included; a prompt sent
     // after the cancel ran is untouched and starts a fresh turn.
     session.interruptTurns();

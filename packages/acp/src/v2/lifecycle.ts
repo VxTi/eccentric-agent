@@ -86,7 +86,7 @@ export async function closeSession(
   // Prompts received but never inserted are answered with `-32800`, exactly
   // as `session/cancel` answers them; inserted prompts keep resolving with
   // their message id.
-  options.prompts.get(sessionId)?.dropAllHeld();
+  options.prompts.get(sessionId)?.dropAllPendingAcknowledgments();
   // Interrupting the turns aborts their cancellation signals, which cancels
   // every pending permission/elicitation with `$/cancel_request` (v2 §7) and
   // lets each turn deliver its final updates and its idle snapshot.

@@ -9,7 +9,7 @@ import {
 } from '@eccentric-agent/core';
 import { isNotNil, type Nullable } from '@vxti/typed';
 import { log } from '../logger';
-import { PromptRegistry } from './prompt-registry';
+import { SessionPromptRegistry } from './prompt-registry';
 import { ChildSessionRegistry } from './subagents';
 
 export interface EngineConnection {
@@ -31,7 +31,7 @@ export interface AgentEngineParams {
  *  neutral update stream through their `UpdateSink`. */
 export class AgentEngine {
   public readonly sessions: SessionManager;
-  public readonly prompts = new Map<string, PromptRegistry>();
+  public readonly prompts = new Map<string, SessionPromptRegistry>();
   /** Child sessions announced on this connection, grouped by the parent that
    *  announced them. The handlers consult it because v2 answers every
    *  non-cancel request that names a child with `-32602` — also after the
@@ -128,15 +128,15 @@ export class AgentEngine {
 
   /** On teardown, prompts received but never inserted are answered with
    *  `-32800`. */
-  public ensurePromptRegistry(session: Session): PromptRegistry {
+  public ensurePromptRegistry(session: Session): SessionPromptRegistry {
     const existing = this.prompts.get(session.sessionId);
     if (isNotNil(existing)) return existing;
-    const registry = new PromptRegistry();
+    const registry = new SessionPromptRegistry();
     this.prompts.set(session.sessionId, registry);
     session.lifetimeController.signal.addEventListener(
       'abort',
       () => {
-        registry.dropAllHeld();
+        registry.dropAllPendingAcknowledgments();
         this.prompts.delete(session.sessionId);
       },
       { once: true }

@@ -1,7 +1,10 @@
 import type { Session } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
 import type { PermissionPayloadBuilder } from '../common/input-requests';
-import type { PromptAck, PromptRegistry } from '../common/prompt-registry';
+import type {
+  SessionPromptAcknowledgment,
+  SessionPromptRegistry,
+} from '../common/prompt-registry';
 import type { ChildSessionRegistry } from '../common/subagents';
 import type { ElicitationCapability } from '../common/types';
 import type { v2 } from '../acp';
@@ -38,7 +41,7 @@ export interface RunPromptOptions {
  *  it with the id of the user message it inserts. */
 export async function runPrompt(
   session: Session,
-  prompts: PromptRegistry,
+  prompts: SessionPromptRegistry,
   ctx: v2.AgentRequestContext<v2.PromptRequest>,
   options: RunPromptOptions
 ): Promise<v2.PromptResponse> {
@@ -57,14 +60,19 @@ export async function runPrompt(
   const prompt = joinContentBlockText(ctx.params.prompt);
   const key = ctx.params.idempotencyKey ?? undefined;
   if (isNotNil(key)) {
-    const inserted = prompts.getMessageIdFromKey(key);
-    if (inserted.hasValue()) return { messageId: inserted.value() };
-    // A held submission with the same key shares the first request's
+    const insertedMessageId = prompts.getInsertedMessageId(key);
+    if (insertedMessageId.hasValue())
+      return { messageId: insertedMessageId.value() };
+    // A pending submission with the same key shares the first request's
     // outcome: it resolves or fails with it, without queueing a second turn.
-    const held = prompts.heldAckOf(key);
-    if (held.hasValue()) return held.value().response;
+    const pendingAcknowledgment = prompts.getPendingAcknowledgment(key);
+    if (pendingAcknowledgment.hasValue())
+      return pendingAcknowledgment.value().insertionOutcome;
   }
-  const ack = prompts.hold(crypto.randomUUID(), key);
+  const acknowledgment = prompts.holdPendingSubmission(
+    crypto.randomUUID(),
+    key
+  );
   // The turn continues past the acknowledgment — `session/prompt` answers at
   // insertion, not at completion — so the turn's own outcome is never the
   // request's: the turn settles the acknowledgment itself and cannot reject.
@@ -73,7 +81,7 @@ export async function runPrompt(
       runV2Turn(session, ctx, turn, {
         elicitationCapability,
         prompt,
-        ack,
+        acknowledgment,
         prompts,
         childSessions,
       })
@@ -88,14 +96,14 @@ export async function runPrompt(
         error
       )
     );
-  return ack.response;
+  return acknowledgment.insertionOutcome;
 }
 
 interface V2TurnOptions {
   elicitationCapability?: ElicitationCapability;
   prompt: PromptContent;
-  ack: PromptAck;
-  prompts: PromptRegistry;
+  acknowledgment: SessionPromptAcknowledgment;
+  prompts: SessionPromptRegistry;
   childSessions: ChildSessionRegistry;
 }
 
@@ -109,10 +117,15 @@ async function runV2Turn(
   turn: AbortController,
   options: V2TurnOptions
 ): Promise<void> {
-  const { ack, childSessions, elicitationCapability, prompt, prompts } =
-    options;
+  const {
+    acknowledgment,
+    childSessions,
+    elicitationCapability,
+    prompt,
+    prompts,
+  } = options;
   if (turn.signal.aborted) {
-    prompts.dropHeld(ack);
+    prompts.dropPendingAcknowledgment(acknowledgment);
     logSession(
       session.sessionId,
       'session/prompt dropped before insertion',
@@ -123,12 +136,12 @@ async function runV2Turn(
   }
   await new TurnRunner(session, {
     prompt,
-    promptMessageId: ack.messageId,
+    promptMessageId: acknowledgment.messageId,
     sink: new V2UpdateSink(ctx.client),
     client: ctx.client,
     elicitationCapability,
     childSessions,
     toPermissionPayload: toV2PermissionPayload,
-    onPromptAccepted: () => prompts.insert(ack),
+    onPromptAccepted: () => prompts.recordInsertion(acknowledgment),
   }).run(turn);
 }
