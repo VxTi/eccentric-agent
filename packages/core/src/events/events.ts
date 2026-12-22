@@ -47,6 +47,10 @@ export interface InputOption<T = string> {
  */
 export const FREE_TEXT_INPUT_ID = 'free-text';
 
+export const CANCELLED_INPUT_RESULT: [CancelledOptionResult] = [
+  { cancelled: true },
+];
+
 export interface UserInputRequest<T = string> {
   title?: string;
   description?: string;

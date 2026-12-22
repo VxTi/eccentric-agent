@@ -1,13 +1,6 @@
-import {
-  type CreateElicitationRequest,
-  type CreateElicitationResponse,
-  type ElicitationPropertySchema,
-  type ElicitationSchema,
-  type EnumOption,
-  type PermissionOption,
-  type RequestPermissionResponse,
-  type SendRequestOptions,
-} from '@agentclientprotocol/sdk/experimental/v2';
+import { z } from 'zod';
+import type { v2 } from '../acp';
+import type { ElicitationCapability } from './types';
 import {
   FREE_TEXT_INPUT_ID,
   type CancelledOptionResult,
@@ -16,30 +9,27 @@ import {
   type SessionRef,
   type ToolSelectionOption,
   type UserInputRequest,
+  CANCELLED_INPUT_RESULT,
 } from '@eccentric-agent/core';
 import {
   isNil,
   isNonEmptyArray,
-  isNonEmptyString,
   isNotNil,
   type NonEmptyArray,
 } from '@vxti/typed';
 import { logSession } from '../logger';
 import { toPermissionOption } from './update-sink';
-import { type ElicitationCapability } from './types';
 
 export type InputResponseOptions =
   | NonEmptyArray<SelectedInputOptionResult>
   | [CancelledOptionResult];
-
-export const CANCELLED_INPUT: [CancelledOptionResult] = [{ cancelled: true }];
 
 const ELICITATION_CHOICE = 'choice';
 const ELICITATION_CHOICES = 'choices';
 const ELICITATION_TEXT = 'text';
 
 type AcceptedElicitation = Extract<
-  CreateElicitationResponse,
+  v2.CreateElicitationResponse,
   { action: 'accept' }
 >;
 
@@ -52,7 +42,7 @@ export interface InputRequestClient {
   request<Response = unknown>(
     method: string,
     params: unknown,
-    options?: SendRequestOptions
+    options?: v2.SendRequestOptions
   ): Promise<Response>;
 }
 
@@ -64,7 +54,7 @@ export interface InputRequestClient {
 export type PermissionPayloadBuilder = (
   session: SessionRef,
   request: UserInputRequest<ToolSelectionOption>,
-  permissionOptions: PermissionOption[]
+  permissionOptions: v2.PermissionOption[]
 ) => unknown;
 
 /** What answering an input request needs beyond the request itself. */
@@ -81,6 +71,12 @@ export interface AnswerInputRequestOptions {
   toPermissionPayload: PermissionPayloadBuilder;
 }
 
+function isToolCallInputRequest(
+  request: UserInputRequest
+): request is UserInputRequest<ToolSelectionOption> {
+  return isNotNil(request.toolCallId);
+}
+
 /** Answers a core `REQUEST_INPUT` over ACP. A request that gates a tool call
  *  maps to `session/request_permission`. Any other request maps to
  *  `elicitation/create` when the client advertised form elicitation, and is
@@ -93,14 +89,10 @@ export async function answerInputRequest(
   options: AnswerInputRequestOptions
 ): Promise<InputResponseOptions> {
   const { elicitation, cancellationSignal } = options;
-  if (isNotNil(request.toolCallId)) {
-    return requestPermissionFromClient(
-      client,
-      session,
-      request as UserInputRequest<ToolSelectionOption>,
-      options
-    );
+  if (isToolCallInputRequest(request)) {
+    return requestPermissionFromClient(client, session, request, options);
   }
+
   if (isNil(elicitation?.form)) {
     logSession(
       session.sessionId,
@@ -108,10 +100,10 @@ export async function answerInputRequest(
       'sessionId',
       session.sessionId
     );
-    return CANCELLED_INPUT;
+    return CANCELLED_INPUT_RESULT;
   }
   try {
-    const reply = await client.request<CreateElicitationResponse>(
+    const reply = await client.request<v2.CreateElicitationResponse>(
       'elicitation/create',
       toElicitationRequest(session, request),
       // `stopWaitingOnCancel` turns the abort into an immediate `-32800`
@@ -137,7 +129,7 @@ export async function answerInputRequest(
       'error',
       error
     );
-    return CANCELLED_INPUT;
+    return CANCELLED_INPUT_RESULT;
   }
 }
 
@@ -158,19 +150,19 @@ export async function requestPermissionFromClient(
       'sessionId',
       session.sessionId
     );
-    return CANCELLED_INPUT;
+    return CANCELLED_INPUT_RESULT;
   }
   try {
-    const { outcome } = await client.request<RequestPermissionResponse>(
+    const { outcome } = await client.request<v2.RequestPermissionResponse>(
       'session/request_permission',
       options.toPermissionPayload(
         session,
         request,
         requestOptions.map(toPermissionOption)
       ),
-      // Same contract as the elicitation path: the abort sends
-      // `$/cancel_request` and stops the wait (v2 §7).
       {
+        // Same contract as the elicitation path: the abort sends
+        // `$/cancel_request` and stops the wait (v2 §7).
         cancellationSignal: options.cancellationSignal,
         stopWaitingOnCancel: true,
       }
@@ -186,7 +178,7 @@ export async function requestPermissionFromClient(
         'outcome',
         outcome.outcome
       );
-      return CANCELLED_INPUT;
+      return CANCELLED_INPUT_RESULT;
     }
     logSession(
       session.sessionId,
@@ -201,7 +193,7 @@ export async function requestPermissionFromClient(
     const selected = requestOptions.find(
       option => option.value === (outcome.optionId as ToolSelectionOption)
     );
-    return isNil(selected) ? CANCELLED_INPUT : [selected];
+    return isNil(selected) ? CANCELLED_INPUT_RESULT : [selected];
   } catch (error) {
     logSession(
       session.sessionId,
@@ -213,7 +205,7 @@ export async function requestPermissionFromClient(
       'error',
       error
     );
-    return CANCELLED_INPUT;
+    return CANCELLED_INPUT_RESULT;
   }
 }
 
@@ -223,10 +215,11 @@ export async function requestPermissionFromClient(
 function toElicitationRequest(
   session: SessionRef,
   request: UserInputRequest
-): CreateElicitationRequest {
-  const properties: Record<string, ElicitationPropertySchema> = {};
+): v2.CreateElicitationRequest {
+  const properties: Record<string, v2.ElicitationPropertySchema> = {};
   const required: string[] = [];
-  if (request.allowMultiple === true) {
+
+  if (request.allowMultiple) {
     properties[ELICITATION_CHOICES] = {
       type: 'array',
       minItems: 1,
@@ -237,16 +230,19 @@ function toElicitationRequest(
       type: 'string',
       oneOf: selectableOptions(request.options).map(toEnumOption),
     };
-    if (request.allowTextInput !== true) required.push(ELICITATION_CHOICE);
+    if (!request.allowTextInput) required.push(ELICITATION_CHOICE);
   }
-  if (request.allowTextInput === true) {
+
+  if (request.allowTextInput) {
     properties[ELICITATION_TEXT] = { type: 'string' };
   }
-  const requestedSchema: ElicitationSchema = {
+
+  const requestedSchema: v2.ElicitationSchema = {
     type: 'object',
     title: request.title,
     properties,
   };
+
   if (required.length > 0) requestedSchema.required = required;
   return {
     mode: 'form',
@@ -256,36 +252,44 @@ function toElicitationRequest(
   };
 }
 
+function isAcceptedInputResponse(
+  reply: v2.CreateElicitationResponse
+): reply is AcceptedElicitation {
+  return reply.action === 'accept';
+}
+
+const inputResponseValueDecoder = z.string().trim();
+
 /** Resolves the core input response from the client's reply: decline, cancel
  *  and any acceptance that yields no usable answer are all cancellations. */
 function toInputResponse(
   request: UserInputRequest,
-  reply: CreateElicitationResponse
+  reply: v2.CreateElicitationResponse
 ): InputResponseOptions {
-  if (reply.action !== 'accept') return CANCELLED_INPUT;
-  const { content } = reply as AcceptedElicitation;
-  if (isNil(content)) return CANCELLED_INPUT;
+  if (!isAcceptedInputResponse(reply)) return CANCELLED_INPUT_RESULT;
+
+  const { content } = reply;
+  if (isNil(content)) return CANCELLED_INPUT_RESULT;
+
   const text = content[ELICITATION_TEXT];
-  if (
-    request.allowTextInput === true &&
-    typeof text === 'string' &&
-    isNonEmptyString(text)
-  ) {
+  if (request.allowTextInput && inputResponseValueDecoder.validate(text)) {
     return [{ value: FREE_TEXT_INPUT_ID, label: text }];
   }
-  if (request.allowMultiple === true) {
+
+  if (request.allowMultiple) {
     const choices = content[ELICITATION_CHOICES];
-    if (!isStringArray(choices)) return CANCELLED_INPUT;
+    if (!isStringArray(choices)) return CANCELLED_INPUT_RESULT;
     const results = selectableOptions(request.options)
       .filter(option => choices.includes(option.value))
       .map(option => ({ label: option.label, value: option.value }));
-    return isNonEmptyArray(results) ? results : CANCELLED_INPUT;
+
+    return isNonEmptyArray(results) ? results : CANCELLED_INPUT_RESULT;
   }
   const option = selectableOptions(request.options).find(
     candidate => candidate.value === content[ELICITATION_CHOICE]
   );
   return isNil(option)
-    ? CANCELLED_INPUT
+    ? CANCELLED_INPUT_RESULT
     : [{ label: option.label, value: option.value }];
 }
 
@@ -295,7 +299,7 @@ function selectableOptions<T>(options: InputOption<T>[]): InputOption<T>[] {
   return options.filter(option => option.disabled !== true);
 }
 
-function toEnumOption(option: InputOption<string>): EnumOption {
+function toEnumOption(option: InputOption): v2.EnumOption {
   return isNil(option.disabledReason)
     ? { const: option.value, title: option.label }
     : {
