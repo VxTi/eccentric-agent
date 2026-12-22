@@ -1,5 +1,20 @@
 import { RequestError } from '@agentclientprotocol/sdk';
-import { type SessionMcpServer, McpUrlTransport } from '@eccentric-agent/core';
+import type { SessionMcpServer, McpUrlTransport } from '@eccentric-agent/core';
+
+interface StdioMcpServerDeclaration {
+  type?: 'stdio';
+  name: string;
+  command: string;
+  args?: string[] | null;
+  env?: McpServerEnvVar[] | null;
+}
+
+interface UrlMcpServerDeclaration {
+  type: McpUrlTransport.HTTP | McpUrlTransport.SSE;
+  name: string;
+  url: string;
+  headers?: McpServerHeader[] | null;
+}
 
 /** The MCP server declarations the session lifecycle requests carry,
  *  structurally: both protocol versions' `McpServer` unions assign to this —
@@ -7,19 +22,8 @@ import { type SessionMcpServer, McpUrlTransport } from '@eccentric-agent/core';
  *  in the open arm and is rejected. v1's stdio shape carries no `type`
  *  discriminator (it is the default transport there); v2 spells it out. */
 export type McpServerDeclaration =
-  | {
-      type?: 'stdio';
-      name: string;
-      command: string;
-      args?: string[] | null;
-      env?: McpServerEnvVar[] | null;
-    }
-  | {
-      type: 'http' | 'sse';
-      name: string;
-      url: string;
-      headers?: McpServerHeader[] | null;
-    }
+  | StdioMcpServerDeclaration
+  | UrlMcpServerDeclaration
   | { type: string; name?: string };
 
 interface McpServerEnvVar {
@@ -31,26 +35,6 @@ interface McpServerHeader {
   name: string;
   value: string;
 }
-
-interface StdioMcpServerDeclaration {
-  type?: 'stdio';
-  name: string;
-  command: string;
-  args?: string[] | null;
-  env?: McpServerEnvVar[] | null;
-}
-
-interface UrlMcpServerDeclaration {
-  type: 'http' | 'sse';
-  name: string;
-  url: string;
-  headers?: McpServerHeader[] | null;
-}
-
-const URL_TRANSPORT: Record<'http' | 'sse', McpUrlTransport> = {
-  http: McpUrlTransport.HTTP,
-  sse: McpUrlTransport.SSE,
-};
 
 function isStdioServer(
   server: McpServerDeclaration
@@ -95,7 +79,7 @@ export function toSessionMcpServers(
         name: server.name,
         config: {
           url: server.url,
-          transport: URL_TRANSPORT[server.type],
+          transport: server.type,
           headers: toNameValueRecord(server.headers),
         },
       };

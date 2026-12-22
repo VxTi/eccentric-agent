@@ -57,7 +57,6 @@ export type PermissionPayloadBuilder = (
   permissionOptions: v2.PermissionOption[]
 ) => unknown;
 
-/** What answering an input request needs beyond the request itself. */
 export interface AnswerInputRequestOptions {
   /** The client's form-elicitation capability, when advertised at
    *  `initialize`. */

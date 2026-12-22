@@ -79,9 +79,8 @@ interface DelegateRecord {
 }
 
 export interface SubagentForwarder {
-  /** Presents parent-announced child lifecycle state: the first sight of a
-   *  child announces it (running) and links it to the delegating tool call;
-   *  settling reports idle with the stop reason. */
+  /** Presents parent-announced child lifecycle state, linked to the
+   *  delegating tool call so the client can follow the delegation. */
   onSubagentState: (state: SubagentStateChangeEventDetails) => void;
   onChildMessage: (sessionId: SessionId, message: Message) => void;
   onChildReasoning: (sessionId: SessionId, delta: StreamMessageDelta) => void;
@@ -108,7 +107,8 @@ export function createSubagentForwarder(
   const delegates = new Map<string, DelegateRecord>();
   const settleWaiters: Array<() => void> = [];
 
-  const allSettled = (): boolean => delegates.values().every(isDelegateSettled);
+  const isEveryDelegateSettled = (): boolean =>
+    delegates.values().every(isDelegateSettled);
 
   const onSubagentState = (detail: SubagentStateChangeEventDetails): void => {
     let delegate = delegates.get(detail.toolCallId);
@@ -167,12 +167,14 @@ export function createSubagentForwarder(
     if (isDelegateSettled(delegate)) {
       track(sink.notifyDelegateToolCall(session, toDelegateToolCall(delegate)));
     }
-    if (allSettled()) settleWaiters.splice(0).forEach(resolve => resolve());
+    if (isEveryDelegateSettled()) {
+      settleWaiters.splice(0).forEach(resolve => resolve());
+    }
   };
 
   const settle = (timeoutMs: number): Promise<void> =>
     new Promise(resolve => {
-      if (allSettled()) return resolve();
+      if (isEveryDelegateSettled()) return resolve();
       let finished = false;
       const finish = (): void => {
         if (finished) return;
