@@ -9,6 +9,13 @@ import {
 } from 'react';
 import { useWheelScroll } from '../../hooks';
 import { ScrollOffsetProvider } from '../../context/scroll-offset-context';
+import { FRAME_INTERVAL_MS } from '../../utils/frame-coalescer';
+import { createGlider } from '../../utils/scroll-glider';
+
+// Fraction of the remaining distance closed per frame at ~60fps; snapping
+// inside one line of the target keeps the eased value landing on an integer row.
+const GLIDE_APPROACH_FRACTION = 0.4;
+const GLIDE_SNAP_DISTANCE = 1;
 
 interface ScrollListProps {
   containerRef: RefObject<DOMElement | null>;
@@ -28,9 +35,22 @@ export function ScrollList({
   const contentRef = useRef<DOMElement>(null);
   const scrollOffsetRef = useRef(0);
   const [ownScrollTop, setOwnScrollTop] = useState<number>(0);
+  const [glider] = useState(() =>
+    createGlider({
+      approachFraction: GLIDE_APPROACH_FRACTION,
+      snapDistance: GLIDE_SNAP_DISTANCE,
+    })
+  );
   const isPinnedToBottom = useRef<boolean>(true);
-  const scrollTargetRef = useRef<number>(0);
+  const isGlideInProgress = useRef<boolean>(false);
+  const glideIntervalRef = useRef<ReturnType<typeof setInterval> | undefined>(
+    undefined
+  );
   const scrollToRef = useRef<(next: number) => void>(() => undefined);
+  const glideTickRef = useRef<() => void>(() => undefined);
+  const externalScrollCommitRef = useRef<(value: number) => void>(
+    () => undefined
+  );
 
   const isControlled = isNotNil(controlledScrollTop);
 
@@ -46,42 +66,91 @@ export function ScrollList({
     followContent && isPinnedToBottom.current
       ? maxScroll
       : Math.min(ownScrollTop, maxScroll);
-  // scrollTop is a row index, so it is always a whole number: the velocity-
-  // smoothed wheel deltas stay fractional in the scroll target below and are
-  // floored when applied.
+  // scrollTop is a row index, so it is always a whole number: wheel deltas
+  // accumulate fractionally in the glider target and the eased display value is
+  // floored when it is committed each frame.
   const scrollTop = isControlled
     ? Math.floor(controlledScrollTop)
     : followedScrollTop;
 
+  const commitScrollTop = (value: number): void => {
+    if (isControlled) {
+      onScrollTopChange?.(value);
+    } else {
+      isPinnedToBottom.current = value >= maxScroll;
+      setOwnScrollTop(value);
+    }
+  };
+
+  const stopGlide = (): void => {
+    isGlideInProgress.current = false;
+    if (isNotNil(glideIntervalRef.current)) {
+      clearInterval(glideIntervalRef.current);
+      glideIntervalRef.current = undefined;
+    }
+  };
+
+  const startGlide = (): void => {
+    if (isNotNil(glideIntervalRef.current) || glider.hasArrived()) return;
+    isGlideInProgress.current = true;
+    glideIntervalRef.current = setInterval(
+      () => glideTickRef.current(),
+      FRAME_INTERVAL_MS
+    );
+  };
+
   const scrollTo = (next: number): void => {
     const bounded = Math.min(Math.max(next, 0), maxScroll);
 
-    if (isControlled) {
-      onScrollTopChange?.(Math.floor(bounded));
-    } else {
-      isPinnedToBottom.current = bounded >= maxScroll;
-      setOwnScrollTop(Math.floor(bounded));
-    }
-    scrollTargetRef.current = bounded;
+    isPinnedToBottom.current = bounded >= maxScroll;
+    glider.glideTo(bounded);
+    startGlide();
   };
 
   useWheelScroll(containerRef, delta =>
-    scrollToRef.current(scrollTargetRef.current + delta)
+    scrollToRef.current(glider.target + delta)
   );
 
   useEffect(() => {
     scrollToRef.current = scrollTo;
+    externalScrollCommitRef.current = commitScrollTop;
   });
 
   useEffect(() => {
-    // `scrollTo` already left an up-to-date target behind; re-syncing from the
-    // floored `scrollTop` here would discard its fractional remainder, so the
-    // target is only touched for scroll changes made outside `scrollTo`.
-    if (scrollTop !== Math.floor(scrollTargetRef.current)) {
-      scrollTargetRef.current = scrollTop;
+    // The tick reads fresh closures through the ref each frame, so content
+    // growth (new maxScroll) is seen on the very next tick.
+    glideTickRef.current = () => {
+      // Content growing under a pinned view must jump to the new bottom, not
+      // ease toward a target that is already stale.
+      if (isPinnedToBottom.current) {
+        glider.snapTo(maxScroll);
+      } else {
+        glider.advance();
+      }
+      commitScrollTop(Math.floor(glider.current));
+      if (glider.hasArrived()) stopGlide();
+    };
+  });
+
+  useEffect(() => {
+    // While a glide is running the render-derived scrollTop still trails the
+    // eased value; snapping the target here would fight the animation, so only
+    // the display offset mirror is kept up to date.
+    if (isGlideInProgress.current) {
+      scrollOffsetRef.current = scrollTop;
+      return;
+    }
+    // Outside a glide this effect owns external scroll changes (controlled prop
+    // updates, follow-content growth, maxScroll shrinking): jump the glider and
+    // the display straight to the rendered value.
+    if (scrollTop !== Math.floor(glider.target)) {
+      glider.snapTo(scrollTop);
+      externalScrollCommitRef.current(scrollTop);
     }
     scrollOffsetRef.current = scrollTop;
-  }, [scrollTop]);
+  }, [scrollTop, glider]);
+
+  useEffect(() => stopGlide, []);
 
   return (
     <ScrollOffsetProvider offset={scrollOffsetRef}>
