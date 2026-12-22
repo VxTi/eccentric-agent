@@ -27,26 +27,12 @@ import {
   type FakeSubagent,
 } from '@eccentric-agent/core/__testutils__/fake-agent';
 import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import packageManifest from '../../package.json';
 import { AcpV1 } from './acp';
-import {
-  connectOverPipe,
-  teardownApplicationLogFixture,
-  useApplicationLogFixture,
-} from '../__testutils__';
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
+import { connectOverPipe } from '../__testutils__';
 
 const TEST_CWD = '/tmp/acp-v1-test-cwd';
-
-beforeEach(useApplicationLogFixture);
-afterEach(teardownApplicationLogFixture);
 
 /** Every capability a v1 client can advertise; the gating tests drop entries
  *  from it. */

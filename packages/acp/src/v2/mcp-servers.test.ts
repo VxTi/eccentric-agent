@@ -1,15 +1,14 @@
 import { EventEmitter } from 'node:events';
 import {
   client,
-  type ClientApp,
   type ClientContext,
-  type AnyMessage,
   type McpServer,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import { type Agent, type SessionMcpServer } from '@eccentric-agent/core';
 import { type FilePath } from '@eccentric-agent/utils';
 import { describe, expect, it } from 'vitest';
 import { AcpV2 } from './acp';
+import { connectOverPipe } from '../__testutils__';
 
 const TEST_CWD = '/tmp/acp-mcp-test-cwd';
 
@@ -77,38 +76,13 @@ function makeHarness(): {
     },
   });
 
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => clientInputWriter.write(chunk),
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const clientApp: ClientApp = client({ name: 'test-client' });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
+  const pipe = connectOverPipe(acp, client({ name: 'test-client' }));
 
   return {
     acp,
-    agent: connection.agent,
+    agent: pipe.connection.agent,
     recorded,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // Already torn down.
-      }
-    },
+    close: pipe.close,
   };
 }
 
