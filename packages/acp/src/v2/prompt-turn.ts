@@ -1,4 +1,5 @@
 import type { Session } from '@eccentric-agent/core';
+import { isNotNil } from '@vxti/typed';
 import type { PermissionPayloadBuilder } from '../common/input-requests';
 import type { PromptAck, PromptRegistry } from '../common/prompt-registry';
 import type { ChildSessionRegistry } from '../common/subagents';
@@ -55,8 +56,8 @@ export async function runPrompt(
   // unused for a corrected retry.
   const prompt = joinContentBlockText(ctx.params.prompt);
   const key = ctx.params.idempotencyKey ?? undefined;
-  if (key !== undefined) {
-    const inserted = prompts.messageIdOf(key);
+  if (isNotNil(key)) {
+    const inserted = prompts.getMessageIdFromKey(key);
     if (inserted.hasValue()) return { messageId: inserted.value() };
     // A held submission with the same key shares the first request's
     // outcome: it resolves or fails with it, without queueing a second turn.
