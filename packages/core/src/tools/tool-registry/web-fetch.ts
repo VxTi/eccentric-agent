@@ -5,6 +5,7 @@ import { createTool } from '../tool-definition';
 
 export const webFetch = createTool({
   internalName: 'web_fetch',
+  acpKind: 'fetch',
   name: 'Web Fetch',
   description:
     'Fetches a specific web page over HTTP(S) and returns its raw textual body together with the' +

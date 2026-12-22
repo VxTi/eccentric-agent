@@ -31,6 +31,16 @@ const SUMMARY_SYSTEM_PROMPT = [
   'Omit pleasantries, retries, and anything superseded by a later attempt.',
 ].join('\n');
 
+const TITLE_SCHEMA = z.object({
+  title: z.string().describe('The short conversation title.'),
+});
+
+const TITLE_SYSTEM_PROMPT = [
+  'You name a coding-agent conversation with a short session title.',
+  'Describe the goal or task the user is working on.',
+  'At most 8 words, plain text, no surrounding quotes.',
+].join('\n');
+
 /**
  * Decides when the primary agent's context window is nearly full and produces
  * the summary that replaces the stored history when it is.
@@ -66,6 +76,32 @@ export class ContextCompactor {
 
     return summary;
   }
+}
+
+/**
+ * Produces a short conversation title (e.g. an ACP session name) from the
+ * conversation history. Independent of compaction: it never mutates the
+ * context and is safe to call repeatedly.
+ */
+export async function generateConversationSummary(
+  messages: readonly ModelMessage[],
+  signal?: AbortSignal
+): Promise<string> {
+  const transcript = messages
+    .filter(m => m.role === 'user')
+    .map(messageToTranscriptBlock)
+    .filter(isNonEmptyLine)
+    .join('\n\n');
+
+  const { title } = await generateText({
+    schema: TITLE_SCHEMA,
+    complexity: TaskComplexity.SIMPLE,
+    systemPrompt: TITLE_SYSTEM_PROMPT,
+    prompt: `Derive the session title of the following agent conversation transcript.\n\n<transcript>\n${transcript}\n</transcript>`,
+    signal,
+  });
+
+  return title;
 }
 
 /** The user message that replaces the summarized history after compaction. */

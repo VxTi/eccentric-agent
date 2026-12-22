@@ -1,9 +1,13 @@
+import type { SessionRef } from '../session';
+
 type NotifierFn<T> = (arg: T) => any;
 type InterceptorFn<T> = (args: T) => T;
 
 export class NotifierChannel<T> {
   constructor(
     public readonly channelId: string,
+    /** The session this channel belongs to; emissions through it carry it. */
+    public readonly session: SessionRef,
     private readonly notifier: NotifierFn<T>,
     private readonly interceptors: InterceptorFn<T>[] = []
   ) {
@@ -30,6 +34,7 @@ export class NotifierChannel<T> {
 
 export class Notifier {
   constructor(
+    private readonly session: SessionRef,
     private readonly channels: Map<string, NotifierChannel<any>> = new Map()
   ) {}
 
@@ -40,7 +45,7 @@ export class Notifier {
     if (this.channels.has(channelId)) {
       throw new Error(`Channel '${channelId}' is already subscribed to`);
     }
-    const channel = new NotifierChannel(channelId, notifier);
+    const channel = new NotifierChannel(channelId, this.session, notifier);
     this.channels.set(channelId, channel);
     return channel;
   }

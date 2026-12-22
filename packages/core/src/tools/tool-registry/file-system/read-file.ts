@@ -15,6 +15,7 @@ const MIN_LINE_NUMBER_OFFSET = 1;
 
 export const readFile = createTool({
   internalName: 'read_file',
+  acpKind: 'read',
   name: 'Read file',
   description:
     'Read one whole UTF-8 file off disk. One string back. Each line prefixed by its 1-based' +
@@ -31,10 +32,11 @@ export const readFile = createTool({
     ' text across many files — that is `find_in_file`.\\n' +
     'Rule: invoke ONLY when the content is not in context. Already in context? Do not read it' +
     ' again. Several files to read? Issue the reads in parallel in one step.\n' +
-    'Selection: omit to read the whole file. Otherwise `fromLineNumber` must be between 1 and the' +
-    " file's total line count, and `lineCount` must be at least 1. A range ending past the last" +
-    ' line is clamped to the end of the file. Never guess the total: if unknown, read the whole file or' +
-    " use a smaller range. An invalid selection fails and reports the file's total line count.",
+    'Selection: omit it to read the whole file — the default and usually right choice. Provide a' +
+    " selection only when you already know the file's extent (from a prior read or excerpt) and need" +
+    ' only a part of it. `fromLineNumber` is 1-based and must be within the file; `lineCount` must be' +
+    ' at least 1 and may be omitted to read through the end. A range ending past the last line is' +
+    " clamped to the end of the file. An invalid selection fails and reports the file's total line count.",
 
   get inputSchema() {
     return inputSchema;
@@ -121,8 +123,8 @@ const inputSchema = z.object({
       })
     )
     .describe(
-      "An optional selection to provide, if you don't need to read the entire file. ONLY omit this if you need" +
-        ' to read everything in the file, otherwise provide a selection.'
+      'Omit unless you already know the extent of the file and need only part of it;' +
+        ' when in doubt, omit it and read the whole file.'
     ),
 });
 
@@ -176,7 +178,8 @@ function formatDirectoryEntries(entries: Dirent[]): string {
     .map(entry => (entry.isDirectory() ? `${entry.name}/` : entry.name))
     .join('\n');
 }
-function splitIntoLines(content: string): string[] {
+
+export function splitIntoLines(content: string): string[] {
   const lines = content.split(LINE_BREAK);
   // A trailing line terminator ends the last line; it opens no extra row,
   // so editors and this tool agree on the total line count.

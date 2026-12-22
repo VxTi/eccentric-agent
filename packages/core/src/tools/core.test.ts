@@ -19,7 +19,7 @@ import { makeToolSet, supportsRequiredModalities } from './core';
 import { type SomeTool, ToolSelectionOption } from './tool-definition';
 
 const { emitted, requestUserInputMock } = vi.hoisted(() => ({
-  emitted: [] as EmittableMessage[],
+  emitted: [] as { sessionId: string; message: EmittableMessage }[],
   requestUserInputMock: vi.fn(),
 }));
 
@@ -119,12 +119,18 @@ describe('makeToolSet quiet flag', () => {
 
     await executeTool(toolSet, 'loud_tool');
 
-    expect(notifier.messages).toHaveLength(2);
+    expect(notifier.messages).toHaveLength(3);
     expect(notifier.messages[0]).toMatchObject({
       loading: true,
       content: 'loud input notice',
     });
+    // The queued notice is repeated when execution starts so consumers can
+    // tell a pending call from a running one.
     expect(notifier.messages[1]).toMatchObject({
+      loading: true,
+      content: 'loud input notice',
+    });
+    expect(notifier.messages[2]).toMatchObject({
       loading: false,
       content: expect.stringContaining('loud output notice'),
     });
@@ -161,16 +167,14 @@ describe('makeToolSet message routing', () => {
 
     await executeTool(toolSet, 'loud_tool');
 
-    const toolCalls = emitted.filter(
-      (
-        message
-      ): message is Extract<
-        EmittableMessage,
-        { type: MessageType.TOOL_CALL }
-      > => message.type === MessageType.TOOL_CALL
-    );
+    const toolCalls = emitted
+      .filter(({ message }) => message.type === MessageType.TOOL_CALL)
+      .map(
+        ({ message }) =>
+          message as Extract<EmittableMessage, { type: MessageType.TOOL_CALL }>
+      );
 
-    expect(toolCalls).toHaveLength(2);
+    expect(toolCalls).toHaveLength(3);
     expect(toolCalls[0]).toMatchObject({
       toolCallId: 'loud_tool',
       content: 'loud input notice',
@@ -178,9 +182,29 @@ describe('makeToolSet message routing', () => {
     });
     expect(toolCalls[1]).toMatchObject({
       toolCallId: 'loud_tool',
+      content: 'loud input notice',
+      loading: true,
+    });
+    expect(toolCalls[2]).toMatchObject({
+      toolCallId: 'loud_tool',
       loading: false,
     });
-    expect(toolCalls[1]!.content).toContain('loud output notice');
+    expect(toolCalls[2]!.content).toContain('loud output notice');
+  });
+
+  it('emits tool channel messages under the owning agent sessionId', async () => {
+    // Production wires the agent's own notifier, whose session id the agent
+    // supplied at construction; mirror that wiring here.
+    const notifier = new RecordingNotifier(agent);
+    const toolSet = buildToolSet([loudTool], agent, notifier);
+
+    await executeTool(toolSet, 'loud_tool');
+
+    expect(emitted.map(({ sessionId }) => sessionId)).toEqual([
+      agent.sessionId,
+      agent.sessionId,
+      agent.sessionId,
+    ]);
   });
 });
 

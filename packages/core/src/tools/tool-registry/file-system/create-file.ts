@@ -13,6 +13,7 @@ import { createTool } from '../../tool-definition';
 export const createFile = createTool({
   internalName: 'create_file',
   name: 'Create File',
+  acpKind: 'edit',
   description:
     'Creates a new file at the specified absolute path with the given textual content. By default fails if a' +
     ' file already exists at that path; pass `overwrite: true` to replace it. Missing parent directories' +
@@ -35,11 +36,13 @@ export const createFile = createTool({
 
   handle: async ({
     input: { overwrite, createDirectories, path: filePath, content },
+    agent,
   }) => {
     const override = overwrite ?? false;
+    const autoApproved = agent.getConfigValue(ConfigKey.AUTO_APPROVE, false);
 
     const alreadyExists = await existsAsync(filePath);
-    if (alreadyExists && !override) {
+    if (alreadyExists && !override && !autoApproved) {
       return Result.Error(
         `File already exists at ${filePath}. Pass overwrite: true to replace it.`
       );

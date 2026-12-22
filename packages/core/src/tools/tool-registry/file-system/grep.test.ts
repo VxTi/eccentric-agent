@@ -44,7 +44,11 @@ vi.mock('fs/promises', async importOriginal => {
   return fakeNodeFsPromisesModule(actual);
 });
 
-const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
+const channel = new NotifierChannel<ToolChannelParams>(
+  'test',
+  { sessionId: 'test-session' },
+  () => {}
+);
 const signal = new AbortController().signal;
 
 const fixtureDir = '/grep-test';
@@ -127,9 +131,13 @@ async function matchLocations(
 ): Promise<string[]> {
   const result = await grep.handle({
     input: { ...input, directoryPath },
-    channel: new NotifierChannel<ToolChannelParams>('test', () => {}),
+    channel: new NotifierChannel<ToolChannelParams>(
+      'test',
+      { sessionId: 'test-session' },
+      () => {}
+    ),
     signal: new AbortController().signal,
-    agent: 0 as never,
+    agent: { cwd: fixtureDir } as never,
   });
   if (!result.ok) throw new Error(result.error);
   return result.data.data.matches
@@ -144,6 +152,20 @@ describe('grep', () => {
     ).toEqual(['src/nested/a.ts:1', 'src/nested/a.ts:2']);
   });
 
+  it('resolves a relative directoryPath against the agent cwd', async () => {
+    const result = await grep.handle({
+      input: { directoryPath: 'grep-test', pattern: 'alpha' },
+      channel,
+      signal,
+      agent: { cwd: '/' } as never,
+    });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.data.matches).not.toEqual([]);
+    expect(result.data.data.matches[0]!.filePath.startsWith(fixtureDir)).toBe(
+      true
+    );
+  });
+
   it('matches regex metacharacters literally when isRegex is false', async () => {
     expect(
       await matchLocations(fixtureDir, { pattern: 'alpha(1)', isRegex: false })
@@ -155,7 +177,7 @@ describe('grep', () => {
       input: { directoryPath: fixtureDir, pattern: 'alpha(' },
       channel,
       signal,
-      agent: 0 as never,
+      agent: { cwd: fixtureDir } as never,
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -198,7 +220,7 @@ describe('grep', () => {
       },
       channel,
       signal,
-      agent: 0 as never,
+      agent: { cwd: fixtureDir } as never,
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toHaveLength(20);
@@ -210,7 +232,7 @@ describe('grep', () => {
       input: { directoryPath: fixtureDir, pattern: 'alpha', maxResults: 2 },
       channel,
       signal,
-      agent: 0 as never,
+      agent: { cwd: fixtureDir } as never,
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toHaveLength(2);
@@ -226,7 +248,7 @@ describe('grep', () => {
       },
       channel,
       signal,
-      agent: 0 as never,
+      agent: { cwd: fixtureDir } as never,
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toEqual([]);

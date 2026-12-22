@@ -5,6 +5,7 @@ import { createTool } from '../../tool-definition';
 
 export const createTaskList = createTool({
   internalName: 'create_task_list',
+  acpKind: 'other',
   name: 'Create Task List',
   description:
     'Creates a task list that tracks the work required to fulfil the current user request. Use this tool' +

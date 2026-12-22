@@ -14,6 +14,7 @@ const MAX_LINE_DISPLAY_LENGTH = 250;
 
 export const grep = createTool({
   internalName: 'grep',
+  acpKind: 'search',
   name: 'Grep',
   description:
     'Searches the contents of files under a directory for a regular expression (or literal substring with' +
@@ -36,8 +37,8 @@ export const grep = createTool({
     return outputSchema;
   },
 
-  handle({ input, signal }) {
-    return handleGrep(input, signal);
+  handle({ input, signal, agent: { cwd } }) {
+    return handleGrep(input, cwd, signal);
   },
 
   inputToString({ input: { pattern, directoryPath } }) {
@@ -162,6 +163,7 @@ const outputSchema = z.object({
 
 async function handleGrep(
   params: z.infer<typeof inputSchema>,
+  agentCwd: string,
   signal: AbortSignal
 ) {
   const {
@@ -173,7 +175,7 @@ async function handleGrep(
     maxResults,
     outputMode,
   } = params;
-  const cwd = path.resolve(process.cwd(), directoryPath);
+  const cwd = path.resolve(agentCwd, directoryPath);
   const limit = maxResults ?? DEFAULT_MAX_RESULTS;
   const listMatchingFiles = outputMode === 'files_with_matches';
 

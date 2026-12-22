@@ -30,6 +30,14 @@ describe('command suggestions', () => {
     );
   });
 
+  it('offers the TUI-only diff command defined in core', () => {
+    const agent = createAgent();
+
+    expect(getCommandSuggestions(agent).some(c => c.value === 'diff')).toBe(
+      true
+    );
+  });
+
   it('marks active skills with a checkmark before their description', async () => {
     discoverSkillFilesMock.mockResolvedValue([
       makeSkill({ name: 'caveman' }),

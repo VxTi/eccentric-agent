@@ -22,13 +22,6 @@ import {
   resetFakeFs,
 } from '@eccentric-agent/utils/__testutils__/fake-fs';
 
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
-
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const { fakeNodeFsPromisesModule } =
@@ -43,7 +36,11 @@ vi.mock('fs/promises', async importOriginal => {
   return fakeNodeFsPromisesModule(actual);
 });
 
-const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
+const channel = new NotifierChannel<ToolChannelParams>(
+  'test',
+  { sessionId: 'test-session' },
+  () => {}
+);
 const signal = new AbortController().signal;
 
 /**

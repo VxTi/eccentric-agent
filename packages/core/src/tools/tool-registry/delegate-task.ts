@@ -35,6 +35,9 @@ import { webSearch } from './web-search';
 export const delegateTask = createTool({
   internalName: 'delegate_task',
   name: 'Delegate Task',
+  // ACP `think`: the tool orchestrates sub-agents that reason and plan rather
+  // than being a single mechanical operation.
+  acpKind: 'think',
   description:
     'Delegates concrete, self-contained units of work — above all any work that WRITES — to sub-agents' +
     ' that can read, search, edit files and run shell commands. THIS IS THE DEFAULT TOOL FOR ALL' +
@@ -54,7 +57,10 @@ export const delegateTask = createTool({
     ' constraints, and the shape of the expected result. Keep each task small enough for one agent to' +
     ' finish — a batch of three tight tasks beats one vague task. Independent tasks run CONCURRENTLY' +
     ' to save time and tokens; when one task builds on another’s edits or would touch the same files,' +
-    ' chain them with `dependsOn` so they run in order.',
+    ' chain them with `dependsOn` so they run in order. INPUT SHAPE: pass a single object' +
+    ' `{ tasks: [...] }` whose `tasks` value is an array of task objects — never the bare array,' +
+    ' never bare task objects at the top level. Each task object carries the required `name` and' +
+    ' `goal` strings plus optional `dependsOn`, `skills`, and `complexity`.',
 
   get inputSchema() {
     return inputSchema;
@@ -103,7 +109,7 @@ export const delegateTask = createTool({
     const deferredTasksId = `${channel.channelId}-deferred`;
 
     const emitDeferredTasks = (): void =>
-      emitMessage({
+      emitMessage(channel.session, {
         type: MessageType.DEFERRED_TASK,
         id: deferredTasksId,
         deferredTasks: { ...deferredTasks },
@@ -176,6 +182,7 @@ export const delegateTask = createTool({
           if (!task) return;
           const result = await runTaskAgent({
             goal: task.goal,
+            title: task.name,
             channel,
             signal,
             complexity: task.complexity,
@@ -299,10 +306,12 @@ const inputSchema = z.object({
   tasks: z
     .array(taskSpecSchema)
     .describe(
-      'A list of small, self-contained tasks to carry out. Each task is handled by its own capable' +
-        ' agent that can read, search, write files and run shell commands. Independent tasks run' +
-        ' concurrently; use `dependsOn` to order tasks that share files or build on each other’s' +
-        ' edits. Keep each task tight and route it to the cheapest `complexity` tier that suffices.'
+      'An array of task objects, wrapped in the input object as `{ tasks: [...] }`. Each task is' +
+        ' handled by its own capable agent that can read, search, write files and run shell commands.' +
+        ' Every task object requires the `name` and `goal` strings; `dependsOn`, `skills`, and' +
+        ' `complexity` are optional. Independent tasks run concurrently; use `dependsOn` to order' +
+        ' tasks that share files or build on each other’s edits. Keep each task tight and route it' +
+        ' to the cheapest `complexity` tier that suffices.'
     ),
 });
 
@@ -326,6 +335,7 @@ interface TaskAgentRun {
   cwd: string;
   primaryAgent: AgentBase;
   onStatusChange: (status: string) => void;
+  title: string;
 }
 
 async function runTaskAgent({
@@ -337,6 +347,7 @@ async function runTaskAgent({
   cwd,
   primaryAgent,
   onStatusChange,
+  title,
 }: TaskAgentRun): Promise<Result<string, Error>> {
   return new Promise(resolve => {
     const controller = new AbortController();
@@ -352,6 +363,7 @@ async function runTaskAgent({
 
     new SubAgent({
       goal,
+      title,
       onStatusChange,
       callback: result => {
         signal.removeEventListener('abort', abort);

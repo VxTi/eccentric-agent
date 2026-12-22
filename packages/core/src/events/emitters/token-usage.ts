@@ -1,3 +1,4 @@
+import type { SessionRef } from '../../session';
 import {
   emitEvent,
   EventName,
@@ -6,16 +7,22 @@ import {
 } from '../events';
 
 /** Reports response tokens produced since the last reset, as a running sum. */
-export function emitResponseTokensEvent(props: ResponseTokensProps): void {
-  emitEvent(EventName.RESPONSE_TOKENS, props);
+export function emitResponseTokensEvent(
+  session: SessionRef,
+  props: ResponseTokensProps
+): void {
+  emitEvent(EventName.RESPONSE_TOKENS, session.sessionId, props);
 }
 
 /**
  * Reports the current primary context-window occupancy as an absolute
  * snapshot. Consumers replace their stored value rather than accumulating.
  */
-export function emitContextUsageEvent(props: ContextUsageProps): void {
-  emitEvent(EventName.CONTEXT_USAGE, props);
+export function emitContextUsageEvent(
+  session: SessionRef,
+  props: ContextUsageProps
+): void {
+  emitEvent(EventName.CONTEXT_USAGE, session.sessionId, props);
 }
 
 /** Usage of one completed step (LLM call) of an agent. */
@@ -25,8 +32,11 @@ export interface StepUsage {
 }
 
 /** Reports one step's output, added to the running ↓ total across all agents. */
-export function emitResponseStepUsage(usage: StepUsage): void {
-  emitResponseTokensEvent({ output: usage.outputTokens ?? 0 });
+export function emitResponseStepUsage(
+  session: SessionRef,
+  usage: StepUsage
+): void {
+  emitResponseTokensEvent(session, { output: usage.outputTokens ?? 0 });
 }
 
 /**
@@ -36,9 +46,12 @@ export function emitResponseStepUsage(usage: StepUsage): void {
  * reply. Per-step figures must never be summed; each snapshot replaces the
  * previous one.
  */
-export function emitPrimaryStepUsage(usage: StepUsage): void {
-  emitResponseStepUsage(usage);
-  emitContextUsageEvent({
+export function emitPrimaryStepUsage(
+  session: SessionRef,
+  usage: StepUsage
+): void {
+  emitResponseStepUsage(session, usage);
+  emitContextUsageEvent(session, {
     input: usage.inputTokens ?? 0,
     output: usage.outputTokens ?? 0,
   });

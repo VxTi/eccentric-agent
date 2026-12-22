@@ -63,6 +63,7 @@ export function InputRequestDialog(): ReactNode {
       cancellable,
       options,
       channelId,
+      sessionId,
       search,
     },
     setTextInput,
@@ -141,19 +142,26 @@ export function InputRequestDialog(): ReactNode {
 
   const submit = useCallback(
     (response: NonEmptyArray<SelectedInputOptionResult>) => {
-      emitEvent(EventName.INPUT_RESPONSE, response, channelId);
+      // The response echoes the request's session so core matches it back to
+      // the session that asked.
+      emitEvent(EventName.INPUT_RESPONSE, response, channelId, sessionId);
       resetInputRequestState();
     },
-    [channelId, resetInputRequestState]
+    [channelId, sessionId, resetInputRequestState]
   );
 
   // Dismisses without answering: the awaiting caller is settled as cancelled.
   // Interrupting the agent is the caller's decision — e.g. the prompt tool
   // cancels streaming when its request is dismissed — not the dialog's.
   const cancelInputRequest = useCallback(() => {
-    emitEvent(EventName.INPUT_RESPONSE, [{ cancelled: true }], channelId);
+    emitEvent(
+      EventName.INPUT_RESPONSE,
+      [{ cancelled: true }],
+      channelId,
+      sessionId
+    );
     resetInputRequestState();
-  }, [channelId, resetInputRequestState]);
+  }, [channelId, sessionId, resetInputRequestState]);
 
   const handleSubmit = useCallback(() => {
     const response = resolveDialogSelection({

@@ -5,7 +5,13 @@ import { StatusFlag, ReasoningEffort } from '@eccentric-agent/core';
 import { KeyCombination } from '../constants';
 import { openEffortMenu, openModelMenu } from '../input/suggestions';
 import { Color, ellipsize, Position } from '@eccentric-agent/utils';
-import { useAgent, useAgentStatus, useGitInfo, useKeyPress } from '../hooks';
+import {
+  useAgent,
+  useAgentStatus,
+  useGitInfo,
+  useKeyPress,
+  useMinSize,
+} from '../hooks';
 import { TextButton } from './primitives/text-button';
 import { DotSeparator } from './primitives/separator';
 import { QueuedMessages } from './queued-messages';
@@ -108,11 +114,21 @@ function GitInfo() {
 
   return (
     <Box gap={1}>
-      <Text color={Color.DISABLED_FG}>{repoName}</Text>
+      <ProjectName repoName={repoName} />
       <DotSeparator shape="circle" />
       <Text>{ellipsize(currentBranch, 50, Position.END)}</Text>
     </Box>
   );
+}
+
+function ProjectName({ repoName }: { repoName: string }) {
+  const { width: fitsFullWidth } = useMinSize({ width: 80 });
+
+  const text = fitsFullWidth
+    ? repoName
+    : ellipsize(repoName, 24, Position.MIDDLE);
+
+  return <Text color={Color.DISABLED_FG}>{text}</Text>;
 }
 
 function getReasoningEffortIdx(reasoningEffort: ReasoningEffort) {

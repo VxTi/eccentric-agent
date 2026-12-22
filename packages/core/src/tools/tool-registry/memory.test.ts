@@ -14,7 +14,9 @@ const configDiscovery = vi.hoisted(() => ({
   userDir: undefined as string | undefined,
 }));
 
-vi.mock('../../config/discovery', async () => {
+vi.mock('../../config/discovery', async importOriginal => {
+  const actual =
+    await importOriginal<typeof import('../../config/discovery')>();
   const { existsSync } = await import('node:fs');
   const memoryPathIn = (dir: string | undefined) => {
     if (dir === undefined) return undefined;
@@ -22,6 +24,7 @@ vi.mock('../../config/discovery', async () => {
     return existsSync(filePath) ? filePath : undefined;
   };
   return {
+    ...actual,
     getMemoryFilePaths: (cwd: string) =>
       cwd === configDiscovery.baseDir
         ? {
@@ -36,13 +39,6 @@ vi.mock('../../config/discovery', async () => {
           ? `${configDiscovery.baseDir}/MEMORY.md`
           : `${cwd}/.agents/MEMORY.md`,
   };
-});
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
 });
 
 vi.mock('node:fs/promises', async importOriginal => {

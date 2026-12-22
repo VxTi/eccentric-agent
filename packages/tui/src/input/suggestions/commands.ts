@@ -1,5 +1,8 @@
 import {
   AppView,
+  Command,
+  CommandAvailability,
+  getAgentCommands,
   type Agent,
   ReasoningEffort,
   ConfigKey,
@@ -18,27 +21,6 @@ import { isNil } from '@vxti/typed';
 import { clearMessages, exitApp, store } from '../../state';
 import { MessageType, ellipsize, Position } from '@eccentric-agent/utils';
 
-const SUPPORTED_COMMANDS = [
-  { value: 'clear', description: 'Clears the context window' },
-  {
-    value: 'compact',
-    description: 'Summarizes the conversation to free context window space',
-  },
-  {
-    value: 'diff',
-    description: 'Shows a rich diff of the files changed this session',
-  },
-  { value: 'effort', description: 'Cycles the reasoning effort level' },
-  { value: 'quit', description: 'Exits the agent' },
-  { value: 'model', description: 'Selects the model used for inference' },
-  { value: 'mcp', description: 'Shows loaded MCP servers and their tools' },
-  {
-    value: 'lsp',
-    description: 'Shows active and available language servers',
-  },
-  { value: 'system-prompt', description: 'Prints the current system prompt' },
-] as const satisfies Suggestion[];
-
 const SKILL_ACTIVE_MARKER = '✓';
 
 function buildSkillDescription(skill: StatefulAgentSkill): string {
@@ -49,17 +31,28 @@ function buildSkillDescription(skill: StatefulAgentSkill): string {
 }
 
 export function getCommandSuggestions(agent: Agent): Suggestion[] {
-  const builtIn: Suggestion[] = [...SUPPORTED_COMMANDS];
-  const skills: Suggestion[] = agent.skills.map(s => ({
-    value: s.name,
-    ...(s.inclusion === SkillInclusion.ALWAYS
-      ? {
-          disabled: true,
-          disabledReason: 'This skill is always enabled',
-        }
-      : {}),
-    description: buildSkillDescription(s),
-  }));
+  // Skills are built below with TUI-specific state (active marker, disabled
+  // reason), so only the built-in commands come from core.
+  const builtIn: Suggestion[] = getAgentCommands(agent, CommandAvailability.TUI)
+    .filter(command => command.type === 'command')
+    .map(command => ({
+      value: command.name,
+      description: command.description,
+    }));
+  const skills: Suggestion[] = agent.skills.map(s => {
+    const base = {
+      value: s.name,
+      description: buildSkillDescription(s),
+    };
+
+    if (s.inclusion === SkillInclusion.ALWAYS)
+      return {
+        ...base,
+        disabled: true,
+        disabledReason: 'This skill is always enabled',
+      };
+    return base;
+  });
   const byName = (a: Suggestion, b: Suggestion) =>
     a.value.localeCompare(b.value);
 
@@ -72,6 +65,7 @@ export function getCommandSuggestions(agent: Agent): Suggestion[] {
 
 export function openEffortMenu(agent: Agent) {
   void requestUserInput({
+    session: agent,
     title: 'Reasoning effort',
     description:
       'Select the reasoning effort level to use for subsequent requests.',
@@ -88,7 +82,7 @@ export function openEffortMenu(agent: Agent) {
     }
 
     agent.setConfigValue(ConfigKey.REASONING_EFFORT, result.value);
-    emitMessage({
+    emitMessage(agent, {
       type: MessageType.GENERIC,
       content: `Reasoning effort set to \`${result.value}\``,
     });
@@ -97,6 +91,7 @@ export function openEffortMenu(agent: Agent) {
 
 export function openModelMenu(agent: Agent) {
   void requestUserInput({
+    session: agent,
     title: 'Model',
     description: 'Select the model to use for subsequent requests.',
     options: getModelCatalog().map(model => ({
@@ -113,7 +108,7 @@ export function openModelMenu(agent: Agent) {
       return;
     }
     agent.model = result.value;
-    emitMessage({
+    emitMessage(agent, {
       type: MessageType.GENERIC,
       // A catalog entry's `id` is a provider model-id string, though the
       // `LanguageModel` union also admits model instances.
@@ -131,41 +126,41 @@ export async function processCommand(command: string, agent: Agent) {
   const dispatch = store.dispatch;
 
   switch (command) {
-    case 'clear': {
+    case Command.CLEAR: {
       agent.clear();
       dispatch(clearMessages());
-      emitResponseTokensEvent({ output: 0, reset: true });
-      emitContextUsageEvent({ input: 0, output: 0 });
+      emitResponseTokensEvent(agent, { output: 0, reset: true });
+      emitContextUsageEvent(agent, { input: 0, output: 0 });
       break;
     }
-    case 'compact':
+    case Command.COMPACT:
       void agent.compact();
       break;
-    case 'diff': {
+    case Command.DIFF: {
       requestAppView(AppView.DIFF);
       break;
     }
-    case 'effort':
+    case Command.EFFORT:
       openEffortMenu(agent);
       break;
-    case 'model':
+    case Command.MODEL:
       openModelMenu(agent);
       break;
-    case 'mcp': {
+    case Command.MCP: {
       requestAppView(AppView.MCP_OVERVIEW);
       break;
     }
-    case 'lsp': {
+    case Command.LSP: {
       requestAppView(AppView.LSP_OVERVIEW);
       break;
     }
-    case 'exit':
-    case 'quit': {
+    case Command.QUIT:
+    case 'exit': {
       exitApp();
       break;
     }
-    case 'system-prompt':
-      emitMessage({
+    case Command.SYSTEM_PROMPT:
+      emitMessage(agent, {
         type: MessageType.GENERIC,
         content: `Here is the system prompt:\n\n${await agent.getSystemPrompt()}`,
       });
@@ -176,7 +171,7 @@ export async function processCommand(command: string, agent: Agent) {
       );
 
       if (isNil(skill)) {
-        emitMessage({
+        emitMessage(agent, {
           type: MessageType.ASSISTANT,
           content: `Unable to load skill \`${command}\``,
         });
@@ -184,13 +179,13 @@ export async function processCommand(command: string, agent: Agent) {
       }
       if (isActiveSkill(skill)) {
         agent.deactivateSkill(skill.name);
-        emitMessage({
+        emitMessage(agent, {
           type: MessageType.ASSISTANT,
           content: `Deactivated skill \`${command}\``,
         });
         return;
       }
-      emitMessage({
+      emitMessage(agent, {
         type: MessageType.ASSISTANT,
         content: `Using skill \`${command}\``,
       });

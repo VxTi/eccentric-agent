@@ -5,19 +5,24 @@ import { createTool } from '../tool-definition';
 
 export const saveMemory = createTool({
   internalName: 'save_memory',
+  acpKind: 'other',
   name: 'Save memory',
   description:
     'Saves a durable, reusable memory about the user, this project, or their' +
-    ' workflow, given a short `title` and a one-sentence `summary`. Use this' +
-    ' when the user states a preference, a standing instruction, a fact about' +
-    ' the project or environment, or anything worth recalling in later' +
-    ' conversations. If a memory with the same title already exists, it is' +
-    ' updated in place — the summary replaces the previous one — so use this' +
-    ' to correct or refresh a stale memory instead of inventing a new title.' +
-    " Memories are saved at project level unless `scope` is set to 'user'; a" +
-    ' save with a different scope also removes the stale copy from the old' +
-    " level's file. Do NOT use it for transient conversation state — things" +
-    ' already in the current exchange, scratch notes, or one-off task details.',
+    ' workflow. Memories must stay true weeks from now: preferences,' +
+    ' standing instructions, environment facts, architectural decisions.' +
+    ' Write terse — one plain sentence in `summary`, no narration, no' +
+    ' step-by-step detail, no code or file contents. Do NOT save anything' +
+    ' transient or fast-changing: current task progress, errors or output' +
+    ' just seen, things already visible in the conversation, open questions,' +
+    ' or state that will differ next session (branches, versions, pending' +
+    ' todos, WIP). If in doubt, do not save. If a memory with the same title' +
+    ' already exists, it is updated in place — the summary replaces the' +
+    ' previous one — so refresh an existing memory instead of inventing a' +
+    ' near-duplicate title. Memories are saved at project level unless' +
+    " `scope` is set to 'user'; a save with a different scope also removes" +
+    " the stale copy from the old level's file. Use 'user' only for facts" +
+    ' that must apply globally.',
 
   get inputSchema() {
     return inputSchema;
@@ -44,12 +49,17 @@ const inputSchema = z.object({
   title: z
     .string()
     .min(1)
-    .describe('A short, stable name for the memory, used to update it later.'),
+    .describe(
+      'A short, stable name for the memory, used to update it later. ' +
+        'Name the topic, not the moment.'
+    ),
   summary: z
     .string()
     .min(1)
     .describe(
-      'One sentence carrying the fact, instruction, or preference to remember.'
+      'One plain, to-the-point sentence stating the fact, instruction, or ' +
+        'preference. Only what will still be true next session — never ' +
+        'transient conversation state or fast-changing details.'
     ),
   scope: z
     .enum(ConfigScope)

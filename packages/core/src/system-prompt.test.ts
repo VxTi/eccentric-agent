@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolve } from 'node:path';
 import { makeSkill } from './__testutils__/agent-fixtures';
 import { SkillInclusion } from './skills/model';
 import type { MCP } from './mcp/mcp';
@@ -9,7 +10,7 @@ import {
 } from './system-prompt';
 
 const fsMock = vi.hoisted(() => ({
-  glob: vi.fn<() => Iterable<string>>(),
+  readdir: vi.fn<() => Promise<string[]>>(),
   readFileSync: vi.fn(),
 }));
 
@@ -19,11 +20,32 @@ vi.mock('node:fs', async importOriginal => {
     ...actual,
     default: {
       ...actual,
-      promises: { ...actual.promises, glob: fsMock.glob },
+      promises: { ...actual.promises, readdir: fsMock.readdir },
       readFileSync: fsMock.readFileSync,
     },
   };
 });
+
+const lspMock = vi.hoisted(() => ({
+  discoverLspServers: vi.fn(),
+  isServerAvailable: vi.fn<() => boolean>(),
+}));
+
+vi.mock('./lsp', () => ({
+  discoverLspServers: lspMock.discoverLspServers,
+  isServerAvailable: lspMock.isServerAvailable,
+}));
+
+const configuredLspServer = {
+  name: 'gopls',
+  definition: {
+    name: 'gopls',
+    command: 'gopls',
+    args: [],
+    sourcePath: 'builtin',
+  },
+  sourcePath: 'builtin',
+};
 
 const alwaysSkill = makeSkill({
   name: 'always-skill',
@@ -37,9 +59,17 @@ const autoSkill = makeSkill({
 const fakeCwd = '/nonexistent/eccentric-system-prompt-test';
 
 beforeEach(() => {
-  fsMock.glob.mockReset();
+  fsMock.readdir.mockReset();
   fsMock.readFileSync.mockReset();
-  fsMock.glob.mockReturnValue([]);
+  fsMock.readdir.mockResolvedValue([]);
+  lspMock.discoverLspServers.mockReset();
+  lspMock.isServerAvailable.mockReset();
+  lspMock.discoverLspServers.mockResolvedValue({
+    servers: [],
+    failures: [],
+    disabled: [],
+  });
+  lspMock.isServerAvailable.mockReturnValue(false);
 });
 
 describe('constructSystemPrompt', () => {
@@ -71,7 +101,7 @@ describe('constructSystemPrompt', () => {
   });
 
   it('embeds the content of a discovered agent file', async () => {
-    fsMock.glob.mockReturnValue(['AGENTS.md']);
+    fsMock.readdir.mockResolvedValue(['AGENTS.md']);
     fsMock.readFileSync.mockReturnValue('# Project instructions');
 
     const prompt = await constructSystemPrompt({
@@ -81,11 +111,27 @@ describe('constructSystemPrompt', () => {
       skills: [],
     });
 
-    expect(fsMock.glob).toHaveBeenCalledWith(
-      expect.stringContaining('AGENTS'),
-      expect.objectContaining({ cwd: fakeCwd })
-    );
+    expect(fsMock.readdir).toHaveBeenCalledWith(fakeCwd, {
+      recursive: true,
+    });
     expect(prompt).toContain('# Project instructions');
+  });
+
+  it('reads the discovered agent file relative to the agent cwd, not the process cwd', async () => {
+    fsMock.readdir.mockResolvedValue(['AGENTS.md']);
+    fsMock.readFileSync.mockReturnValue('# Project instructions');
+
+    await constructSystemPrompt({
+      mcpServers: [],
+      cwd: fakeCwd,
+      gitIgnore: new Set(),
+      skills: [],
+    });
+
+    expect(fsMock.readFileSync).toHaveBeenCalledWith(
+      resolve(fakeCwd, 'AGENTS.md'),
+      'utf-8'
+    );
   });
 });
 
@@ -222,6 +268,58 @@ describe('constructSystemPrompt tool preference', () => {
 
     expect(prompt).toContain('prefer the regular tools');
     expect(prompt).not.toContain('prefer the JetBrains MCP tools');
+  });
+});
+
+describe('constructSystemPrompt LSP steer', () => {
+  const promptProps = {
+    cwd: fakeCwd,
+    gitIgnore: new Set<string>(),
+    skills: [],
+  };
+
+  it('steers symbol lookup toward the lsp tool when a language server is available', async () => {
+    lspMock.discoverLspServers.mockResolvedValue({
+      servers: [configuredLspServer],
+      failures: [],
+      disabled: [],
+    });
+    lspMock.isServerAvailable.mockReturnValue(true);
+
+    const prompt = await constructSystemPrompt({
+      ...promptProps,
+      mcpServers: [],
+    });
+
+    expect(prompt).toContain('prefer the `lsp` tool');
+    expect(prompt).toContain('over\n  text search and whole-file reads');
+  });
+
+  it('keeps tool-agnostic guidance when no language server is discovered', async () => {
+    const prompt = await constructSystemPrompt({
+      ...promptProps,
+      mcpServers: [],
+    });
+
+    expect(prompt).not.toContain('prefer the `lsp` tool');
+    expect(prompt).toContain('Pick the narrowest tool for the job');
+  });
+
+  it('keeps tool-agnostic guidance when the language server command is missing', async () => {
+    lspMock.discoverLspServers.mockResolvedValue({
+      servers: [configuredLspServer],
+      failures: [],
+      disabled: [],
+    });
+    lspMock.isServerAvailable.mockReturnValue(false);
+
+    const prompt = await constructSystemPrompt({
+      ...promptProps,
+      mcpServers: [],
+    });
+
+    expect(prompt).not.toContain('prefer the `lsp` tool');
+    expect(prompt).toContain('Pick the narrowest tool for the job');
   });
 });
 

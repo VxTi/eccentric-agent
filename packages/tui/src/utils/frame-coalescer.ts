@@ -1,5 +1,8 @@
 import { isNil } from '@vxti/typed';
 
+// Deltas flush at most once per frame; matches the `maxFps: 60` Ink render cap in main.tsx.
+export const FRAME_INTERVAL_MS = Math.ceil(1000 / 60);
+
 interface CoalescerOptions<T> {
   intervalMs: number;
   empty: T;

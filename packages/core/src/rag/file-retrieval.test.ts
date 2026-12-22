@@ -9,13 +9,6 @@ import {
   retrieveFileExcerpts,
 } from './file-retrieval';
 
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
-
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   const { fakeNodeFsPromisesModule } =
@@ -283,6 +276,7 @@ describe('retrieveFileExcerpts', () => {
     expect(excerpt!.startsWith('<attached-file-context>\n')).toBe(true);
     expect(excerpt!.endsWith('\n</attached-file-context>')).toBe(true);
     expect(excerpt).toContain("not part of the user's written message");
+    expect(excerpt).toContain('Their usage is described in the system prompt.');
   });
 
   it('numbers chunk lines with the real file line numbers', async () => {

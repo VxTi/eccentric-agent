@@ -99,11 +99,12 @@ function mergeTotals(
 
 /**
  * Collapse the message at `index` into the preceding message when both are
- * completed tool-call messages, replacing the pair with a single aggregate
+ * absorbable tool-call messages, replacing the pair with a single aggregate
  * line ("N tool calls — …"). Messages still loading stay expanded so the
- * spinner and the running tool remain visible. Completed tool calls that
- * directly follow the merged group — typically kept separate while an
- * intermediate call was still loading — are absorbed into it as well.
+ * spinner and the running tool remain visible. When the predecessor is not
+ * absorbable — still loading, failed, non-collapsable, or not a tool call —
+ * the message instead absorbs the completed tool calls following it, so
+ * calls that complete out of order still end up in one group.
  * Mutates `messages` in place; with an immer draft this still registers as a
  * state update.
  */
@@ -112,44 +113,38 @@ export function collapseCompletedToolCalls(
   index: number
 ): void {
   const message = messages[index];
-  if (index === 0 || !isCompletedToolCall(message)) return;
+  if (index === 0 || !isAbsorbableToolCall(message)) return;
 
   const previous = messages[index - 1];
-  if (!isCompletedToolCall(previous)) {
-    return;
+  const mergesBackward = isAbsorbableToolCall(previous);
+  const head = mergesBackward ? previous : message;
+  const headIndex = mergesBackward ? index - 1 : index;
+
+  let collapsed = getCollapsedToolCalls(message);
+  if (mergesBackward) {
+    collapsed = mergeTotals(getCollapsedToolCalls(previous), collapsed);
   }
-
-  const failure = previous.failure === true || message.failure === true;
-  if (failure) return;
-
-  const prevCall = previous.toolCallId;
-  const msgCall = message.toolCallId;
-
-  if (!isCollapsableTool(prevCall) || !isCollapsableTool(msgCall)) return;
-
-  let collapsed = mergeTotals(
-    getCollapsedToolCalls(previous),
-    getCollapsedToolCalls(message)
-  );
-  let last = index;
   let tail = message;
-  let next = messages[last + 1];
+  let lastIndex = index;
+  let next = messages[lastIndex + 1];
   while (isAbsorbableToolCall(next)) {
     collapsed = mergeTotals(collapsed, getCollapsedToolCalls(next));
     tail = next;
-    last++;
-    next = messages[last + 1];
+    lastIndex++;
+    next = messages[lastIndex + 1];
   }
 
-  messages[index - 1] = {
+  if (lastIndex === headIndex) return;
+
+  messages[headIndex] = {
     type: MessageType.TOOL_CALL,
-    id: previous.id,
+    id: head.id,
     loading: false,
     toolCallId: tail.toolCallId,
     collapsed,
     content: formatCollapsedToolCalls(collapsed),
   };
-  messages.splice(index, last - index + 1);
+  messages.splice(headIndex + 1, lastIndex - headIndex);
 }
 
 function formatCollapsedToolCalls(collapsed: CollapsedToolCalls): string {
@@ -170,11 +165,15 @@ export function makeDiffMessagePart(
   before: string,
   after: string
 ): DiffMessagePart {
-  return makeDiffMessagePartFromRows(
-    filePath,
-    generateSideBySideDiff(before, after),
-    { previous: lineCount(before), current: lineCount(after) }
-  );
+  return {
+    ...makeDiffMessagePartFromRows(
+      filePath,
+      generateSideBySideDiff(before, after),
+      { previous: lineCount(before), current: lineCount(after) }
+    ),
+    oldText: before,
+    newText: after,
+  };
 }
 
 export function makeDiffMessagePartFromRows(
@@ -184,6 +183,7 @@ export function makeDiffMessagePartFromRows(
 ): DiffMessagePart {
   return {
     type: MessagePartType.DIFF,
+    path: filePath,
     rows,
     lineCounts,
     language: diffLanguageForFile(filePath),

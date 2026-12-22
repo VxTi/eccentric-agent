@@ -1,7 +1,5 @@
-import { statSync } from 'node:fs';
+import { chmodSync, statSync } from 'node:fs';
 import * as esbuild from 'esbuild';
-
-const OUTFILE = './dist/index.js';
 
 const DEV_PACKAGES = ['react-devtools-core'];
 
@@ -22,17 +20,50 @@ const excludeDevPackages: esbuild.Plugin = {
 // CJS dependencies call require() for node built-ins, which is undefined in an
 // ESM bundle; provide it via createRequire.
 const cjsInteropBanner = "import { createRequire } from 'module'; const require = createRequire(import.meta.url);";
+const nodeExecutableHeader = '#!/usr/bin/env node'
 
-await esbuild.build({
-  entryPoints: ['./packages/tui/src/main.tsx'],
-  bundle: true,
-  minify: true,
-  platform: 'node',
-  format: 'esm',
-  outfile: OUTFILE,
-  banner: { js: cjsInteropBanner },
-  plugins: [excludeDevPackages],
-});
+interface Bundle {
+  entryPoint: string;
+  outfile: string;
+  banner: string;
+}
 
-const { size } = statSync(OUTFILE);
-console.log(`Build complete: ${OUTFILE} (${(size / 1024 / 1024).toFixed(2)} MB)`);
+const bundles: Bundle[] = [
+  {
+    // The TUI entry is launched as a bare binary via its package.json `bin`
+    // entry (`eca`), so it must carry its own shebang.
+    entryPoint: './packages/tui/src/main.tsx',
+    outfile: './dist/index.js',
+    banner: `${nodeExecutableHeader}\n${cjsInteropBanner}`,
+  },
+  {
+    // The ACP stdio entry is launched as a bare binary by IDEs, so it must
+    // carry its own shebang.
+    entryPoint: './packages/acp/src/serve.ts',
+    outfile: './packages/acp/dist/acp.js',
+    banner: `${nodeExecutableHeader}\n${cjsInteropBanner}`,
+  },
+];
+
+await Promise.all(
+  bundles.map(async ({ entryPoint, outfile, banner }) => {
+    await esbuild.build({
+      entryPoints: [entryPoint],
+      bundle: true,
+      minify: true,
+      platform: 'node',
+      format: 'esm',
+      outfile,
+      banner: { js: banner },
+      plugins: [excludeDevPackages],
+    });
+    // IDEs launch the bundles through their shebang, which requires the exec bit.
+    chmodSync(outfile, 0o755);
+
+    const { size } = statSync(outfile);
+    console.log(
+      `Build complete: ${outfile} (${(size / 1024 / 1024).toFixed(2)} MB)`
+    );
+  })
+);
+

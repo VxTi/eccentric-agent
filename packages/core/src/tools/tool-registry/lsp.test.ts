@@ -37,13 +37,6 @@ vi.mock('fs/promises', async importOriginal => {
   return fakeNodeFsPromisesModule(actual);
 });
 
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
-
 vi.mock('fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
   const { fakeNodeFsModule } =
@@ -56,7 +49,11 @@ const FILE_PATH = `${FIXTURE_DIR}/src/sample.ts`;
 const SOURCE = 'const alpha = 1;\nconst beta = alpha;\n';
 const URI = `file://${FILE_PATH}`;
 
-const channel = new NotifierChannel<ToolChannelParams>('test', () => {});
+const channel = new NotifierChannel<ToolChannelParams>(
+  'test',
+  { sessionId: 'test-session' },
+  () => {}
+);
 const signal = new AbortController().signal;
 
 interface FakeServer {

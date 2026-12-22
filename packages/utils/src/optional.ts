@@ -1,9 +1,13 @@
 import { isObject } from 'lodash-es';
 
 export interface Optional<T> {
-  hasValue(): this is Optional<T> & { value(): T };
+  hasValue(): this is ValidatedOptional<T>;
   // Always present, but requires `hasValue` check
   value?(): T;
+}
+
+interface ValidatedOptional<T> extends Optional<T> {
+  value(): T;
 }
 
 export type AsyncOptional<T> = Promise<Optional<T>>;
@@ -13,7 +17,7 @@ type UnwrappedOptional<T> =
 
 export function optional<T>(value?: T): Optional<T> {
   return {
-    hasValue: (): this is Optional<T> & { value(): T } => value !== undefined,
+    hasValue: (): this is ValidatedOptional<T> => value !== undefined,
     value: () => {
       if (value === undefined) throw new Error('Optional value is undefined');
       return value;

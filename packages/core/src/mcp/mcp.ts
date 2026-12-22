@@ -1,4 +1,3 @@
-import type { mcp } from './types';
 import {
   getErrorMessage,
   type PromiseResult,
@@ -17,14 +16,20 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { isNil } from '@vxti/typed';
 import { first } from 'lodash-es';
 import { EventEmitter } from 'node:events';
+import { AgentMetadata } from '../constants';
 import { debug } from '../events';
+import type { SessionRef } from '../session';
 import {
   discoverMcpConfigs,
   emitFailedConfigs,
   type DisabledMcpConfig,
   type McpInitFailure,
 } from './discovery';
-import { McpUrlTransport } from './models';
+import {
+  type McpServerCommandConfig,
+  type McpServerConfig,
+  McpUrlTransport,
+} from './models';
 import { LocalFileOAuthProvider } from './oauth-provider';
 
 export type McpTool = PromiseResult<
@@ -36,7 +41,8 @@ const CONNECT_TIMEOUT_MS = 30_000;
 
 export async function loadMcpConfig(
   cwd: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  session: SessionRef
 ): Promise<{
   servers: MCP[];
   failures: McpInitFailure[];
@@ -58,12 +64,12 @@ export async function loadMcpConfig(
     }
   }
 
-  emitFailedConfigs(failures);
+  emitFailedConfigs(session, failures);
   return { servers: mcpList, failures, disabled };
 }
 
 interface McpParams {
-  config: mcp.Config;
+  config: McpServerConfig;
   name: string;
   sourcePath: string;
   client: Client;
@@ -120,7 +126,7 @@ export class MCP extends EventEmitter {
 
   static async create(
     name: string,
-    config: mcp.Config,
+    config: McpServerConfig,
     sourcePath: string,
     signal: AbortSignal
   ): Promise<Result<MCP, unknown>> {
@@ -147,7 +153,7 @@ export class MCP extends EventEmitter {
   }
 
   private static async makeStdioTransport(
-    config: mcp.CommandConfig,
+    config: McpServerCommandConfig,
     signal: AbortSignal
   ): Promise<{ client: Client; transport: StdioClientTransport }> {
     const transport = new StdioClientTransport({
@@ -156,15 +162,23 @@ export class MCP extends EventEmitter {
       env: config.env,
       stderr: 'ignore',
     });
-    const client = new Client({ name: 'eccentric-agent', version: '1.0.0' });
+    const client = this.makeClient();
     await connectClient(client, transport, signal);
 
     return { client, transport };
   }
 
+  private static makeClient(): Client {
+    return new Client({
+      name: AgentMetadata.NAME,
+      title: AgentMetadata.TITLE,
+      version: AgentMetadata.VERSION,
+    });
+  }
+
   private static async makeTransport(
     name: string,
-    config: mcp.Config,
+    config: McpServerConfig,
     signal: AbortSignal
   ): Promise<{
     client: Client;
@@ -193,7 +207,7 @@ export class MCP extends EventEmitter {
             authProvider,
             fetch: fetchWithHeaders,
           });
-    const client = new Client({ name: 'eccentric-agent', version: '1.0.0' });
+    const client = this.makeClient();
     try {
       await connectClient(client, transport, signal);
     } catch (err) {
@@ -211,14 +225,14 @@ export class MCP extends EventEmitter {
       debug(`[MCP ${name}] received OAuth code, exchanging for tokens...`);
       try {
         await transport.finishAuth(code);
-      } catch (exchangeErr) {
+      } catch (exchangeError) {
         debug(
           `[MCP ${name}] token exchange failed:`,
-          exchangeErr instanceof Error
-            ? (exchangeErr.stack ?? exchangeErr.message)
-            : exchangeErr
+          exchangeError instanceof Error
+            ? (exchangeError.stack ?? exchangeError.message)
+            : exchangeError
         );
-        throw exchangeErr;
+        throw exchangeError;
       }
       debug(`[MCP ${name}] tokens saved, reconnecting...`);
 
@@ -233,10 +247,7 @@ export class MCP extends EventEmitter {
               protocolVersion,
               authProvider,
             });
-      const retryClient = new Client({
-        name: 'eccentric-agent',
-        version: '1.0.0',
-      });
+      const retryClient = this.makeClient();
       await connectClient(retryClient, retryTransport, signal);
       debug(`[MCP ${name}] authenticated and connected.`);
       return {
@@ -290,7 +301,7 @@ export async function connectClient(
 
 function resolveOAuthConfig(
   mcpName: string,
-  config: mcp.Config
+  config: McpServerConfig
 ): LocalFileOAuthProvider | undefined {
   if (!config.oauth?.enabled) return undefined;
 

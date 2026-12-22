@@ -5,7 +5,7 @@ import {
   resetFakeFs,
 } from '@eccentric-agent/utils/__testutils__/fake-fs';
 import { stubMessaging } from '../__testutils__/messaging-mock';
-import type { mcp } from './types';
+import { type McpServerCommandConfig, type McpServerUrlConfig } from './models';
 
 const testCwd = '/project';
 const mcpFilePath = path.join(testCwd, '.agents', 'mcp.json');
@@ -22,13 +22,6 @@ vi.mock('../config/discovery', () => ({
 }));
 
 vi.mock('../events/emitters/messaging', () => stubMessaging(emitted));
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -125,7 +118,7 @@ describe('discoverMcpConfigs', () => {
     const { configs } = await discoverMcpConfigs(testCwd);
 
     const byName = new Map(
-      configs.map(config => [config.name, config.config as mcp.UrlConfig])
+      configs.map(config => [config.name, config.config as McpServerUrlConfig])
     );
     expect([...byName.keys()].sort()).toEqual(['shared', 'userOnly']);
     expect(byName.get('shared')?.url).toBe('https://project.example.com/mcp');
@@ -203,7 +196,7 @@ describe('discoverMcpConfigs', () => {
     const {
       configs: [config],
     } = await discoverMcpConfigs(testCwd);
-    const commandConfig = config!.config as mcp.CommandConfig;
+    const commandConfig = config!.config as McpServerCommandConfig;
 
     expect(commandConfig.args).toEqual([
       '--figma-api-key=probe-secret',
@@ -239,7 +232,7 @@ describe('discoverMcpConfigs', () => {
     const {
       configs: [config],
     } = await discoverMcpConfigs(testCwd);
-    const urlConfig = config!.config as mcp.UrlConfig;
+    const urlConfig = config!.config as McpServerUrlConfig;
 
     expect(urlConfig.headers).toEqual({ Authorization: 'Bearer probe-secret' });
     expect(urlConfig.oauth).toEqual({

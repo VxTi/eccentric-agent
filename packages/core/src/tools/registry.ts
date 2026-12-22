@@ -23,3 +23,5 @@ export const toolRegistry = [
   screenCapture,
   ...subAgentTools,
 ];
+
+export type InternalToolName = (typeof toolRegistry)[number]['internalName'];

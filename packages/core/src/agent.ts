@@ -36,9 +36,14 @@ import {
   HookType,
   StatusFlag,
 } from './agent-base';
-import { contextCompactionNotice } from './context-compaction';
+import {
+  contextCompactionNotice,
+  generateConversationSummary,
+} from './context-compaction';
 import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
 import { toolRegistry } from './tools/registry';
+import type { SessionMcpServer } from './mcp/registry';
+import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
 
 const STREAMING_LINES_PER_SECOND = 10;
 const STREAMING_LINES_INTERVAL_MS = 1000 / STREAMING_LINES_PER_SECOND;
@@ -61,6 +66,7 @@ interface AgentProps {
   cwd: string;
   gitIgnore?: Set<string>;
   sessionId?: string;
+  mcpServers?: SessionMcpServer[];
 }
 
 export class Agent extends AgentBase {
@@ -68,16 +74,18 @@ export class Agent extends AgentBase {
   // tearing down the process, which the app-lifetime signal does.
   private readonly _messageQueue: Queue<QueuedMessage> =
     new Queue<QueuedMessage>();
-  public readonly sessionId: string;
+
+  private _conversationSummary: Nullable<string>;
+  private _conversationSummaryController = new AbortController();
 
   public constructor({
-    sessionId,
+    sessionId = uuid(),
     signal,
     gitIgnore = new Set(),
     cwd,
+    mcpServers,
   }: AgentProps) {
-    super({ signal, cwd, toolset: {} });
-    this.sessionId = sessionId ?? uuid();
+    super({ signal, cwd, sessionId, toolset: {}, mcpServers });
     this._toolset = makeToolSet(
       toolRegistry,
       this._notifier,
@@ -103,6 +111,13 @@ export class Agent extends AgentBase {
     this.clearContext();
     this.clearMessageQueue();
     this.status.clear(StatusFlag.STREAMING);
+    this._conversationSummary = undefined;
+    this._conversationSummaryController.abort();
+    this._conversationSummaryController = new AbortController();
+  }
+
+  public get conversationSummary(): Nullable<string> {
+    return this._conversationSummary;
   }
 
   /**
@@ -206,6 +221,11 @@ export class Agent extends AgentBase {
       });
     }
 
+    // Response messages of steps the SDK has already finished. Committed when
+    // the turn is interrupted so a resumed turn continues from their tool
+    // results instead of replaying the calls; unused on a clean finish.
+    const finishedStepMessages: ModelMessage[] = [];
+
     try {
       const result = streamText({
         allowSystemInMessages: true,
@@ -225,7 +245,10 @@ export class Agent extends AgentBase {
         }),
         reasoning: this.reasoningEffort,
         tools: this._toolset,
-        onStepEnd: step => emitPrimaryStepUsage(step.usage),
+        onStepEnd: step => {
+          emitPrimaryStepUsage(this, step.usage);
+          finishedStepMessages.push(...step.response.messages);
+        },
         onStepStart: () => {},
         stopWhen: isLoopFinished(),
         onError: ({ error }) => {
@@ -246,10 +269,10 @@ export class Agent extends AgentBase {
 
       await this.handleResponseStream(result.stream);
 
-      // Interrupted: the partial turn is discarded rather than committed to
-      // the context, so the next message starts from the last full response.
+      // Interrupted: finished steps are committed so a resumed turn continues
+      // from their tool results; text that was still streaming is discarded.
       if (controller.signal.aborted) {
-        this.finishInterruptedTurn();
+        this.finishInterruptedTurn(finishedStepMessages);
         return;
       }
 
@@ -261,6 +284,10 @@ export class Agent extends AgentBase {
       // The final step's occupancy snapshot was already emitted by
       // `onStepEnd`, which fires for every step including the last one.
       await this.compactContextIfOverloaded(finalStep.usage, controller.signal);
+
+      if (isNil(this._conversationSummary)) {
+        this.generateConversationSummaryDeferred();
+      }
     } catch (err: unknown) {
       this.status.update({
         clear: [StatusFlag.STREAMING],
@@ -268,7 +295,7 @@ export class Agent extends AgentBase {
       });
 
       if (controller.signal.aborted) {
-        this.finishInterruptedTurn();
+        this.finishInterruptedTurn(finishedStepMessages);
         return;
       }
 
@@ -280,12 +307,25 @@ export class Agent extends AgentBase {
       return;
     } finally {
       this._requestController = undefined;
+      this.status.clear(StatusFlag.STREAMING);
     }
-
-    this.status.clear(StatusFlag.STREAMING);
   }
 
-  private finishInterruptedTurn(): void {
+  private generateConversationSummaryDeferred(): void {
+    void generateConversationSummary(
+      this._context.messages,
+      this._conversationSummaryController.signal
+    )
+      .then(title => {
+        if (!isNonEmptyString(title)) return;
+        this._conversationSummary = title;
+        this.emit(AgentEvents.CONVERSATION_SUMMARY, title);
+      })
+      .catch(() => {});
+  }
+
+  private finishInterruptedTurn(finishedStepMessages: ModelMessage[]): void {
+    this.appendResponseToContext(finishedStepMessages);
     this.emitMessageEvent({
       type: MessageType.GENERIC,
       content: chalk.dim('Interrupted'),
@@ -306,7 +346,8 @@ export class Agent extends AgentBase {
       )
     )
       return;
-    this.status.clear(StatusFlag.STREAMING);
+    // STREAMING stays set: compaction is still turn work, and clearing it
+    // here reports the agent as idle while the summarizer runs.
     await this.compactContext(
       signal,
       'Context window nearing capacity — earlier conversation summarized.'
@@ -353,35 +394,39 @@ export class Agent extends AgentBase {
   private async handleResponseStream(
     stream: AsyncIterableStream<TextStreamPart<ToolSet>>
   ): Promise<void> {
-    const messages = new Map<string, { content: string; messageId: string }>();
+    const messages = new Map<string, StreamMessageDelta>();
 
     // Reasoning is surfaced in the info bar via AGENT_REASONING, not as a
-    // message row.
+    // message row. The text itself is forwarded on REASONING_DELTA with the
+    // accumulated content under a stable block id (the same accumulated-content
+    // pattern as MESSAGE) so consumers such as ACP can reuse their per-id
+    // suffix-diff logic.
+    const reasoningBlocks = new Map<string, { id: string; content: string }>();
     let reasoningActive = false;
     const stopReasoning = (): void => {
       if (!reasoningActive) return;
       reasoningActive = false;
-      emitReasoningState({ active: reasoningActive });
+      emitReasoningState(this, { active: reasoningActive });
     };
 
     try {
       for await (const part of stream) {
         switch (part.type) {
           case 'text-start':
-            messages.set(part.id, { content: '', messageId: uuid() });
+            messages.set(part.id, { id: uuid(), content: '' });
             break;
           case 'text-delta': {
-            const prev = messages.get(part.id);
-            const updated = (prev?.content ?? '') + part.text;
-            const messageId = prev?.messageId ?? uuid();
+            const { id: messageId, content } = aggregateStreamDelta(
+              messages,
+              part.id,
+              part.text
+            );
 
-            messages.set(part.id, { content: updated, messageId });
-
-            if (isNonEmptyString(updated)) {
+            if (isNonEmptyString(content)) {
               this.emitMessageEvent({
                 type: MessageType.ASSISTANT,
                 id: messageId,
-                content: updated,
+                content,
               });
             }
             break;
@@ -392,9 +437,23 @@ export class Agent extends AgentBase {
           }
           case 'reasoning-start':
             reasoningActive = true;
-            emitReasoningState({ active: reasoningActive });
+            reasoningBlocks.set(part.id, { id: uuid(), content: '' });
+            emitReasoningState(this, { active: reasoningActive });
             break;
+          case 'reasoning-delta': {
+            const { id, content } = aggregateStreamDelta(
+              reasoningBlocks,
+              part.id,
+              part.text
+            );
+
+            if (isNonEmptyString(content)) {
+              this.emit(AgentEvents.REASONING_DELTA, { id, content });
+            }
+            break;
+          }
           case 'reasoning-end':
+            reasoningBlocks.delete(part.id);
             stopReasoning();
             break;
         }
@@ -444,11 +503,6 @@ export class Agent extends AgentBase {
     const remaining = this._messageQueue.remaining();
     this._messageQueue.clear();
     if (remaining > 0) this.emit(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, 0);
-  }
-
-  public setGitIgnored(ignored: Set<string>): void {
-    this.setConfigValue(ConfigKey.IGNORED_FILES, ignored);
-    this.invalidateSystemPrompt();
   }
 
   private emitMessageEvent(message: EmittableMessage): void {
