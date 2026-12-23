@@ -18,7 +18,6 @@ import {
   rejectChildSession,
   setupSession,
 } from '../common/lifecycle';
-import { log, logSession } from '../logger';
 import { toSessionMcpServers } from '../common/mcp-servers';
 import { TurnRunner, type TurnOutcome } from '../common/turn-runner';
 import {
@@ -78,7 +77,7 @@ export class AcpV1 extends AcpClient {
     // the raw declaration is logged for live debugging instead of being
     // taken at face value beyond the normal gating.
     const { clientInfo, protocolVersion, clientCapabilities } = ctx.params;
-    log(
+    this.engine.globalLogger.log(
       'initialize',
       'client',
       clientInfo,
@@ -137,7 +136,7 @@ export class AcpV1 extends AcpClient {
     this.app.onNotification('session/cancel', ctx => this.cancel(ctx));
 
     this.app.onRequest('session/list', ctx =>
-      listSessions({ sessions: this.engine.sessions }, ctx.params)
+      listSessions(this.engine, { sessions: this.engine.sessions }, ctx.params)
     );
   }
 
@@ -148,13 +147,12 @@ export class AcpV1 extends AcpClient {
       cwd: ctx.params.cwd,
       mcpServers: toSessionMcpServers(ctx.params.mcpServers),
     });
-    logSession(
-      session.sessionId,
+    session.logger.log(
       'session/new',
       'cwd',
       ctx.params.cwd,
       'sessionId',
-      session.sessionId,
+      session.id,
       'mcpServers',
       ctx.params.mcpServers.length
     );
@@ -163,7 +161,7 @@ export class AcpV1 extends AcpClient {
     // `session/update` notification instead.
     const notifyCommands = async (): Promise<void> => {
       await ctx.client.notify('session/update', {
-        sessionId: session.sessionId,
+        sessionId: session.id,
         update: {
           sessionUpdate: 'available_commands_update',
           // v1's `AvailableCommand` has no `type` discriminator.
@@ -176,7 +174,7 @@ export class AcpV1 extends AcpClient {
       notifyConfigOptions: hasConfigOptions(this.capabilities)
         ? options =>
             ctx.client.notify('session/update', {
-              sessionId: session.sessionId,
+              sessionId: session.id,
               update: {
                 sessionUpdate: 'config_option_update',
                 configOptions: toV1ConfigOptions(options, this.capabilities),
@@ -185,13 +183,14 @@ export class AcpV1 extends AcpClient {
         : undefined,
       notifySessionInfo: title =>
         ctx.client.notify('session/update', {
-          sessionId: session.sessionId,
+          sessionId: session.id,
           update: { sessionUpdate: 'session_info_update', title },
         }),
     });
     await notifyCommands();
+
     return {
-      sessionId: session.sessionId,
+      sessionId: session.id,
       configOptions: toV1ConfigOptions(
         toConfigOptions(session.agent),
         this.capabilities
@@ -207,17 +206,16 @@ export class AcpV1 extends AcpClient {
       ctx.params.sessionId,
       'session/set_config_option'
     );
-    const lookup = this.engine.sessions.get(ctx.params.sessionId);
-    if (!lookup.hasValue()) {
+    const optSession = this.engine.sessions.get(ctx.params.sessionId);
+    if (!optSession.hasValue()) {
       throw v1.RequestError.sessionNotFound(ctx.params.sessionId);
     }
-    const session = lookup.value();
+    const session = optSession.value();
     applyConfigOption(session.agent, toNeutralConfigOptionRequest(ctx.params));
-    logSession(
-      session.sessionId,
+    session.logger.log(
       'session/set_config_option',
       'sessionId',
-      session.sessionId,
+      session.id,
       'configId',
       ctx.params.configId
     );
@@ -245,11 +243,11 @@ export class AcpV1 extends AcpClient {
     // Validation happens before the turn is queued, so a rejected prompt
     // leaves no half-initialised turn behind.
     const prompt = joinContentBlockText(ctx.params.prompt);
-    logSession(
-      session.sessionId,
+    session.logger.log(
+      session.id,
       'session/prompt',
       'sessionId',
-      session.sessionId,
+      session.id,
       'blocks',
       ctx.params.prompt.length
     );
@@ -299,8 +297,7 @@ export class AcpV1 extends AcpClient {
     if (this.engine.childSessions.isChildSession(ctx.params.sessionId)) {
       // Children advertise no `capabilities.cancel`, so the cancel is ignored
       // rather than disturbing the parent's work.
-      logSession(
-        ctx.params.sessionId,
+      this.engine.globalLogger.log(
         'session/cancel ignored for a child session'
       );
       return;
@@ -308,12 +305,7 @@ export class AcpV1 extends AcpClient {
     const lookup = this.engine.sessions.get(ctx.params.sessionId);
     if (!lookup.hasValue()) return;
     const session = lookup.value();
-    logSession(
-      session.sessionId,
-      'session/cancel',
-      'sessionId',
-      session.sessionId
-    );
+    session.logger.log('session/cancel', 'sessionId', session.id);
     // v1 has no held-prompt sweep: prompts resolve at completion, so a cancel
     // only interrupts the live and queued turns, each of which resolves with
     // `stopReason: "cancelled"`.

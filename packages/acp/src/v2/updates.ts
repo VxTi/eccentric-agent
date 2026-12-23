@@ -2,7 +2,6 @@ import {
   delegateTask,
   type ContextUsageProps,
   type Session,
-  type SessionRef,
 } from '@eccentric-agent/core';
 import {
   MessagePartType,
@@ -24,7 +23,6 @@ import {
   toToolCallIdentity,
   type UpdateSink,
 } from '../common/update-sink';
-import { logSession } from '../logger';
 
 /** The v2 sink: renders the neutral update events as v2 `session/update`
  *  notifications on the connection's client context. */
@@ -32,7 +30,7 @@ export class V2UpdateSink implements UpdateSink {
   constructor(private readonly client: v2.AgentContext) {}
 
   public notifyState(
-    session: SessionRef,
+    session: Session,
     snapshot: SessionStateSnapshot
   ): Promise<void> {
     // The spread is load-bearing: the snapshot type does not assign to the
@@ -45,7 +43,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public async notifyUserMessage(
-    session: SessionRef,
+    session: Session,
     messageId: string,
     text: string
   ): Promise<void> {
@@ -74,7 +72,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyAgentChunk(
-    session: SessionRef,
+    session: Session,
     messageId: string,
     text: string
   ): Promise<void> {
@@ -86,7 +84,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyThoughtChunk(
-    session: SessionRef,
+    session: Session,
     messageId: string,
     text: string
   ): Promise<void> {
@@ -105,7 +103,7 @@ export class V2UpdateSink implements UpdateSink {
    *  `in_progress`, and completion carries the tool's output as text content,
    *  raw output and diff blocks. */
   public async notifyToolCall(
-    session: SessionRef,
+    session: Session,
     message: ToolCallMessage,
     announced: boolean
   ): Promise<void> {
@@ -128,11 +126,8 @@ export class V2UpdateSink implements UpdateSink {
           ...(isNonEmptyArray(locations) ? { locations } : {}),
           ...(isNotNil(message.input) ? { rawInput: message.input } : {}),
         };
-    logSession(
-      session.sessionId,
+    session.logger.log(
       'session/update',
-      'sessionId',
-      session.sessionId,
       'toolCallId',
       message.id,
       'status',
@@ -142,7 +137,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyNotice(
-    session: SessionRef,
+    session: Session,
     message: GenericMessage
   ): Promise<void> {
     return this.send(session, {
@@ -153,7 +148,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyPlan(
-    session: SessionRef,
+    session: Session,
     planId: string,
     entries: PlanEntrySnapshot[]
   ): Promise<void> {
@@ -163,7 +158,7 @@ export class V2UpdateSink implements UpdateSink {
     });
   }
 
-  public notifyPlanRemoved(session: SessionRef, planId: string): Promise<void> {
+  public notifyPlanRemoved(session: Session, planId: string): Promise<void> {
     return this.send(session, { sessionUpdate: 'plan_removed', planId });
   }
 
@@ -179,7 +174,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyCompaction(
-    session: SessionRef,
+    session: Session,
     report: CompactionReport
   ): Promise<void> {
     return this.send(session, {
@@ -191,7 +186,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifySubagentState(
-    session: SessionRef,
+    session: Session,
     announcement: SubagentAnnouncement
   ): Promise<void> {
     return this.send(session, {
@@ -204,7 +199,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyDelegateToolCall(
-    session: SessionRef,
+    session: Session,
     call: DelegateToolCall
   ): Promise<void> {
     const content: v2.ToolCallContent[] = call.childSessionIds.map(
@@ -235,9 +230,9 @@ export class V2UpdateSink implements UpdateSink {
     });
   }
 
-  private send(session: SessionRef, update: v2.SessionUpdate): Promise<void> {
+  private send(session: Session, update: v2.SessionUpdate): Promise<void> {
     return this.client.notify('session/update', {
-      sessionId: session.sessionId,
+      sessionId: session.id,
       update,
     });
   }

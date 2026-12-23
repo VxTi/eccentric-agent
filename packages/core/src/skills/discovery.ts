@@ -1,4 +1,5 @@
 import type { FilePath } from '@eccentric-agent/utils';
+import { type Session } from '../session/session';
 import type { AgentSkill, SkillName } from './model';
 import { emitMessage } from '../events/emitters/messaging';
 import { MessageType } from '@eccentric-agent/utils';
@@ -6,7 +7,6 @@ import { compact, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
-import type { SessionRef } from '../session';
 import {
   getSkillsRootDirPaths,
   type ScopedConfigPaths,
@@ -17,7 +17,7 @@ const SKILL_FILE_NAME = 'SKILL.md';
 
 export async function discoverSkillFiles(
   cwd: string,
-  session: SessionRef
+  session: Session
 ): Promise<AgentSkill[]> {
   const rootDirPaths = getScopedRootDirs(getSkillsRootDirPaths(cwd));
   if (rootDirPaths.length === 0) return [];
@@ -48,7 +48,7 @@ function overrideByName(skillGroups: AgentSkill[][]): AgentSkill[] {
 
 async function readSkillsFromPath(
   directoryPath: FilePath,
-  session: SessionRef
+  session: Session
 ): Promise<AgentSkill[]> {
   const entries = await readdir(directoryPath, { withFileTypes: true });
 
@@ -75,7 +75,7 @@ async function readSkillsFromPath(
 
 async function readDirectorySkill(
   dirPath: FilePath,
-  session: SessionRef
+  session: Session
 ): Promise<Nullable<AgentSkill>> {
   const skillFilePath: FilePath = path.join(dirPath, SKILL_FILE_NAME);
   if (!existsSync(skillFilePath)) return;

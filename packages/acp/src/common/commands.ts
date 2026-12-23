@@ -12,6 +12,7 @@ import {
   type Agent,
   type AgentBase,
   Command,
+  type Session,
 } from '@eccentric-agent/core';
 import {
   type EventCleanupFn,
@@ -20,7 +21,6 @@ import {
   optional,
 } from '@eccentric-agent/utils';
 import { isNil, isNonEmptyString } from '@vxti/typed';
-import { logSession } from '../logger';
 
 /** A session command as the versions share it: v2's `AvailableCommand` adds
  *  the `type: 'command'` discriminator on top. */
@@ -43,8 +43,7 @@ export function toAgentCommands(agent: AgentBase): AgentCommand[] {
  *  advertised list follows `SKILL_LOADED` / `SKILL_ACTIVATED` /
  *  `SKILL_DEACTIVATED`. Returns the detach function. */
 export function watchSkillCommands(
-  agent: AgentBase,
-  sessionId: string,
+  session: Session,
   send: () => Promise<void>
 ): EventCleanupFn {
   const events = [
@@ -54,16 +53,15 @@ export function watchSkillCommands(
   ];
   const onSkillChange = (): void => {
     void send().catch(error =>
-      logSession(
-        sessionId,
+      session.logger.log(
         'failed to deliver available_commands_update to client',
         'error',
         error
       )
     );
   };
-  events.forEach(event => agent.on(event, onSkillChange));
-  return () => events.forEach(event => agent.off(event, onSkillChange));
+  events.forEach(event => session.agent.on(event, onSkillChange));
+  return () => events.forEach(event => session.agent.off(event, onSkillChange));
 }
 
 /** A `/command` line of a prompt: the name up to the first whitespace, with

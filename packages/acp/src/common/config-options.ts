@@ -5,11 +5,11 @@ import {
   getModelCatalog,
   ReasoningEffort,
   type AgentBase,
+  type Session,
 } from '@eccentric-agent/core';
 import type { EventCleanupFn } from '@eccentric-agent/utils';
 import { compact, isNil, isNonEmptyString } from '@vxti/typed';
 import * as z from 'zod';
-import { log } from '../logger';
 
 /** The config options this agent exposes over ACP. `IGNORED_FILES` is
  *  deliberately absent: it is not a user control in the TUI today. */
@@ -200,12 +200,16 @@ function applyAutoApprove(
  *  `send` receives the neutral option set; the version adapter maps it onto
  *  its wire shape. Returns a detach function. */
 export function watchConfigOptions(
-  agent: AgentBase,
+  session: Session,
   send: (options: ConfigOption[]) => Promise<void> | void
 ): EventCleanupFn {
   const notify = (): void => {
-    void Promise.resolve(send(toConfigOptions(agent))).catch(error =>
-      log('failed to deliver config_option_update to client', 'error', error)
+    void Promise.resolve(send(toConfigOptions(session.agent))).catch(error =>
+      session.logger.log(
+        'failed to deliver config_option_update to client',
+        'error',
+        error
+      )
     );
   };
   const onConfigChange = (key: ConfigKey): void => {
@@ -214,10 +218,10 @@ export function watchConfigOptions(
       notify();
     }
   };
-  agent.on(AgentEvents.CONFIG_CHANGE, onConfigChange);
-  agent.on(AgentEvents.MODEL_CHANGE, notify);
+  session.agent.on(AgentEvents.CONFIG_CHANGE, onConfigChange);
+  session.agent.on(AgentEvents.MODEL_CHANGE, notify);
   return () => {
-    agent.off(AgentEvents.CONFIG_CHANGE, onConfigChange);
-    agent.off(AgentEvents.MODEL_CHANGE, notify);
+    session.agent.off(AgentEvents.CONFIG_CHANGE, onConfigChange);
+    session.agent.off(AgentEvents.MODEL_CHANGE, notify);
   };
 }

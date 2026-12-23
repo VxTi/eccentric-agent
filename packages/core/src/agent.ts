@@ -23,13 +23,6 @@ import {
 import chalk from 'chalk';
 import { v7 as uuid } from 'uuid';
 import {
-  emitReasoningState,
-  emitPrimaryStepUsage,
-  type StepUsage,
-} from './events';
-import { constructSystemPrompt } from './system-prompt';
-import { makeToolSet } from './tools/core';
-import {
   AgentBase,
   AgentEvents,
   ConfigKey,
@@ -40,10 +33,14 @@ import {
   contextCompactionNotice,
   generateConversationSummary,
 } from './context-compaction';
-import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
-import { toolRegistry } from './tools/registry';
+import { emitPrimaryStepUsage, type StepUsage } from './events';
 import type { SessionMcpServer } from './mcp/registry';
+import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
+import { type Session } from './session/session';
 import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
+import { constructSystemPrompt } from './system-prompt';
+import { makeToolSet } from './tools/core';
+import { toolRegistry } from './tools/registry';
 
 const STREAMING_LINES_PER_SECOND = 10;
 const STREAMING_LINES_INTERVAL_MS = 1000 / STREAMING_LINES_PER_SECOND;
@@ -65,9 +62,15 @@ interface AgentProps {
   signal: AbortSignal;
   cwd: string;
   gitIgnore?: Set<string>;
-  sessionId?: string;
+  session: Session;
   mcpServers?: SessionMcpServer[];
 }
+
+export type AgentFactory = (props: {
+  cwd: string;
+  signal: AbortSignal;
+  mcpServers?: SessionMcpServer[];
+}) => Agent;
 
 export class Agent extends AgentBase {
   // Per-turn abort signal: lets the UI interrupt the active request without
@@ -79,13 +82,13 @@ export class Agent extends AgentBase {
   private _conversationSummaryController = new AbortController();
 
   public constructor({
-    sessionId = uuid(),
+    session,
     signal,
     gitIgnore = new Set(),
     cwd,
     mcpServers,
   }: AgentProps) {
-    super({ signal, cwd, sessionId, toolset: {}, mcpServers });
+    super({ signal, cwd, session, toolset: {}, mcpServers });
     this._toolset = makeToolSet(
       toolRegistry,
       this._notifier,
@@ -246,7 +249,7 @@ export class Agent extends AgentBase {
         reasoning: this.reasoningEffort,
         tools: this._toolset,
         onStepEnd: step => {
-          emitPrimaryStepUsage(this, step.usage);
+          emitPrimaryStepUsage(this.session, step.usage);
           finishedStepMessages.push(...step.response.messages);
         },
         onStepStart: () => {},
@@ -406,7 +409,7 @@ export class Agent extends AgentBase {
     const stopReasoning = (): void => {
       if (!reasoningActive) return;
       reasoningActive = false;
-      emitReasoningState(this, { active: reasoningActive });
+      this.session.eventEmitter.emitReasoningState({ active: reasoningActive });
     };
 
     try {
@@ -438,7 +441,9 @@ export class Agent extends AgentBase {
           case 'reasoning-start':
             reasoningActive = true;
             reasoningBlocks.set(part.id, { id: uuid(), content: '' });
-            emitReasoningState(this, { active: reasoningActive });
+            this.session.eventEmitter.emitReasoningState({
+              active: reasoningActive,
+            });
             break;
           case 'reasoning-delta': {
             const { id, content } = aggregateStreamDelta(

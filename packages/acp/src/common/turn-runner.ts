@@ -12,7 +12,7 @@ import {
   type UserInputRequestEvent,
 } from '@eccentric-agent/core';
 import { type Message } from '@eccentric-agent/utils';
-import { isNonEmptyArray } from '@vxti/typed';
+import { isNil, isNonEmptyArray } from '@vxti/typed';
 import { type PromptContent } from './content-blocks';
 import {
   executeAgentCommand,
@@ -24,7 +24,6 @@ import {
   type InputRequestClient,
   type PermissionPayloadBuilder,
 } from './input-requests';
-import { logSession } from '../logger';
 import {
   createSubagentForwarder,
   type ChildSessionRegistry,
@@ -126,11 +125,8 @@ export class TurnRunner {
       pendingNotifications.add(notification);
       void notification
         .catch(error =>
-          logSession(
-            session.sessionId,
+          session.logger.log(
             'failed to deliver session/update to client',
-            'sessionId',
-            session.sessionId,
             'error',
             error
           )
@@ -276,11 +272,8 @@ export class TurnRunner {
             );
           })
           .catch(error =>
-            logSession(
-              session.sessionId,
+            session.logger.log(
               'failed to emit INPUT_RESPONSE for an input request',
-              'sessionId',
-              session.sessionId,
               'error',
               error
             )
@@ -311,14 +304,7 @@ export class TurnRunner {
         isAdvertisedCommand(agent, command.value().name)
       ) {
         const slash = command.value();
-        logSession(
-          session.sessionId,
-          'slash command',
-          'sessionId',
-          session.sessionId,
-          'name',
-          slash.name
-        );
+        session.logger.log('slash command', 'name', slash.name);
         await executeAgentCommand(agent, slash);
       } else {
         await agent.submitMessage(
@@ -331,14 +317,7 @@ export class TurnRunner {
     } catch (error) {
       stopReason = AcpStopReason.ERROR;
       turnError = toTurnError(error);
-      logSession(
-        session.sessionId,
-        'turn failed',
-        'sessionId',
-        session.sessionId,
-        'error',
-        turnError.message
-      );
+      session.logger.log('turn failed', 'error', turnError.message);
     } finally {
       // A turn with no forwarded activity never triggered the lead; a failed
       // lead write was already logged by `track`.
@@ -368,23 +347,14 @@ export class TurnRunner {
     removeOpenPlans(forwardState).forEach(removal => track(removal));
 
     // The idle snapshot ends the turn, before any queued prompt starts its own turn.
-    logSession(
-      session.sessionId,
-      'session/prompt',
-      'sessionId',
-      session.sessionId,
-      'stopReason',
-      stopReason
-    );
+    session.logger.log('session/prompt', 'stopReason', stopReason);
     const snapshot: SessionStateSnapshot = {
       state: 'idle',
       stopReason,
-      ...(turnError === undefined ? {} : { error: turnError }),
+      ...(isNil(turnError) ? {} : { error: turnError }),
     };
     await track(sink.notifyState(session, snapshot));
-    return turnError === undefined
-      ? { stopReason }
-      : { stopReason, error: turnError };
+    return isNil(turnError) ? { stopReason } : { stopReason, error: turnError };
   }
 }
 

@@ -10,7 +10,7 @@ import {
   SubagentState,
   SubagentStopReason,
 } from './events';
-import { emitMessage, emitReasoningDelta } from './events';
+import { emitMessage } from './events';
 import {
   hasToolCall,
   type AsyncIterableStream,
@@ -129,7 +129,7 @@ export class SubAgent extends AgentBase {
     this.callback = callback;
     this.signal = signal;
     this.channel = channel;
-    this.parentSessionId = channel.session.sessionId;
+    this.parentSessionId = channel.session.id;
     this.complexity = complexity;
     this.tools = tools;
     this.requestedSkills = skills;
@@ -322,7 +322,7 @@ export class SubAgent extends AgentBase {
               part.text
             );
             if (content.length > 0) {
-              emitReasoningDelta(this, { id, content });
+              this.session.eventEmitter.emitReasoningDelta({ id, content });
             }
             break;
           }

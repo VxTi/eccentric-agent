@@ -3,7 +3,6 @@ import { v2 } from '../acp';
 import { AcpClient } from '../common/acp-client';
 import { AgentEngine } from '../common/agent-engine';
 import { applyConfigOption } from '../common/config-options';
-import { log, logSession } from '../logger';
 import { toSessionMcpServers } from '../common/mcp-servers';
 import {
   listSessions,
@@ -62,7 +61,7 @@ export class AcpV2 extends AcpClient {
     const clientName = ctx.params.info.name;
     const elicitationCapability =
       ctx.params.capabilities?.elicitation ?? undefined;
-    log(
+    this.engine.globalLogger.log(
       'initialize',
       'client',
       clientName,
@@ -100,24 +99,23 @@ export class AcpV2 extends AcpClient {
       cwd: ctx.params.cwd,
       mcpServers: toSessionMcpServers(mcpServers),
     });
-    logSession(
-      session.sessionId,
+    session.logger.log(
       'session/new',
       'cwd',
       ctx.params.cwd,
       'sessionId',
-      session.sessionId,
+      session.id,
       'mcpServers',
       mcpServers.length
     );
     await setupSession(session, mcpServers.length, {
       notifyCommands: () =>
-        notifyAvailableCommands(ctx.client, session.agent, session.sessionId),
+        notifyAvailableCommands(ctx.client, session.agent, session.id),
       // Config options are baseline in v2: always advertised and always
       // watched for changes.
       notifyConfigOptions: options =>
         ctx.client.notify('session/update', {
-          sessionId: session.sessionId,
+          sessionId: session.id,
           update: {
             sessionUpdate: 'config_option_update',
             configOptions: toV2ConfigOptions(options),
@@ -125,7 +123,7 @@ export class AcpV2 extends AcpClient {
         }),
       notifySessionInfo: title =>
         ctx.client.notify('session/update', {
-          sessionId: session.sessionId,
+          sessionId: session.id,
           update: { sessionUpdate: 'session_info_update', title },
         }),
     });
@@ -133,7 +131,7 @@ export class AcpV2 extends AcpClient {
     // `session/new` response carry `availableCommands`, which replaces any
     // list from earlier updates, so no deferral past the response is needed.
     return {
-      sessionId: session.sessionId,
+      sessionId: session.id,
       configOptions: buildConfigOptions(session.agent),
       availableCommands: toAvailableCommands(session.agent),
     };
@@ -154,11 +152,10 @@ export class AcpV2 extends AcpClient {
     const session = lookup.value();
     const agent = session.agent;
     applyConfigOption(agent, ctx.params);
-    logSession(
-      session.sessionId,
+    session.logger.log(
       'session/set_config_option',
       'sessionId',
-      session.sessionId,
+      session.id,
       'configId',
       ctx.params.configId
     );
@@ -188,29 +185,19 @@ export class AcpV2 extends AcpClient {
     ctx: v2.AgentNotificationContext<v2.CancelSessionNotification>
   ): void {
     if (this.engine.childSessions.isChildSession(ctx.params.sessionId)) {
-      // Children advertise no `capabilities.cancel`, so v2 says ignore the
-      // cancel rather than disturb the parent's work.
-      logSession(
-        ctx.params.sessionId,
-        'session/cancel ignored for a child session'
-      );
       return;
     }
+
     const lookup = this.engine.sessions.get(ctx.params.sessionId);
     if (!lookup.hasValue()) return;
     const session = lookup.value();
-    logSession(
-      session.sessionId,
-      'session/cancel',
-      'sessionId',
-      session.sessionId
-    );
+    session.logger.log('session/cancel', 'sessionId', session.id);
     // Prompts received before the cancel but not yet inserted are answered
     // with `-32800` — the v2 `session/prompt` contract. A prompt arriving
     // after the cancel is not rejected: it is held until the cancelled work
     // has reported idle, which `Session.enqueueTurn` already guarantees by
     // serializing turns.
-    this.engine.prompts.get(session.sessionId)?.dropAllPendingAcknowledgments();
+    this.engine.prompts.get(session.id)?.dropAllPendingAcknowledgments();
     // Every live turn is interrupted, queued ones included; a prompt sent
     // after the cancel ran is untouched and starts a fresh turn.
     session.interruptTurns();
@@ -240,7 +227,7 @@ export class AcpV2 extends AcpClient {
     this.app.onNotification('session/cancel', ctx => this.cancel(ctx));
 
     this.app.onRequest('session/list', ctx =>
-      listSessions(this.getLifecycleOptions(), ctx.params)
+      listSessions(this.engine, this.getLifecycleOptions(), ctx.params)
     );
 
     this.app.onRequest('session/resume', ctx =>

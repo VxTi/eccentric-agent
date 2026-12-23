@@ -1,5 +1,4 @@
 import type { Session } from '@eccentric-agent/core';
-import { isNotNil } from '@vxti/typed';
 import type { PermissionPayloadBuilder } from '../common/input-requests';
 import type {
   SessionPromptAcknowledgment,
@@ -8,11 +7,11 @@ import type {
 import type { ChildSessionRegistry } from '../common/subagents';
 import type { ElicitationCapability } from '../common/types';
 import type { v2 } from '../acp';
+import { isNotNil } from '@vxti/typed';
 import {
   joinContentBlockText,
   type PromptContent,
 } from '../common/content-blocks';
-import { logSession } from '../logger';
 import { TurnRunner } from '../common/turn-runner';
 import { V2UpdateSink } from './updates';
 
@@ -25,7 +24,7 @@ const toV2PermissionPayload: PermissionPayloadBuilder = (
   request,
   permissionOptions
 ) => ({
-  sessionId: session.sessionId,
+  sessionId: session.id,
   title: request.title ?? 'Permission required',
   subject: { type: 'tool_call', toolCall: { toolCallId: request.toolCallId } },
   options: permissionOptions,
@@ -46,14 +45,7 @@ export async function runPrompt(
   options: RunPromptOptions
 ): Promise<v2.PromptResponse> {
   const { elicitationCapability, childSessions } = options;
-  logSession(
-    session.sessionId,
-    'session/prompt',
-    'sessionId',
-    session.sessionId,
-    'blocks',
-    ctx.params.prompt.length
-  );
+  session.logger.log('session/prompt', 'blocks', ctx.params.prompt.length);
   // Validation happens before a submission is recorded, so a rejected prompt
   // leaves no half-initialised turn behind and leaves its idempotency key
   // unused for a corrected retry.
@@ -87,11 +79,8 @@ export async function runPrompt(
       })
     )
     .catch(error =>
-      logSession(
-        session.sessionId,
+      session.logger.log(
         'prompt turn failed before settling its acknowledgment',
-        'sessionId',
-        session.sessionId,
         'error',
         error
       )
@@ -126,12 +115,7 @@ async function runV2Turn(
   } = options;
   if (turn.signal.aborted) {
     prompts.dropPendingAcknowledgment(acknowledgment);
-    logSession(
-      session.sessionId,
-      'session/prompt dropped before insertion',
-      'sessionId',
-      session.sessionId
-    );
+    session.logger.log('session/prompt dropped before insertion');
     return;
   }
   await new TurnRunner(session, {

@@ -6,10 +6,10 @@ import {
   type CancelledOptionResult,
   type InputOption,
   type SelectedInputOptionResult,
-  type SessionRef,
   type ToolSelectionOption,
   type UserInputRequest,
   CANCELLED_INPUT_RESULT,
+  type Session,
 } from '@eccentric-agent/core';
 import {
   isNil,
@@ -17,7 +17,6 @@ import {
   isNotNil,
   type NonEmptyArray,
 } from '@vxti/typed';
-import { logSession } from '../logger';
 import { toPermissionOption } from './update-sink';
 
 export type InputResponseOptions =
@@ -52,7 +51,7 @@ export interface InputRequestClient {
  *  ToolCallUpdate`). The permission options are mapped before the builder
  *  runs — `PermissionOption` is identical in both versions. */
 export type PermissionPayloadBuilder = (
-  session: SessionRef,
+  session: Session,
   request: UserInputRequest<ToolSelectionOption>,
   permissionOptions: v2.PermissionOption[]
 ) => unknown;
@@ -83,7 +82,7 @@ function isToolCallInputRequest(
  *  so the turn always continues either way. */
 export async function answerInputRequest(
   client: InputRequestClient,
-  session: SessionRef,
+  session: Session,
   request: UserInputRequest,
   options: AnswerInputRequestOptions
 ): Promise<InputResponseOptions> {
@@ -93,12 +92,7 @@ export async function answerInputRequest(
   }
 
   if (isNil(elicitation?.form)) {
-    logSession(
-      session.sessionId,
-      'input request not supported over ACP',
-      'sessionId',
-      session.sessionId
-    );
+    session.logger.log('input request not supported over ACP');
     return CANCELLED_INPUT_RESULT;
   }
   try {
@@ -110,24 +104,10 @@ export async function answerInputRequest(
       // never answer cancelled work.
       { cancellationSignal, stopWaitingOnCancel: true }
     );
-    logSession(
-      session.sessionId,
-      'elicitation/create',
-      'sessionId',
-      session.sessionId,
-      'action',
-      reply.action
-    );
+    session.logger.log('elicitation/create', 'action', reply.action);
     return toInputResponse(request, reply);
   } catch (error) {
-    logSession(
-      session.sessionId,
-      'elicitation/create failed',
-      'sessionId',
-      session.sessionId,
-      'error',
-      error
-    );
+    session.logger.log('elicitation/create failed', 'error', error);
     return CANCELLED_INPUT_RESULT;
   }
 }
@@ -137,20 +117,16 @@ export async function answerInputRequest(
  *  denial, so the turn always continues. */
 export async function requestPermissionFromClient(
   client: InputRequestClient,
-  session: SessionRef,
+  session: Session,
   request: UserInputRequest<ToolSelectionOption>,
   options: AnswerInputRequestOptions
 ): Promise<InputResponseOptions> {
   const { toolCallId, options: requestOptions } = request;
   if (isNil(toolCallId)) {
-    logSession(
-      session.sessionId,
-      'input request not supported over ACP',
-      'sessionId',
-      session.sessionId
-    );
+    session.logger.log('input request not supported over ACP');
     return CANCELLED_INPUT_RESULT;
   }
+
   try {
     const { outcome } = await client.request<v2.RequestPermissionResponse>(
       'session/request_permission',
@@ -167,11 +143,8 @@ export async function requestPermissionFromClient(
       }
     );
     if (outcome.outcome !== 'selected') {
-      logSession(
-        session.sessionId,
+      session.logger.log(
         'session/request_permission',
-        'sessionId',
-        session.sessionId,
         'toolCallId',
         toolCallId,
         'outcome',
@@ -179,11 +152,8 @@ export async function requestPermissionFromClient(
       );
       return CANCELLED_INPUT_RESULT;
     }
-    logSession(
-      session.sessionId,
+    session.logger.log(
       'session/request_permission',
-      'sessionId',
-      session.sessionId,
       'toolCallId',
       toolCallId,
       'outcome',
@@ -194,11 +164,8 @@ export async function requestPermissionFromClient(
     );
     return isNil(selected) ? CANCELLED_INPUT_RESULT : [selected];
   } catch (error) {
-    logSession(
-      session.sessionId,
+    session.logger.log(
       'session/request_permission failed',
-      'sessionId',
-      session.sessionId,
       'toolCallId',
       toolCallId,
       'error',
@@ -212,7 +179,7 @@ export async function requestPermissionFromClient(
  *  single-choice request becomes a select property, `allowMultiple` a
  *  multi-select, and `allowTextInput` an additional free-text property. */
 function toElicitationRequest(
-  session: SessionRef,
+  session: Session,
   request: UserInputRequest
 ): v2.CreateElicitationRequest {
   const properties: Record<string, v2.ElicitationPropertySchema> = {};
@@ -245,7 +212,7 @@ function toElicitationRequest(
   if (required.length > 0) requestedSchema.required = required;
   return {
     mode: 'form',
-    sessionId: session.sessionId,
+    sessionId: session.id,
     message: request.description ?? request.title ?? 'Input is required.',
     requestedSchema,
   };

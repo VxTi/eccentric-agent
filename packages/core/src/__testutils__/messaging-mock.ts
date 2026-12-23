@@ -1,6 +1,6 @@
 import { vi, type Mock } from 'vitest';
 import type { EmittableMessage } from '@eccentric-agent/utils';
-import type { SessionRef } from '../session';
+import type { Session } from '../session/session';
 
 type MessagingModule = typeof import('../events/emitters/messaging');
 
@@ -21,8 +21,8 @@ export function recordEmitMessage(
 ): Promise<MessagingModule> {
   return importOriginal().then(actual => ({
     ...(actual as MessagingModule),
-    emitMessage: vi.fn((session: SessionRef, message: EmittableMessage) => {
-      emitted.push({ sessionId: session.sessionId, message });
+    emitMessage: vi.fn((session: Session, message: EmittableMessage) => {
+      emitted.push({ sessionId: session.id, message });
     }),
   }));
 }
@@ -34,12 +34,12 @@ export function recordEmitMessage(
  */
 export function stubMessaging(emitted: unknown[]): {
   debug: Mock;
-  emitMessage: (session: SessionRef, message: unknown) => void;
+  emitMessage: (session: Session, message: unknown) => void;
 } {
   return {
     debug: vi.fn(),
-    emitMessage: (session: SessionRef, message: unknown) => {
-      emitted.push({ sessionId: session.sessionId, message });
+    emitMessage: (session: Session, message: unknown) => {
+      emitted.push({ sessionId: session.id, message });
     },
   };
 }

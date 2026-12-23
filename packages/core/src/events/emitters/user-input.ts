@@ -1,6 +1,6 @@
 import { isNil, isNotNil, type NonEmptyArray } from '@vxti/typed';
 import { v7 as uuid } from 'uuid';
-import type { SessionRef } from '../../session';
+import type { Session } from '../../session/session';
 import {
   emitEvent,
   EventName,
@@ -18,7 +18,7 @@ export function requestUserInput<
 >(
   props: Omit<UserInputRequest<T>, 'channelId' | 'sessionId'> & {
     /** The session issuing the request; its id is stamped onto the payload. */
-    session: SessionRef;
+    session: Session;
     /**
      * Rejects the promise if no user response arrives within this many
      * milliseconds. Callers must decide how to treat the rejection (e.g. as
@@ -61,7 +61,7 @@ export function requestUserInput<
       // session: a session must never answer another session's prompt.
       if (
         event.detail.channelId !== channelId ||
-        event.detail.sessionId !== session.sessionId
+        event.detail.sessionId !== session.id
       ) {
         return;
       }
@@ -89,7 +89,7 @@ export function requestUserInput<
     emitEvent(EventName.REQUEST_INPUT, {
       ...request,
       channelId,
-      sessionId: session.sessionId,
+      sessionId: session.id,
     });
   }) as never;
 }

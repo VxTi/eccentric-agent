@@ -2,7 +2,6 @@ import { v2 } from '../acp';
 import { isNotNil } from '@vxti/typed';
 import { buildConfigOptions } from './config-options';
 import { toAvailableCommands } from './commands';
-import { logSession } from '../logger';
 import { type LifecycleOptions, rejectChildSession } from '../common/lifecycle';
 import { V2UpdateSink } from './updates';
 
@@ -24,6 +23,7 @@ export async function resumeSession(
     // the other session handlers use for unknown ids.
     throw v2.RequestError.sessionNotFound(sessionId);
   }
+
   const session = lookup.value();
   const replayFrom = ctx.params.replayFrom;
   if (isNotNil(replayFrom) && replayFrom.type !== 'start') {
@@ -44,17 +44,12 @@ export async function resumeSession(
     // new session. Announced child sessions are held as ids only, so the
     // resume mirrors nothing for them: live children keep streaming through
     // their delegating turn, settled ones are gone.
-    logSession(
-      sessionId,
-      'session/resume replay unsupported',
-      'sessionId',
-      sessionId
-    );
+    session.logger.log('session/resume replay unsupported');
   }
   // The resumed session keeps what it was created with: the request's
   // `mcpServers`/`additionalDirectories` are not re-applied to a live agent,
   // and `systemPrompt` is not advertised (clients MUST NOT send it).
-  logSession(sessionId, 'session/resume', 'sessionId', sessionId);
+  session.logger.log('session/resume');
   // The snapshot reports the foreground state the client resumes into: a
   // pending turn keeps streaming its own updates and its final idle, so the
   // snapshot only distinguishes running from idle.
@@ -82,7 +77,8 @@ export async function closeSession(
   // `session/close`; clients treat `-32002` as a successful close).
   if (!lookup.hasValue()) return;
   const session = lookup.value();
-  logSession(sessionId, 'session/close', 'sessionId', sessionId);
+
+  session.logger.log('session/close');
   // Prompts received but never inserted are answered with `-32800`, exactly
   // as `session/cancel` answers them; inserted prompts keep resolving with
   // their message id.

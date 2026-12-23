@@ -9,7 +9,6 @@ import {
   type InputOption,
   type InternalToolName,
   type Session,
-  type SessionRef,
   type SomeTool,
   StatusFlag,
   ToolSelectionOption,
@@ -30,8 +29,7 @@ import {
   optional,
 } from '@eccentric-agent/utils';
 import { isNonEmptyString } from '@vxti/typed';
-import { logSession } from '../logger';
-import { type AcpStopReason } from './types';
+import type { AcpStopReason } from './types';
 
 /** The lifecycle snapshot a turn reports, version-neutrally: v2 renders it as
  *  the `state_update` variants, a version without lifecycle snapshots ignores
@@ -83,67 +81,61 @@ export interface PlanEntrySnapshot {
 /** The update surface a turn emits through, version-neutrally: the neutral
  *  routing maps agent traffic onto these semantic events, and each protocol
  *  version's sink renders them as its own wire updates. `session` is a bare
- *  `SessionRef` so the same sink serves the parent's turn and a child
+ *  `Session` so the same sink serves the parent's turn and a child
  *  session's emission (which has no `Session` object — the child lives inside
  *  core's sub-agent). */
 export interface UpdateSink {
-  notifyState(
-    session: SessionRef,
-    snapshot: SessionStateSnapshot
-  ): Promise<void>;
+  notifyState(session: Session, snapshot: SessionStateSnapshot): Promise<void>;
   /** Reports the inserted user message; text beyond one notification's
    *  length continues as chunks under the same message id. */
   notifyUserMessage(
-    session: SessionRef,
+    session: Session,
     messageId: string,
     text: string
   ): Promise<void>;
   notifyAgentChunk(
-    session: SessionRef,
+    session: Session,
     messageId: string,
     text: string
   ): Promise<void>;
   notifyThoughtChunk(
-    session: SessionRef,
+    session: Session,
     messageId: string,
     text: string
   ): Promise<void>;
   notifyToolCall(
-    session: SessionRef,
+    session: Session,
     message: ToolCallMessage,
     announced: boolean
   ): Promise<void>;
-  notifyNotice(session: SessionRef, message: GenericMessage): Promise<void>;
+  notifyNotice(session: Session, message: GenericMessage): Promise<void>;
   notifyPlan(
-    session: SessionRef,
+    session: Session,
     planId: string,
     entries: PlanEntrySnapshot[]
   ): Promise<void>;
-  notifyPlanRemoved(session: SessionRef, planId: string): Promise<void>;
+  notifyPlanRemoved(session: Session, planId: string): Promise<void>;
   notifyUsage(session: Session, usage: ContextUsageProps): Promise<void>;
-  notifyCompaction(
-    session: SessionRef,
-    report: CompactionReport
-  ): Promise<void>;
+  notifyCompaction(session: Session, report: CompactionReport): Promise<void>;
   /** Mirrors a child session's lifecycle snapshot on its parent. */
   notifySubagentState(
-    session: SessionRef,
+    session: Session,
     announcement: SubagentAnnouncement
   ): Promise<void>;
   /** Reports the delegating tool call that presents announced children. */
   notifyDelegateToolCall(
-    session: SessionRef,
+    session: Session,
     call: DelegateToolCall
   ): Promise<void>;
 }
 
 /** Everything the message routing needs to map agent messages onto updates.
  *  The `track` call and the sink come from the owning turn; `session` is a
- *  bare `SessionRef` so the same routing serves a child session's emission. */
+ *  bare `Session` so the same routing serves a child session's emission. */
 export interface ForwardMessageState {
   sink: UpdateSink;
   track: (notification: Promise<void>) => void;
-  session: SessionRef;
+  session: Session;
   forwarded: Map<string, number>;
   announcedToolCalls: Set<string>;
   /** Plan boards reported but not yet settled: a plan update replaces the
@@ -382,7 +374,7 @@ export function noticeSeverity(message: GenericMessage): 'info' | 'error' {
 /** What the reasoning forwarder needs to deliver thought chunks. */
 export interface ReasoningForwardState {
   sink: UpdateSink;
-  session: SessionRef;
+  session: Session;
   /** Signals that the agent produced reasoning, so a turn-scoped subscriber
    *  can lead its lifecycle snapshot before the first thought chunk. */
   onActivity?: () => void;
@@ -410,11 +402,8 @@ export function forwardReasoning(
     sink
       .notifyThoughtChunk(session, delta.id, text)
       .catch(error =>
-        logSession(
-          session.sessionId,
+        session.logger.log(
           'failed to deliver session/update to client',
-          'sessionId',
-          session.sessionId,
           'error',
           error
         )
@@ -433,7 +422,7 @@ interface StatusReportingAgent {
 /** What the compaction forwarder needs to deliver compaction updates. */
 export interface CompactionForwardState {
   sink: UpdateSink;
-  session: SessionRef;
+  session: Session;
   track: (notification: Promise<void>) => void;
   /** Agent-owned id of the compaction this turn reports; unique within the
    *  session. */

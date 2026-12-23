@@ -1,4 +1,4 @@
-import type { SessionRef } from '../../session';
+import type { Session } from '../../session/session';
 import {
   emitEvent,
   EventName,
@@ -8,10 +8,10 @@ import {
 
 /** Reports response tokens produced since the last reset, as a running sum. */
 export function emitResponseTokensEvent(
-  session: SessionRef,
+  session: Session,
   props: ResponseTokensProps
 ): void {
-  emitEvent(EventName.RESPONSE_TOKENS, session.sessionId, props);
+  emitEvent(EventName.RESPONSE_TOKENS, session.id, props);
 }
 
 /**
@@ -19,10 +19,10 @@ export function emitResponseTokensEvent(
  * snapshot. Consumers replace their stored value rather than accumulating.
  */
 export function emitContextUsageEvent(
-  session: SessionRef,
+  session: Session,
   props: ContextUsageProps
 ): void {
-  emitEvent(EventName.CONTEXT_USAGE, session.sessionId, props);
+  emitEvent(EventName.CONTEXT_USAGE, session.id, props);
 }
 
 /** Usage of one completed step (LLM call) of an agent. */
@@ -33,7 +33,7 @@ export interface StepUsage {
 
 /** Reports one step's output, added to the running ↓ total across all agents. */
 export function emitResponseStepUsage(
-  session: SessionRef,
+  session: Session,
   usage: StepUsage
 ): void {
   emitResponseTokensEvent(session, { output: usage.outputTokens ?? 0 });
@@ -46,10 +46,7 @@ export function emitResponseStepUsage(
  * reply. Per-step figures must never be summed; each snapshot replaces the
  * previous one.
  */
-export function emitPrimaryStepUsage(
-  session: SessionRef,
-  usage: StepUsage
-): void {
+export function emitPrimaryStepUsage(session: Session, usage: StepUsage): void {
   emitResponseStepUsage(session, usage);
   emitContextUsageEvent(session, {
     input: usage.inputTokens ?? 0,

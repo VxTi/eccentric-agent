@@ -1,6 +1,6 @@
 import type { ModelMessage, ToolSet } from 'ai';
+import type { ModelDefinition } from './models';
 import { Notifier } from './events';
-import type { ModelDefinition } from './models/types';
 import {
   type Message,
   BitSet,
@@ -14,21 +14,21 @@ import {
   isEmptyArray,
   compact,
 } from '@vxti/typed';
+import { type Session } from './session/session';
 import { type StreamMessageDelta } from './stream-blocks';
 import { TaskList } from './tasks';
 import { EventEmitter } from 'node:events';
 import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
 import { AgentMemory } from './agent-memory';
-import { DEFAULT_MODEL } from './models/model-catalogue';
-import { McpRegistry, type SessionMcpServer } from './mcp/registry';
+import { DEFAULT_MODEL } from './models';
+import { McpRegistry, type SessionMcpServer } from './mcp';
 import { LspRegistry } from './lsp';
 import {
   constructSkillActivationMessage,
   constructSkillStateReminder,
 } from './system-prompt';
 import { discoverSkillFiles } from './skills/discovery';
-import type { SessionRef } from './session';
 import {
   isActiveSkill,
   type AgentSkill,
@@ -130,7 +130,7 @@ export interface AgentBaseProps {
   signal: AbortSignal;
   cwd: string;
   /** The session this agent belongs to; its global emissions carry it. */
-  sessionId: string;
+  session: Session;
   systemPrompt?: string;
   toolset?: ToolSet;
   hooks?: AgentHooks;
@@ -139,10 +139,7 @@ export interface AgentBaseProps {
   mcpServers?: SessionMcpServer[];
 }
 
-export abstract class AgentBase
-  extends EventEmitter<EventMap>
-  implements SessionRef
-{
+export abstract class AgentBase extends EventEmitter<EventMap> {
   private _systemPrompt?: string;
   private readonly _taskList: TaskList;
   private readonly _memory: AgentMemory;
@@ -166,7 +163,8 @@ export abstract class AgentBase
   protected readonly _contextCompactor = new ContextCompactor();
   protected readonly _notifier: Notifier;
   protected readonly _signal: AbortSignal;
-  private readonly _sessionId: string;
+
+  public readonly session: Session;
 
   protected _toolset?: ToolSet;
   protected _requestController?: AbortController;
@@ -178,7 +176,7 @@ export abstract class AgentBase
   protected constructor({
     signal,
     cwd,
-    sessionId,
+    session,
     systemPrompt,
     toolset,
     hooks,
@@ -187,12 +185,12 @@ export abstract class AgentBase
     super();
     this._signal = signal;
     this.cwd = cwd;
-    this._sessionId = sessionId;
+    this.session = session;
     this._memory = new AgentMemory(cwd);
     this._systemPrompt = systemPrompt;
     this._taskList = new TaskList();
     this._context = new ContextStore(cwd);
-    this._notifier = new Notifier(this);
+    this._notifier = new Notifier(this.session);
     this._toolset = toolset;
     this._config = {
       reasoningEffort: ReasoningEffort.MEDIUM,
@@ -209,7 +207,7 @@ export abstract class AgentBase
 
   /** The session this agent belongs to; its global emissions carry it. */
   public get sessionId(): string {
-    return this._sessionId;
+    return this.session.id;
   }
 
   public getConfigValue<K extends keyof AgentConfig>(
@@ -363,7 +361,7 @@ export abstract class AgentBase
         set: [StatusFlag.LOADING_SKILLS],
         clear: [StatusFlag.ERROR_LOADING_SKILLS],
       });
-      const skills = await discoverSkillFiles(this.cwd, this);
+      const skills = await discoverSkillFiles(this.cwd, this.session);
       skills.forEach(skill => this.loadSkill(skill));
       return true;
     } catch {
@@ -381,12 +379,12 @@ export abstract class AgentBase
       clear: [StatusFlag.ERROR_LOADING_MCPS],
     });
     try {
-      await this._mcpRegistry.load(
-        this.cwd,
-        this._signal,
-        this,
-        this._mcpServers
-      );
+      await this._mcpRegistry.load({
+        cwd: this.cwd,
+        signal: this._signal,
+        session: this.session,
+        extraServers: this._mcpServers,
+      });
       this._status.clear(StatusFlag.LOADING_MCPS);
       this.invalidateSystemPrompt();
       return true;

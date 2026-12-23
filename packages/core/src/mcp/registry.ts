@@ -1,4 +1,4 @@
-import type { SessionRef } from '../session';
+import type { Session } from '../session/session';
 import type { DisabledMcpConfig, McpInitFailure } from './discovery';
 import type { McpServerConfig } from './models';
 import { getErrorMessage } from '@eccentric-agent/utils';
@@ -39,12 +39,14 @@ export class McpRegistry {
    * Clears previously reported failures up front so a failed load leaves an
    * empty failure list (prior servers are kept, matching existing behavior).
    */
-  public async load(
-    cwd: string,
-    signal: AbortSignal,
-    session: SessionRef,
-    extraServers: SessionMcpServer[] = []
-  ): Promise<void> {
+  public async load(props: {
+    cwd: string;
+    signal: AbortSignal;
+    session: Session;
+    extraServers?: SessionMcpServer[];
+  }): Promise<void> {
+    const { cwd, signal, session, extraServers = [] } = props;
+
     this._failures = [];
     this._disabled = [];
     const { servers, failures, disabled } = await loadMcpConfig(

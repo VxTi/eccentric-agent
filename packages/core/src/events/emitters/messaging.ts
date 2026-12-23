@@ -1,6 +1,6 @@
+import type { Session } from '../../session/session';
 import { v7 as uuid } from 'uuid';
 import { MessageType, type EmittableMessage } from '@eccentric-agent/utils';
-import type { SessionRef } from '../../session';
 import { emitEvent, EventName } from '../events';
 
 /**
@@ -9,11 +9,8 @@ import { emitEvent, EventName } from '../events';
  */
 export const PROCESS_SESSION_ID = 'process';
 
-export function emitMessage(
-  session: SessionRef,
-  message: EmittableMessage
-): void {
-  emitEvent(EventName.AGENT_MESSAGE, session.sessionId, {
+export function emitMessage(session: Session, message: EmittableMessage): void {
+  emitEvent(EventName.AGENT_MESSAGE, session.id, {
     ...message,
     id: message.id ?? uuid(),
   });

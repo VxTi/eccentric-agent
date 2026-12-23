@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Agent } from './agent';
-import { type AgentFactory, SessionManager } from './session-manager';
+import { Agent, AgentFactory }      from '../agent';
+import { SessionManager }           from './session-manager';
 
 interface Deferred {
   promise: Promise<void>;
@@ -220,12 +220,12 @@ describe('SessionManager.teardown', () => {
     const first = manager.create({ cwd: 'first-session' });
     const second = manager.create({ cwd: 'second-session' });
 
-    manager.teardown(first.sessionId);
+    manager.teardown(first.id);
 
     expect(first.lifetimeController.signal.aborted).toBe(true);
     expect(second.lifetimeController.signal.aborted).toBe(false);
-    expect(manager.get(first.sessionId).hasValue()).toBe(false);
-    expect(manager.get(second.sessionId).hasValue()).toBe(true);
+    expect(manager.get(first.id).hasValue()).toBe(false);
+    expect(manager.get(second.id).hasValue()).toBe(true);
   });
 
   it('leaves the registry unchanged for an unknown sessionId', () => {
@@ -235,7 +235,7 @@ describe('SessionManager.teardown', () => {
     manager.teardown('unknown');
 
     expect(only.lifetimeController.signal.aborted).toBe(false);
-    expect(manager.get(only.sessionId).hasValue()).toBe(true);
+    expect(manager.get(only.id).hasValue()).toBe(true);
   });
 });
 

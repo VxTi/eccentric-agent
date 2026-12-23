@@ -95,7 +95,7 @@ async function newSession(agent: ClientContext): Promise<string> {
     cwd: TEST_CWD,
     mcpServers: [],
   });
-  return response.sessionId;
+  return response.id;
 }
 
 type StateUpdateUpdate = Extract<

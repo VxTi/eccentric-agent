@@ -1,5 +1,6 @@
 import type { Notifier, NotifierChannel } from '../events/notifier';
 import { type Modality } from '../models/types';
+import { type Session } from '../session/session';
 import type {
   ApproveToolUseProps,
   FileContentPart,
@@ -21,7 +22,6 @@ import { emitMessage } from '../events/emitters/messaging';
 import { requestUserInput } from '../events/emitters/user-input';
 import { Result, Color, MessageType } from '@eccentric-agent/utils';
 import type { AgentBase } from '../agent-base';
-import type { SessionRef } from '../session';
 import {
   type SomeTool,
   type ToolArtifact,
@@ -123,7 +123,7 @@ export function makeToolSet(
  *  consume and emits it for the owning session. Shared between the primary
  *  agent's toolset and sub-agents so both produce identical messages. */
 export function emitToolCallMessage(
-  session: SessionRef,
+  session: Session,
   tool: SomeTool,
   call: { input: unknown; toolCallId: string },
   message: ToolChannelParams

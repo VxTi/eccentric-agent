@@ -18,7 +18,7 @@ import { first } from 'lodash-es';
 import { EventEmitter } from 'node:events';
 import { AgentMetadata } from '../constants';
 import { debug } from '../events';
-import type { SessionRef } from '../session';
+import { type Session } from '../session/session';
 import {
   discoverMcpConfigs,
   emitFailedConfigs,
@@ -42,7 +42,7 @@ const CONNECT_TIMEOUT_MS = 30_000;
 export async function loadMcpConfig(
   cwd: string,
   signal: AbortSignal,
-  session: SessionRef
+  session: Session
 ): Promise<{
   servers: MCP[];
   failures: McpInitFailure[];
