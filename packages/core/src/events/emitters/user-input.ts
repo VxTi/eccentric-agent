@@ -2,7 +2,6 @@ import { isNil, isNotNil, type NonEmptyArray } from '@vxti/typed';
 import { v7 as uuid } from 'uuid';
 import type { Session } from '../../session/session';
 import {
-  emitEvent,
   EventName,
   type InputOption,
   subscribeEvent,
@@ -86,10 +85,6 @@ export function requestUserInput<
 
     subscribeEvent(EventName.INPUT_RESPONSE, handler);
     signal?.addEventListener('abort', onAbort);
-    emitEvent(EventName.REQUEST_INPUT, {
-      ...request,
-      channelId,
-      sessionId: session.id,
-    });
+    session.eventEmitter.emitRequestInput({ ...request, channelId });
   }) as never;
 }

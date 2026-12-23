@@ -205,7 +205,7 @@ describe('DiffScreen', () => {
       screen,
       lines =>
         lines.some(
-          line => line.includes('src/alpha.ts') && line.includes('+ 80')
+          line => line.includes('alpha.ts') && line.includes('+ 80')
         ) && lines.some(line => line.includes('line 1 of src/alpha.ts')),
       'the loaded diff with src/alpha.ts open'
     );
@@ -233,14 +233,15 @@ describe('DiffScreen', () => {
         await waitForInitialFrame(screen);
 
         const lines = frameLines(screen.frame());
-        // The selected row carries a selection marker next to its path.
+        // The selected row carries a selection marker next to its name.
         expect(
           lines.some(
-            line => line.includes('❯') && line.includes('src/alpha.ts')
+            line => line.includes('❯') && line.includes('alpha.ts')
           )
         ).toBe(true);
-        // Every changed file is listed, not just the open one.
-        expect(lines.some(line => line.includes('src/beta.ts'))).toBe(true);
+        // Every changed file is listed, grouped under its directory.
+        expect(lines.some(line => line.includes('└ src'))).toBe(true);
+        expect(lines.some(line => line.includes('└ beta.ts'))).toBe(true);
       } finally {
         screen.done();
       }

@@ -13,6 +13,7 @@ const gitMocks = vi.hoisted(() => ({
   getChangedFiles: vi.fn(),
   getTrackedFiles: vi.fn(),
   getWorkingTreeDiff: vi.fn(),
+  getRepoRoot: vi.fn(),
 }));
 
 vi.mock('@eccentric-agent/utils', async importOriginal => ({
@@ -50,6 +51,7 @@ function mockGit(overrides: {
   gitMocks.getChangedFiles.mockResolvedValue(overrides.changed);
   gitMocks.getTrackedFiles.mockResolvedValue(new Set(overrides.tracked));
   gitMocks.getWorkingTreeDiff.mockResolvedValue(overrides.diff);
+  gitMocks.getRepoRoot.mockResolvedValue('/repo');
 }
 
 async function collect(cwd: string): Promise<GitDiffEntry[]> {
@@ -154,6 +156,19 @@ describe('buildDiffEntries', () => {
     expect(result.value().map(entry => entry.filePath)).toEqual([
       'one.txt',
       'two.txt',
+    ]);
+  });
+
+  it('resolves untracked files against the repository root, not the cwd', async () => {
+    // The app can run with its cwd inside the repo (e.g. `pnpm --filter` from
+    // the root), while git reports every path repo-root-relative.
+    mockGit({ changed: ['packages/app/new.txt'], tracked: [], diff: '' });
+    fakeFs.files.set('/repo/packages/app/new.txt', 'created');
+
+    const entries = await collect('/repo/packages/app');
+
+    expect(entries.map(entry => entry.filePath)).toEqual([
+      'packages/app/new.txt',
     ]);
   });
 });

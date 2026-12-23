@@ -15,7 +15,6 @@ import {
   useState,
   useTransition,
 } from 'react';
-import { emitMessage } from '@eccentric-agent/core';
 import {
   processCommand,
   type Suggestion,
@@ -96,7 +95,7 @@ export function InputSuggestions(): ReactNode {
 
           startTransition(async () => {
             await processCommand(suggestion, agent).catch(err => {
-              emitMessage(agent, {
+              agent.session.eventEmitter.emitMessage({
                 type: MessageType.GENERIC,
                 failure: true,
                 content: `Failed to execute command '/${suggestion}':\n${String(err)}`,
@@ -230,7 +229,11 @@ function SuggestionText({
       : Color.FG;
 
   return (
-    <TextButton label={value} onPress={onPick}>
+    <TextButton
+      label={value}
+      onPress={onPick}
+      backgroundColor={selected ? Color.PRIMARY_BG : undefined}
+    >
       <Box flexShrink={0} gap={COLUMN_GAP}>
         <PrefixSymbol active={selected} color={color} />
         <Text color={color}>{suggestion}</Text>

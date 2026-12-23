@@ -14,6 +14,7 @@ export const Color = {
   ERROR_FG: makeColor('red'),
   HOVER_BG: makeColor('#222222'),
   PRIMARY_FG: makeColor('#A5D6FF'),
+  PRIMARY_BG: makeColor('#102A43'),
   DISABLED_FG: makeColor('gray'),
   PLACEHOLDER_FG: makeColor('gray'),
   BORDER_FG: makeColor('gray'),

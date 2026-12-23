@@ -19,7 +19,7 @@ import {
   replaceInFile,
   type Agent,
 } from '@eccentric-agent/core';
-import { createAgent } from '@eccentric-agent/core/__testutils__';
+import { fakeSession, createAgent } from '@eccentric-agent/core/__testutils__';
 import {
   fakeFs,
   resetFakeFs,
@@ -51,6 +51,9 @@ vi.mock('fs/promises', async importOriginal => {
 });
 
 const WIDTH = 80;
+
+const LONG_REMOVED = 'b'.repeat(60);
+const LONG_ADDED = 'c'.repeat(60);
 
 const part = (
   previous: string,
@@ -216,6 +219,57 @@ describe('DiffRenderer', () => {
     });
   });
 
+  describe('line wrapping', () => {
+    it('wraps long lines on both sides instead of ellipsizing', async () => {
+      await withoutFormatting(() => {
+        const rendered = renderer.renderDiff(
+          part(LONG_REMOVED, LONG_ADDED),
+          WIDTH
+        );
+        const rows = rowsOf(rendered);
+
+        expect(rendered).not.toContain('...');
+        expect(rows[0]).toContain('b'.repeat(30));
+        expect(rows[0]).toContain('c'.repeat(30));
+        expect(rows[1]).toContain('b'.repeat(20));
+        expect(rows[1]).toContain('c'.repeat(20));
+        expect(rows[1]).toContain(DIFF_SEPARATOR);
+
+        for (const row of rows) {
+          expect(row.length).toBeLessThanOrEqual(WIDTH);
+        }
+      });
+    });
+
+    it('renders the line number only on the first physical row of a wrap', async () => {
+      await withoutFormatting(() => {
+        const rendered = renderer.renderDiff(
+          part(LONG_REMOVED, LONG_ADDED),
+          WIDTH
+        );
+        const [first, continuation] = rowsOf(rendered);
+
+        expect(first!.startsWith('1 -')).toBe(true);
+        expect(continuation!.startsWith('    ')).toBe(true);
+        expect(continuation!.trimStart().startsWith('b')).toBe(true);
+      });
+    });
+
+    it('wraps long lines in a single-sided diff', async () => {
+      await withoutFormatting(() => {
+        const longLine = 'c'.repeat(100);
+        const rendered = renderer.renderDiff(part('', longLine), WIDTH);
+        const rows = rowsOf(rendered);
+
+        expect(rendered).not.toContain('...');
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toContain('c'.repeat(30));
+        expect(rows[1]).toContain('c'.repeat(20));
+        expect(rows[1]!.startsWith('  ')).toBe(true);
+      });
+    });
+  });
+
   describe('diff colors', () => {
     let removedText: ChalkInstance;
     let addedText: ChalkInstance;
@@ -280,6 +334,16 @@ describe('DiffRenderer', () => {
       expect(changedRow).toContain(openingOf(addedText));
       expect(changedRow).toContain(openingOf(removedText));
     });
+
+    it('carries the row tint onto wrapped continuation rows', () => {
+      const rows = rowsOf(render(LONG_REMOVED, LONG_ADDED));
+      const continuation = rows[1]!;
+
+      expect(continuation).toContain(openingOf(removedBackground));
+      expect(continuation).toContain(openingOf(removedText));
+      expect(continuation).toContain(openingOf(addedBackground));
+      expect(continuation).toContain(openingOf(addedText));
+    });
   });
 
   describe('replace_in_file output rendering', () => {
@@ -290,7 +354,7 @@ describe('DiffRenderer', () => {
 
     const channel = new NotifierChannel<ToolChannelParams>(
       'test',
-      { sessionId: 'test-session' },
+      fakeSession('test-session'),
       () => {}
     );
     const signal = new AbortController().signal;
