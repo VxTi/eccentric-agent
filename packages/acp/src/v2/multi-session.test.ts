@@ -8,15 +8,15 @@ import {
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
-  type Agent,
+  type AgentInstance,
   emitEvent,
   EventName,
   ToolSelectionOption,
 } from '@eccentric-agent/core';
 import {
-  FakeAgent,
-  type FakeAgentProps,
-} from '@eccentric-agent/core/__testutils__/fake-agent';
+  MockAgent,
+  type MockAgentProps,
+} from '@eccentric-agent/core/__testutils__/mock-agent';
 import { type Message, MessageType } from '@eccentric-agent/utils';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
@@ -28,7 +28,7 @@ interface Harness {
   agent: ClientContext;
   updates: UpdateSessionNotification[];
   permissionRequests: RequestPermissionRequest[];
-  fakes: FakeAgent[];
+  mocks: MockAgent[];
   close: () => void;
 }
 
@@ -76,22 +76,22 @@ const CANCELLED_PERMISSION: RequestPermissionResponse = {
 };
 
 function makeHarness(
-  /** Per-session fake configuration, in `session/new` order. */
-  configs: FakeAgentProps[],
+  /** Per-session mock configuration, in `session/new` order. */
+  configs: MockAgentProps[],
   answerPermission: (
     request: RequestPermissionRequest
   ) => RequestPermissionResponse | Promise<RequestPermissionResponse> = () =>
     CANCELLED_PERMISSION
 ): Harness {
-  const fakes: FakeAgent[] = [];
+  const mocks: MockAgent[] = [];
   const acp = new AcpV2({
     agentFactory: factoryProps => {
-      const fake = new FakeAgent({
+      const mock = new MockAgent({
         ...factoryProps,
-        ...configs[fakes.length],
+        ...configs[mocks.length],
       });
-      fakes.push(fake);
-      return fake as unknown as Agent;
+      mocks.push(mock);
+      return { agent: mock, session: mock.session } as unknown as AgentInstance;
     },
   });
 
@@ -113,7 +113,7 @@ function makeHarness(
     agent: pipe.agent,
     updates,
     permissionRequests,
-    fakes,
+    mocks,
     close: pipe.close,
   };
 }
@@ -192,7 +192,7 @@ function toolCallMessage(props: {
 
 function approvalRequest(
   toolCallId: string
-): NonNullable<FakeAgentProps['inputRequest']> {
+): NonNullable<MockAgentProps['inputRequest']> {
   return {
     title: 'Approval required',
     toolCallId,
@@ -206,15 +206,15 @@ function approvalRequest(
 
 describe('ACP multi-session routing', () => {
   it('routes tool-call updates to the session that emitted them when two turns run concurrently', async () => {
-    const { agent, updates, fakes, close } = makeHarness([
+    const { agent, updates, mocks, close } = makeHarness([
       { hold: true },
       { hold: true },
     ]);
     await initialize(agent);
     const sessionIdA = await newSession(agent);
     const sessionIdB = await newSession(agent);
-    const fakeA = fakes[0]!;
-    const fakeB = fakes[1]!;
+    const mockA = mocks[0]!;
+    const mockB = mocks[1]!;
 
     const turnA = agent.request('session/prompt', {
       sessionId: sessionIdA,
@@ -224,23 +224,23 @@ describe('ACP multi-session routing', () => {
       sessionId: sessionIdB,
       prompt: [{ type: 'text', text: 'hi' }],
     });
-    await vi.waitFor(() => expect(fakeA.streaming).toBe(true));
-    await vi.waitFor(() => expect(fakeB.streaming).toBe(true));
+    await vi.waitFor(() => expect(mockA.streaming).toBe(true));
+    await vi.waitFor(() => expect(mockB.streaming).toBe(true));
 
     // Tool channels emit on the process-wide bus while both turns listen.
     emitEvent(
       EventName.AGENT_MESSAGE,
-      fakeA.sessionId,
+      mockA.sessionId,
       toolCallMessage({ id: 'call-a', content: 'A tool', loading: true })
     );
     emitEvent(
       EventName.AGENT_MESSAGE,
-      fakeB.sessionId,
+      mockB.sessionId,
       toolCallMessage({ id: 'call-b', content: 'B tool', loading: true })
     );
 
-    fakeA.release();
-    fakeB.release();
+    mockA.release();
+    mockB.release();
     await Promise.all([turnA, turnB]);
     await awaitTurnEnd(updates, sessionIdA);
     await awaitTurnEnd(updates, sessionIdB);
@@ -258,7 +258,7 @@ describe('ACP multi-session routing', () => {
 
   it('does not abort session B tool channel when session A is cancelled', async () => {
     let releaseBPermission!: (response: RequestPermissionResponse) => void;
-    const { agent, updates, permissionRequests, fakes, close } = makeHarness(
+    const { agent, updates, permissionRequests, mocks, close } = makeHarness(
       [
         { hold: true },
         {
@@ -273,7 +273,7 @@ describe('ACP multi-session routing', () => {
     await initialize(agent);
     const sessionIdA = await newSession(agent);
     const sessionIdB = await newSession(agent);
-    const fakeB = fakes[1]!;
+    const mockB = mocks[1]!;
 
     const turnA = agent.request('session/prompt', {
       sessionId: sessionIdA,
@@ -283,7 +283,7 @@ describe('ACP multi-session routing', () => {
       sessionId: sessionIdB,
       prompt: [{ type: 'text', text: 'hi' }],
     });
-    await vi.waitFor(() => expect(fakeB.streaming).toBe(true));
+    await vi.waitFor(() => expect(mockB.streaming).toBe(true));
     await vi.waitFor(() =>
       expect(
         permissionRequests.some(request => request.sessionId === sessionIdB)
@@ -298,7 +298,7 @@ describe('ACP multi-session routing', () => {
     expect((await turnA).messageId).toBeTruthy();
     expect((await turnB).messageId).toBeTruthy();
     await awaitTurnEnd(updates, sessionIdB);
-    expect(fakeB.inputAnswer).toEqual([
+    expect(mockB.inputAnswer).toEqual([
       { label: 'Approve', value: ToolSelectionOption.ALLOW },
     ]);
     const updatesB = updates.filter(update => update.sessionId === sessionIdB);

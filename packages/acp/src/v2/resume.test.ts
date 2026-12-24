@@ -10,14 +10,14 @@ import {
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
-  type Agent,
+  type AgentInstance,
   ReasoningEffort,
   ToolSelectionOption,
 } from '@eccentric-agent/core';
 import {
-  FakeAgent,
-  type FakeAgentProps,
-} from '@eccentric-agent/core/__testutils__/fake-agent';
+  MockAgent,
+  type MockAgentProps,
+} from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 
@@ -31,7 +31,7 @@ interface Harness {
   /** Raw agent→client messages, so tests can observe notifications the SDK
    *  client consumes internally (such as `$/cancel_request`). */
   wire: AnyMessage[];
-  fakes: FakeAgent[];
+  mocks: MockAgent[];
   props: Array<{ cwd: string; signal: AbortSignal }>;
   close: () => void;
 }
@@ -106,19 +106,19 @@ function holdUntilCancelled(signal: AbortSignal): Promise<void> {
 }
 
 function makeHarness(
-  configureFake: (props: FakeAgentProps) => FakeAgentProps = fake => ({
-    ...fake,
+  configureMock: (props: MockAgentProps) => MockAgentProps = mock => ({
+    ...mock,
   }),
   holdPendingRequests = false
 ): Harness {
-  const fakes: FakeAgent[] = [];
+  const mocks: MockAgent[] = [];
   const props: Array<{ cwd: string; signal: AbortSignal }> = [];
   const acp = new AcpV2({
     agentFactory: factoryProps => {
-      const fake = new FakeAgent(configureFake(factoryProps));
-      fakes.push(fake);
+      const mock = new MockAgent(configureMock(factoryProps));
+      mocks.push(mock);
       props.push({ cwd: factoryProps.cwd, signal: factoryProps.signal });
-      return fake as unknown as Agent;
+      return { agent: mock, session: mock.session } as unknown as AgentInstance;
     },
   });
 
@@ -146,7 +146,7 @@ function makeHarness(
     agent: pipe.agent,
     updates,
     wire,
-    fakes,
+    mocks,
     props,
     close: pipe.close,
   };
@@ -251,7 +251,7 @@ async function awaitTurnEnd(
 
 function approvalRequest(
   toolCallId: string
-): NonNullable<FakeAgentProps['inputRequest']> {
+): NonNullable<MockAgentProps['inputRequest']> {
   return {
     title: 'Approval required',
     toolCallId,
@@ -263,10 +263,10 @@ function approvalRequest(
   };
 }
 
-function requireFake(fakes: FakeAgent[]): FakeAgent {
-  const fake = fakes[0];
-  if (!fake) throw new Error('fake agent was not created');
-  return fake;
+function requireMock(mocks: MockAgent[]): MockAgent {
+  const mock = mocks[0];
+  if (!mock) throw new Error('mock agent was not created');
+  return mock;
 }
 
 function configOptionOf(
@@ -347,19 +347,19 @@ describe('ACP.session/close', () => {
   });
 
   it('cancels an active turn, reports its final idle, and tears the session down', async () => {
-    const { agent, updates, fakes, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, mocks, close } = makeHarness(mock => ({
+      ...mock,
       hold: true,
     }));
     await initialize(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
 
     const turn = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
-    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    await vi.waitFor(() => expect(mock.streaming).toBe(true));
 
     await agent.request('session/close', { sessionId });
 
@@ -378,8 +378,8 @@ describe('ACP.session/close', () => {
 
   it('cancels a pending permission request with $/cancel_request when closing', async () => {
     const { agent, updates, wire, close } = makeHarness(
-      fake => ({
-        ...fake,
+      mock => ({
+        ...mock,
         inputRequestAtStart: approvalRequest('call-1'),
       }),
       // The permission stays pending until the close cancels it.
@@ -410,19 +410,19 @@ describe('ACP.session/close', () => {
   });
 
   it('answers a queued prompt with -32800 when the session closes', async () => {
-    const { agent, fakes, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, mocks, close } = makeHarness(mock => ({
+      ...mock,
       hold: true,
     }));
     await initialize(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
 
     const first = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'first' }],
     });
-    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    await vi.waitFor(() => expect(mock.streaming).toBe(true));
     const second = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'second' }],
@@ -444,8 +444,8 @@ describe('ACP.session/close', () => {
   });
 
   it('forgets the closed session’s child sessions', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       subagents: [
         {
           title: 'Researcher',
@@ -514,18 +514,18 @@ describe('ACP.session/resume', () => {
   });
 
   it('reports running on resume while foreground work is active', async () => {
-    const { agent, updates, fakes, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, mocks, close } = makeHarness(mock => ({
+      ...mock,
       hold: true,
     }));
     await initialize(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
     const turn = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
-    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    await vi.waitFor(() => expect(mock.streaming).toBe(true));
 
     const response = await agent.request('session/resume', {
       sessionId,
@@ -533,7 +533,7 @@ describe('ACP.session/resume', () => {
     });
 
     expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('running');
-    fake.release();
+    mock.release();
     await turn;
     close();
     void response;

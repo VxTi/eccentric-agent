@@ -33,7 +33,7 @@ import {
   contextCompactionNotice,
   generateConversationSummary,
 } from './context-compaction';
-import { emitPrimaryStepUsage, type StepUsage } from './events';
+import type { StepUsage } from './events';
 import type { SessionMcpServer } from './mcp/registry';
 import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
 import { type Session } from './session/session';
@@ -62,15 +62,30 @@ interface AgentProps {
   signal: AbortSignal;
   cwd: string;
   gitIgnore?: Set<string>;
-  session: Session;
+  sessionId?: string;
+  lifetimeController?: AbortController;
   mcpServers?: SessionMcpServer[];
 }
 
-export type AgentFactory = (props: {
+export interface AgentInstance {
+  agent: AgentBase;
+  session: Session;
+}
+
+interface AgentFactoryProps {
   cwd: string;
   signal: AbortSignal;
+  lifetimeController: AbortController;
   mcpServers?: SessionMcpServer[];
-}) => Agent;
+}
+
+export type AgentInstanceFactory = (props: AgentFactoryProps) => AgentInstance;
+
+/** The default factory: one `Agent` with the session its constructor built. */
+export function createAgentInstance(props: AgentFactoryProps): AgentInstance {
+  const agent = new Agent(props);
+  return { agent, session: agent.session };
+}
 
 export class Agent extends AgentBase {
   // Per-turn abort signal: lets the UI interrupt the active request without
@@ -82,13 +97,21 @@ export class Agent extends AgentBase {
   private _conversationSummaryController = new AbortController();
 
   public constructor({
-    session,
+    sessionId,
+    lifetimeController,
     signal,
     gitIgnore = new Set(),
     cwd,
     mcpServers,
   }: AgentProps) {
-    super({ signal, cwd, session, toolset: {}, mcpServers });
+    super({
+      sessionId,
+      lifetimeController,
+      signal,
+      cwd,
+      toolset: {},
+      mcpServers,
+    });
     this._toolset = makeToolSet(
       toolRegistry,
       this._notifier,
@@ -248,9 +271,15 @@ export class Agent extends AgentBase {
         }),
         reasoning: this.reasoningEffort,
         tools: this._toolset,
-        onStepEnd: step => {
-          emitPrimaryStepUsage(this.session, step.usage);
-          finishedStepMessages.push(...step.response.messages);
+        onStepEnd: ({ response, usage }) => {
+          this.session.eventEmitter.emitResponseTokens({
+            output: usage.outputTokens ?? 0,
+          });
+          this.session.eventEmitter.emitContextUsage({
+            input: usage.inputTokens ?? 0,
+            output: usage.outputTokens ?? 0,
+          });
+          finishedStepMessages.push(...response.messages);
         },
         onStepStart: () => {},
         stopWhen: isLoopFinished(),

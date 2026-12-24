@@ -1,4 +1,7 @@
-import { type AgentFactory, AgentMetadata } from '@eccentric-agent/core';
+import {
+  type AgentInstanceFactory,
+  AgentMetadata,
+} from '@eccentric-agent/core';
 import { v2 } from '../acp';
 import { AcpClient } from '../common/acp-client';
 import { AgentEngine } from '../common/agent-engine';
@@ -21,7 +24,7 @@ const MCP_CAPABILITIES: v2.McpCapabilities = { stdio: {}, http: {} };
 
 export interface AcpV2ClientParams {
   engine?: AgentEngine;
-  agentFactory?: AgentFactory;
+  agentFactory?: AgentInstanceFactory;
 }
 
 export class AcpV2 extends AcpClient {
@@ -30,7 +33,8 @@ export class AcpV2 extends AcpClient {
 
   public constructor({ engine, agentFactory }: AcpV2ClientParams = {}) {
     super();
-    this.engine = engine ?? new AgentEngine({ agentFactory });
+    this.engine =
+      engine ?? new AgentEngine({ agentInstanceFactory: agentFactory });
     this.app = v2.agent({ name: AgentMetadata.NAME });
     this.registerHandlers();
   }
@@ -95,10 +99,11 @@ export class AcpV2 extends AcpClient {
     // Duplicate names, unadvertised transports (v1's `sse` included) and
     // relative stdio commands are rejected before any session is created.
     v2.assertSupportedMcpServers(mcpServers, MCP_CAPABILITIES);
-    const session = this.engine.sessions.create({
+    const instance = this.engine.sessions.create({
       cwd: ctx.params.cwd,
       mcpServers: toSessionMcpServers(mcpServers),
     });
+    const { agent, session } = instance;
     session.logger.log(
       'session/new',
       'cwd',
@@ -108,9 +113,9 @@ export class AcpV2 extends AcpClient {
       'mcpServers',
       mcpServers.length
     );
-    await setupSession(session, mcpServers.length, {
+    await setupSession(instance, mcpServers.length, {
       notifyCommands: () =>
-        notifyAvailableCommands(ctx.client, session.agent, session.id),
+        notifyAvailableCommands(ctx.client, agent, session.id),
       // Config options are baseline in v2: always advertised and always
       // watched for changes.
       notifyConfigOptions: options =>
@@ -132,8 +137,8 @@ export class AcpV2 extends AcpClient {
     // list from earlier updates, so no deferral past the response is needed.
     return {
       sessionId: session.id,
-      configOptions: buildConfigOptions(session.agent),
-      availableCommands: toAvailableCommands(session.agent),
+      configOptions: buildConfigOptions(agent),
+      availableCommands: toAvailableCommands(agent),
     };
   }
 
@@ -149,13 +154,10 @@ export class AcpV2 extends AcpClient {
     if (!lookup.hasValue()) {
       throw v2.RequestError.sessionNotFound(ctx.params.sessionId);
     }
-    const session = lookup.value();
-    const agent = session.agent;
+    const { agent, session } = lookup.value();
     applyConfigOption(agent, ctx.params);
     session.logger.log(
       'session/set_config_option',
-      'sessionId',
-      session.id,
       'configId',
       ctx.params.configId
     );
@@ -174,11 +176,16 @@ export class AcpV2 extends AcpClient {
     if (!lookup.hasValue()) {
       throw v2.RequestError.sessionNotFound(ctx.params.sessionId);
     }
-    const session = lookup.value();
-    return runPrompt(session, this.engine.ensurePromptRegistry(session), ctx, {
-      elicitationCapability: this.engine.elicitationCapability,
-      childSessions: this.engine.childSessions,
-    });
+    const instance = lookup.value();
+    return runPrompt(
+      instance,
+      this.engine.ensurePromptRegistry(instance.session),
+      ctx,
+      {
+        elicitationCapability: this.engine.elicitationCapability,
+        childSessions: this.engine.childSessions,
+      }
+    );
   }
 
   protected cancel(
@@ -190,7 +197,7 @@ export class AcpV2 extends AcpClient {
 
     const lookup = this.engine.sessions.get(ctx.params.sessionId);
     if (!lookup.hasValue()) return;
-    const session = lookup.value();
+    const { session } = lookup.value();
     session.logger.log('session/cancel', 'sessionId', session.id);
     // Prompts received before the cancel but not yet inserted are answered
     // with `-32800` — the v2 `session/prompt` contract. A prompt arriving
@@ -213,27 +220,19 @@ export class AcpV2 extends AcpClient {
     this.app.onConnect(connection =>
       this.engine.attachConnection(connection, this)
     );
-
     this.app.onRequest('initialize', ctx => this.initialize(ctx));
-
     this.app.onRequest('session/new', async ctx => this.createSession(ctx));
-
     this.app.onRequest('session/set_config_option', ctx =>
       this.setConfigOption(ctx)
     );
-
     this.app.onRequest('session/prompt', ctx => this.prompt(ctx));
-
     this.app.onNotification('session/cancel', ctx => this.cancel(ctx));
-
     this.app.onRequest('session/list', ctx =>
       listSessions(this.engine, this.getLifecycleOptions(), ctx.params)
     );
-
     this.app.onRequest('session/resume', ctx =>
       resumeSession(this.getLifecycleOptions(), ctx)
     );
-
     this.app.onRequest('session/close', ctx =>
       closeSession(this.getLifecycleOptions(), ctx)
     );

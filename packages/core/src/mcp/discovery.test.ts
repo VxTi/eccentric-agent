@@ -1,10 +1,10 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
-import { stubMessaging } from '../__testutils__/messaging-mock';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
+import { EventName, eventOn, type AgentMessagePayload } from '../events';
 import { type McpServerCommandConfig, type McpServerUrlConfig } from './models';
 
 const testCwd = '/project';
@@ -14,38 +14,35 @@ const missingEnvVar = 'ECA_PROBE_MISSING_SECRET';
 const presentEnvVar = 'ECA_PROBE_PRESENT_SECRET';
 
 const mcpFilePathsRef: { current?: { user?: string; project?: string } } = {};
-const { emitted } = vi.hoisted(() => ({ emitted: [] as unknown[] }));
 
 vi.mock('../config/discovery', () => ({
   getMcpFilePaths: (cwd: string) =>
     cwd === testCwd ? (mcpFilePathsRef.current ?? {}) : {},
 }));
 
-vi.mock('../events/emitters/messaging', () => stubMessaging(emitted));
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
+// Config discovery never announces anything itself; the bus listener keeps
+// that guarantee observable without mocking the messaging module.
+const emitted: AgentMessagePayload[] = [];
 
 import { discoverMcpConfigs, makeErrorMessage } from './discovery';
 
 function writeMcpConfig(servers: Record<string, unknown>): void {
-  fakeFs.files.set(mcpFilePath, JSON.stringify({ mcpServers: servers }));
+  mockFs.files.set(mcpFilePath, JSON.stringify({ mcpServers: servers }));
 }
 
 function writeUserMcpConfig(servers: Record<string, unknown>): void {
-  fakeFs.files.set(userMcpFilePath, JSON.stringify({ mcpServers: servers }));
+  mockFs.files.set(userMcpFilePath, JSON.stringify({ mcpServers: servers }));
 }
 
-beforeEach(() => {
-  resetFakeFs();
+beforeEach(({ onTestFinished }) => {
+  resetMockFs();
   delete process.env[missingEnvVar];
   delete process.env[presentEnvVar];
   emitted.length = 0;
   mcpFilePathsRef.current = { project: mcpFilePath };
+  onTestFinished(
+    eventOn(EventName.AGENT_MESSAGE, event => emitted.push(event.detail))
+  );
 });
 
 describe('failureReason', () => {

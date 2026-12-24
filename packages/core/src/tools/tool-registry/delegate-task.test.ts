@@ -3,27 +3,22 @@ import type { NotifierChannel } from '../../events/notifier';
 import type { ToolChannelParams } from '../tool-definition';
 import {
   type DeferredTask,
-  type EmittableMessage,
   DeferredTaskStatus,
   MessageType,
   Result,
 } from '@eccentric-agent/utils';
-// Imported before delegate-task below: importing delegate-task evaluates the
-// module graph that reaches emitters/messaging, whose vi.mock factory (hoisted
-// to run during that evaluation) needs this binding to already be initialized.
-import { recordEmitMessage } from '../../__testutils__/messaging-mock';
+import { EventName, eventOn, type AgentMessagePayload } from '../../events';
+import { mockSession } from '../../__testutils__/session-fixtures';
+import { mockNotifierChannel } from '../../__testutils__/message-fixtures';
 import { createAgent } from '../../__testutils__/agent-fixtures';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaskComplexity } from '../../inference';
 import { delegateTask } from './delegate-task';
 
-const { emitted } = vi.hoisted(() => ({
-  emitted: [] as { sessionId: string; message: EmittableMessage }[],
-}));
-
-vi.mock('../../events/emitters/messaging', importOriginal =>
-  recordEmitMessage(emitted, importOriginal)
-);
+// The deferred-task record is emitted on the process-wide bus through the
+// session emitter, so the tests observe it with a bus listener.
+const emitted: AgentMessagePayload[] = [];
+let detachEmissions: () => void;
 
 /** One recorded `SubAgent` construction, in arrival order. */
 interface SubAgentCall {
@@ -102,12 +97,10 @@ type Task = {
 
 type HandleResult = Awaited<ReturnType<typeof delegateTask.handle>>;
 
-const channel = {
-  notify: () => {},
-  addInterceptor: () => {},
+const channel = mockNotifierChannel<ToolChannelParams>({
   channelId: 'test-channel',
-  session: { sessionId: 'test-session' },
-} as unknown as NotifierChannel<ToolChannelParams>;
+  session: mockSession({ sessionId: 'test-session' }),
+});
 
 /** Yields to the macrotask queue so pending agent promises can settle. */
 function tick(): Promise<void> {
@@ -178,6 +171,13 @@ beforeEach(() => {
   subAgentMock.options.clear();
   subAgentMock.resolvers.clear();
   emitted.length = 0;
+  detachEmissions = eventOn(EventName.AGENT_MESSAGE, event =>
+    emitted.push(event.detail)
+  );
+});
+
+afterEach(() => {
+  detachEmissions();
 });
 
 describe('delegate_task scheduler', () => {

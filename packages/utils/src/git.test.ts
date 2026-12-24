@@ -131,10 +131,7 @@ describe('getTrackedFiles', () => {
   it('matches repo-root-relative paths regardless of the run directory', async () => {
     respondWith({ [lsFilesCommand]: 'src/a.ts\nsrc/b.ts\nsrc/b.ts\n\n' });
 
-    const result = await getTrackedFiles('/repo/sub', [
-      'src/a.ts',
-      'src/b.ts',
-    ]);
+    const result = await getTrackedFiles('/repo/sub', ['src/a.ts', 'src/b.ts']);
 
     expect(result).toEqual(new Set(['src/a.ts', 'src/b.ts']));
     expect(execMock).toHaveBeenCalledWith(

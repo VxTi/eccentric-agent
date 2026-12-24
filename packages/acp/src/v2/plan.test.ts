@@ -7,12 +7,12 @@ import {
   type PlanUpdate,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { type Agent } from '@eccentric-agent/core';
+import { type AgentInstance } from '@eccentric-agent/core';
 import { DeferredTaskStatus } from '@eccentric-agent/utils';
 import {
-  FakeAgent,
-  type FakeAgentProps,
-} from '@eccentric-agent/core/__testutils__/fake-agent';
+  MockAgent,
+  type MockAgentProps,
+} from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 
@@ -24,7 +24,7 @@ type ItemsPlanUpdate = Extract<PlanUpdate['plan'], { type: 'items' }>;
 interface Harness {
   agent: ClientContext;
   updates: UpdateSessionNotification[];
-  fakes: FakeAgent[];
+  mocks: MockAgent[];
   close: () => void;
 }
 
@@ -66,14 +66,14 @@ function connectOverPipe(
 }
 
 function makeHarness(
-  configureFake: (props: FakeAgentProps) => FakeAgentProps = fake => fake
+  configureMock: (props: MockAgentProps) => MockAgentProps = mock => mock
 ): Harness {
-  const fakes: FakeAgent[] = [];
+  const mocks: MockAgent[] = [];
   const acp = new AcpV2({
     agentFactory: factoryProps => {
-      const fake = new FakeAgent(configureFake(factoryProps));
-      fakes.push(fake);
-      return fake as unknown as Agent;
+      const mock = new MockAgent(configureMock(factoryProps));
+      mocks.push(mock);
+      return { agent: mock, session: mock.session } as unknown as AgentInstance;
     },
   });
 
@@ -84,7 +84,7 @@ function makeHarness(
   });
 
   const pipe = connectOverPipe(acp, clientApp);
-  return { agent: pipe.agent, updates, fakes, close: pipe.close };
+  return { agent: pipe.agent, updates, mocks, close: pipe.close };
 }
 
 async function initialize(agent: ClientContext): Promise<void> {
@@ -177,8 +177,8 @@ const GOAL_B = 'Run the test suite and repair failures';
 
 describe('ACP plan updates', () => {
   it('maps a deferred-task sequence to full-snapshot plan updates in order', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       deferred: [
         {
           a: { goal: GOAL_A, status: DeferredTaskStatus.PENDING },
@@ -230,8 +230,8 @@ describe('ACP plan updates', () => {
   });
 
   it('removes a board a cancelled turn leaves open', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       deferred: [
         {
           a: { goal: GOAL_A, status: DeferredTaskStatus.PENDING },
@@ -259,8 +259,8 @@ describe('ACP plan updates', () => {
 
   it('maps a failed task to completed with its report in the content', async () => {
     const report = 'Skipped: a task it depends on failed.';
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       deferred: [
         {
           a: {

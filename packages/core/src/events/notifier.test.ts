@@ -1,9 +1,10 @@
 import { describe, it, vi, expect } from 'vitest';
 import { Notifier } from './notifier';
+import { mockSession } from '../__testutils__';
 
 describe('notifier', () => {
   it('invokes callback function when channel is notified', () => {
-    const notifier = new Notifier({ sessionId: 'test-session' });
+    const notifier = new Notifier(mockSession({ sessionId: 'test-session' }));
     const callbackFn = vi.fn();
     const channel = notifier.subscribe('some channel', callbackFn);
 
@@ -14,14 +15,14 @@ describe('notifier', () => {
   });
 
   it('stamps its session id onto subscribed channels', () => {
-    const notifier = new Notifier({ sessionId: 'test-session' });
+    const notifier = new Notifier(mockSession({ sessionId: 'test-session' }));
     const channel = notifier.subscribe('some channel', () => {});
 
-    expect(channel.session.sessionId).toBe('test-session');
+    expect(channel.session.id).toBe('test-session');
   });
 
   it('throws an error when trying to subscribe to an already-subscribed channel', () => {
-    const notifier = new Notifier({ sessionId: 'test-session' });
+    const notifier = new Notifier(mockSession({ sessionId: 'test-session' }));
     const callbackFn = vi.fn();
     // Should be fine
     notifier.subscribe('some channel', callbackFn);
@@ -34,7 +35,7 @@ describe('notifier', () => {
 
   describe('interception', () => {
     it('intercepts function parameters before final notification', () => {
-      const notifier = new Notifier({ sessionId: 'test-session' });
+      const notifier = new Notifier(mockSession({ sessionId: 'test-session' }));
       const interceptor = vi.fn((input: string) => `${input} intercepted`);
 
       const messenger = vi.fn((_input: string) => 'test');

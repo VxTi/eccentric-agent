@@ -1,9 +1,24 @@
-import type { Key } from 'ink';
-import type { EventPayload, KeyPressEvent } from '../../events/types';
-import { isKeyCombinationPressed } from '../../utils/key-combination';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'ink';
 import { Provider } from 'react-redux';
+import {
+  captureRenderedScreen,
+  mockFrameCapture,
+  toFrameLines,
+  waitForFrame,
+} from '../../__testutils__/frame-capture';
+import {
+  buildKeyPress,
+  dispatchKeyPresses,
+} from '../../__testutils__/key-press';
+import { store } from '../../state';
+import { AgentContext } from '../../context/agent-context';
+import { ViewProvider } from '../../context/app-view-context';
+import {
+  createEventDispatcher,
+  InputEventContext,
+} from '../../context/input-event-context';
+import { DiffScreen } from './diff-screen';
 
 vi.mock('@eccentric-agent/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -18,20 +33,7 @@ vi.mock('@eccentric-agent/utils', async importOriginal => ({
   getGitInfo: vi.fn(() => Promise.resolve({ ignored: new Set<string>() })),
 }));
 
-// The global setup mocks the store for agent-graph tests; this screen needs
-// the real one so the hook runs against actual Redux state.
-vi.mock('../../state', async importOriginal => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-}));
-
-import { store } from '../../state';
-import { AgentContext } from '../../context/agent-context';
-import { ViewProvider } from '../../context/app-view-context';
-import {
-  createEventDispatcher,
-  InputEventContext,
-} from '../../context/input-event-context';
-import { DiffScreen } from './diff-screen';
+vi.unmock('../../state');
 
 const TERMINAL_ROWS = 40;
 const TERMINAL_COLUMNS = 120;
@@ -54,53 +56,11 @@ function diffText(): string {
   return `${section('src/alpha.ts')}\n${section('src/beta.ts')}\n`;
 }
 
-interface FrameCapture {
-  latest: () => string;
-  history: () => string[];
-  restore: () => void;
-}
-
-function captureFrames(): FrameCapture {
-  const realWrite = process.stdout.write.bind(process.stdout);
-  const stdout = process.stdout as unknown as {
-    isTTY?: boolean;
-    columns?: number;
-    rows?: number;
-  };
-  const wasTTY = stdout.isTTY;
-  if (!wasTTY) stdout.isTTY = true;
-  stdout.columns = TERMINAL_COLUMNS;
-  stdout.rows = TERMINAL_ROWS;
-
-  let latest = '';
-  const history: string[] = [];
-  process.stdout.write = (chunk: unknown): boolean => {
-    const text = typeof chunk === 'string' ? chunk : String(chunk);
-    if (text.includes('\n') && text !== history[history.length - 1]) {
-      latest = text.replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, '');
-      history.push(latest);
-    }
-    return true;
-  };
-
-  return {
-    latest: () => latest,
-    history: () => history,
-    restore: () => {
-      process.stdout.write = realWrite;
-      if (!wasTTY) stdout.isTTY = wasTTY;
-    },
-  };
-}
-
-function frameLines(frame: string): string[] {
-  return frame
-    .split('\n')
-    .map(line => line.replace(/\u001b\[[0-9;?]*[a-zA-Z]/g, ''));
-}
-
 function renderScreen(dispatcher: ReturnType<typeof createEventDispatcher>) {
-  const capture = captureFrames();
+  const capture = mockFrameCapture({
+    rows: TERMINAL_ROWS,
+    columns: TERMINAL_COLUMNS,
+  });
   const agentStub = {
     agent: { cwd: process.cwd() },
     messages: [],
@@ -124,79 +84,10 @@ function renderScreen(dispatcher: ReturnType<typeof createEventDispatcher>) {
     { exitOnCtrlC: false, patchConsole: false }
   );
 
-  return {
-    instance,
-    frame: () => capture.latest(),
-    history: () => capture.history(),
-    done: () => {
-      instance.unmount();
-      capture.restore();
-    },
-  };
+  return captureRenderedScreen(instance, capture);
 }
 
 describe('DiffScreen', () => {
-  // Mirrors the real dispatcher: `useInput` builds the key-press event with an
-  // `isKeyCombinationPressed` bound to the char/key pair (see
-  // `EventWrapperProvider`), so synthetic presses carry the same closure.
-  function press(
-    char: string,
-    keyOverrides: Partial<Key> = {}
-  ): EventPayload<KeyPressEvent> {
-    const event: Pick<KeyPressEvent, 'type' | 'char' | 'key'> = {
-      type: 'keypress',
-      char,
-      key: key(keyOverrides),
-    };
-
-    return {
-      ...event,
-      isKeyCombinationPressed: combinations =>
-        [combinations]
-          .flat()
-          .some(combination => isKeyCombinationPressed(combination, event)),
-    };
-  }
-
-  function key(overrides: Partial<Key> = {}): Key {
-    return {
-      upArrow: false,
-      downArrow: false,
-      leftArrow: false,
-      rightArrow: false,
-      pageDown: false,
-      pageUp: false,
-      return: false,
-      escape: false,
-      ctrl: false,
-      shift: false,
-      tab: false,
-      backspace: false,
-      delete: false,
-      meta: false,
-      ...overrides,
-    } as Key;
-  }
-
-  async function waitForFrame(
-    screen: ReturnType<typeof renderScreen>,
-    predicate: (lines: string[]) => boolean,
-    description: string
-  ): Promise<string[]> {
-    return vi.waitFor(
-      () => {
-        const lines = frameLines(screen.frame());
-        if (!predicate(lines)) {
-          throw new Error(
-            `frame never showed ${description}\nLAST FRAME:\n${screen.frame()}`
-          );
-        }
-        return lines;
-      },
-      { timeout: 5000, interval: 100 }
-    );
-  }
-
   /** Waits for the git diff to be loaded and the first file to be open. */
   async function waitForInitialFrame(
     screen: ReturnType<typeof renderScreen>
@@ -211,17 +102,6 @@ describe('DiffScreen', () => {
     );
   }
 
-  async function dispatchPresses(
-    dispatcher: ReturnType<typeof createEventDispatcher>,
-    presses: ReturnType<typeof press>[],
-    delayMs = 10
-  ): Promise<void> {
-    for (const event of presses) {
-      dispatcher.dispatch(event);
-      await new Promise(resolve => setTimeout(resolve, delayMs));
-    }
-  }
-
   it(
     'lists every changed file in the sidebar and marks the selected file',
     { timeout: 20000 },
@@ -232,16 +112,19 @@ describe('DiffScreen', () => {
       try {
         await waitForInitialFrame(screen);
 
-        const lines = frameLines(screen.frame());
-        // The selected row carries a selection marker next to its name.
-        expect(
-          lines.some(
-            line => line.includes('❯') && line.includes('alpha.ts')
-          )
-        ).toBe(true);
-        // Every changed file is listed, grouped under its directory.
-        expect(lines.some(line => line.includes('└ src'))).toBe(true);
-        expect(lines.some(line => line.includes('└ beta.ts'))).toBe(true);
+        // The sidebar tree and the diff pane render from the same state, but
+        // under load the rows can land a frame after the diff body — wait for
+        // them instead of asserting on the very frame that opened the file.
+        await waitForFrame(
+          screen,
+          candidateLines =>
+            candidateLines.some(
+              line => line.includes('❯') && line.includes('alpha.ts')
+            ) &&
+            candidateLines.some(line => line.includes('└ src')) &&
+            candidateLines.some(line => line.includes('└ beta.ts')),
+          'the sidebar listing every changed file'
+        );
       } finally {
         screen.done();
       }
@@ -258,7 +141,7 @@ describe('DiffScreen', () => {
       try {
         await waitForInitialFrame(screen);
 
-        dispatcher.dispatch(press('', { downArrow: true }));
+        dispatcher.dispatch(buildKeyPress('', { downArrow: true }));
 
         const lines = await waitForFrame(
           screen,
@@ -294,7 +177,7 @@ describe('DiffScreen', () => {
       try {
         await waitForInitialFrame(screen);
 
-        dispatcher.dispatch(press('', { upArrow: true }));
+        dispatcher.dispatch(buildKeyPress('', { upArrow: true }));
 
         const lines = await waitForFrame(
           screen,
@@ -329,9 +212,9 @@ describe('DiffScreen', () => {
 
         // Each press scrolls 5 lines; 5 presses put the viewport at scrollTop
         // 25, so line 40 is inside the ~33 visible lines of the 80-line file.
-        await dispatchPresses(
+        await dispatchKeyPresses(
           dispatcher,
-          Array.from({ length: 5 }, () => press('j'))
+          Array.from({ length: 5 }, () => buildKeyPress('j'))
         );
 
         await waitForFrame(
@@ -340,9 +223,9 @@ describe('DiffScreen', () => {
           'line 40 of src/alpha.ts after scrolling down with j'
         );
 
-        await dispatchPresses(
+        await dispatchKeyPresses(
           dispatcher,
-          Array.from({ length: 5 }, () => press('k'))
+          Array.from({ length: 5 }, () => buildKeyPress('k'))
         );
 
         await waitForFrame(
@@ -376,9 +259,9 @@ describe('DiffScreen', () => {
 
         // Scrolling to the tail of the open file brings its last line into
         // the viewport — and nothing from any other file.
-        await dispatchPresses(
+        await dispatchKeyPresses(
           dispatcher,
-          Array.from({ length: 60 }, () => press('j'))
+          Array.from({ length: 60 }, () => buildKeyPress('j'))
         );
 
         const scrolledLines = await waitForFrame(
@@ -408,7 +291,7 @@ describe('DiffScreen', () => {
       try {
         await waitForInitialFrame(screen);
 
-        const lines = frameLines(screen.frame());
+        const lines = toFrameLines(screen.frame());
         expect(lines.some(line => line.includes('↑↓ file'))).toBe(true);
         expect(lines.some(line => line.includes('j/k scroll'))).toBe(true);
         expect(lines.some(line => line.includes('esc or q close'))).toBe(true);
@@ -454,7 +337,7 @@ describe('DiffScreen', () => {
         );
         // …and never spills into the next file's diff body.
         expect(
-          frameLines(screen.frame()).some(line =>
+          toFrameLines(screen.frame()).some(line =>
             line.includes('of src/beta.ts')
           )
         ).toBe(false);

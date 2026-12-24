@@ -12,6 +12,7 @@ import {
   AgentMetadata,
   getApplicationLogFilePath,
   SkillInclusion,
+  type AgentInstance,
   ToolSelectionOption,
 } from '@eccentric-agent/core';
 import {
@@ -22,11 +23,11 @@ import {
 } from '@eccentric-agent/utils';
 import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import {
-  FakeAgent,
-  type FakeAgentProps,
-  type FakeSubagent,
-} from '@eccentric-agent/core/__testutils__/fake-agent';
-import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
+  MockAgent,
+  type MockAgentProps,
+  type MockSubagent,
+} from '@eccentric-agent/core/__testutils__/mock-agent';
+import { mockFs } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { describe, expect, it, vi } from 'vitest';
 import packageManifest from '../../package.json';
 import { AcpV1 } from './acp';
@@ -53,28 +54,28 @@ interface Harness {
   agent: ClientContext;
   updates: SessionNotification[];
   permissionRequests: RequestPermissionRequest[];
-  fakes: FakeAgent[];
+  mocks: MockAgent[];
   close: () => void;
 }
 
 function makeHarness(
-  configureFake: (props: FakeAgentProps) => FakeAgentProps = fake => ({
-    ...fake,
+  configureMock: (props: MockAgentProps) => MockAgentProps = mock => ({
+    ...mock,
     script: ['Hello'],
   }),
   answerPermission: (
     request: RequestPermissionRequest
   ) => RequestPermissionResponse = () => CANCELLED_PERMISSION
 ): Harness {
-  const fakes: FakeAgent[] = [];
+  const mocks: MockAgent[] = [];
   const v1 = new AcpV1({
     agentFactory: factoryProps => {
-      const fake = new FakeAgent({
+      const mock = new MockAgent({
         ...factoryProps,
-        ...configureFake(factoryProps),
+        ...configureMock(factoryProps),
       });
-      fakes.push(fake);
-      return fake as never;
+      mocks.push(mock);
+      return { agent: mock, session: mock.session } as unknown as AgentInstance;
     },
   });
 
@@ -95,7 +96,7 @@ function makeHarness(
     agent: pipe.connection.agent,
     updates,
     permissionRequests,
-    fakes,
+    mocks,
     close: pipe.close,
   };
 }
@@ -156,23 +157,23 @@ function toolCallMessage(props: {
   };
 }
 
-function requireFake(fakes: FakeAgent[]): FakeAgent {
-  const fake = fakes[0];
-  if (!fake) throw new Error('fake agent was not created');
-  return fake;
+function requireMock(mocks: MockAgent[]): MockAgent {
+  const mock = mocks[0];
+  if (!mock) throw new Error('mock agent was not created');
+  return mock;
 }
 
-function fakeChild(overrides: Partial<FakeSubagent> = {}): FakeSubagent {
+function mockChild(updates: Partial<MockSubagent> = {}): MockSubagent {
   return {
     title: 'Research task',
     goal: 'find the answer',
-    ...overrides,
+    ...updates,
   };
 }
 
 function approvalRequest(
   toolCallId: string
-): NonNullable<FakeAgentProps['inputRequest']> {
+): NonNullable<MockAgentProps['inputRequest']> {
   return {
     title: 'Approval required',
     toolCallId,
@@ -211,7 +212,7 @@ describe('ACP v1 initialize', () => {
 
     await initialize(agent);
 
-    const logOutput = fakeFs.files.get(getApplicationLogFilePath()) ?? '';
+    const logOutput = mockFs.files.get(getApplicationLogFilePath()) ?? '';
     expect(logOutput).toContain('client={"name":"test-client"');
     expect(logOutput).toContain('clientCapabilities=');
     close();
@@ -237,8 +238,8 @@ describe('ACP v1 session/new', () => {
   });
 
   it('sends the first command list as an update without a type field', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       skills: [
         makeSkill({ name: 'tdd' }),
         makeSkill({ name: 'always-on', inclusion: SkillInclusion.ALWAYS }),
@@ -285,12 +286,12 @@ describe('ACP v1 session/new', () => {
 
 describe('ACP v1 session info', () => {
   it('delivers the agent conversation summary as a session_info_update', async () => {
-    const { agent, updates, fakes, close } = makeHarness();
+    const { agent, updates, mocks, close } = makeHarness();
 
     await initialize(agent);
     await newSession(agent);
     updates.length = 0;
-    requireFake(fakes).emit(
+    requireMock(mocks).emit(
       AgentEvents.CONVERSATION_SUMMARY,
       'Fix the flaky login test'
     );
@@ -364,7 +365,7 @@ describe('ACP v1 config options', () => {
   });
 
   it('applies a boolean set from a boolean-capable client', async () => {
-    const { agent, fakes, close } = makeHarness();
+    const { agent, mocks, close } = makeHarness();
 
     await initialize(agent);
     const sessionId = await newSession(agent);
@@ -375,7 +376,7 @@ describe('ACP v1 config options', () => {
       value: true,
     });
 
-    expect(requireFake(fakes).autoApprove).toBe(true);
+    expect(requireMock(mocks).autoApprove).toBe(true);
     expect(response.configOptions).toContainEqual({
       type: 'boolean',
       id: 'auto_approve',
@@ -387,7 +388,7 @@ describe('ACP v1 config options', () => {
   });
 
   it('maps the select fallback values back to the boolean', async () => {
-    const { agent, fakes, close } = makeHarness();
+    const { agent, mocks, close } = makeHarness();
     const capabilities: ClientCapabilities = {
       session: { configOptions: {} },
     };
@@ -400,7 +401,7 @@ describe('ACP v1 config options', () => {
       value: 'on',
     });
 
-    expect(requireFake(fakes).autoApprove).toBe(true);
+    expect(requireMock(mocks).autoApprove).toBe(true);
     expect(response.configOptions).toContainEqual({
       type: 'select',
       id: 'auto_approve',
@@ -533,7 +534,7 @@ describe('ACP v1 session/prompt', () => {
   });
 
   it('resolves a cancelled running turn with stopReason cancelled', async () => {
-    const { agent, fakes, close } = makeHarness(() => ({ hold: true }));
+    const { agent, mocks, close } = makeHarness(() => ({ hold: true }));
 
     await initialize(agent);
     const sessionId = await newSession(agent);
@@ -542,7 +543,7 @@ describe('ACP v1 session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
-    await vi.waitFor(() => expect(requireFake(fakes).streaming).toBe(true));
+    await vi.waitFor(() => expect(requireMock(mocks).streaming).toBe(true));
     await agent.notify('session/cancel', { sessionId });
 
     await expect(pending).resolves.toEqual({ stopReason: 'cancelled' });
@@ -550,7 +551,7 @@ describe('ACP v1 session/prompt', () => {
   });
 
   it('resolves prompts queued behind a cancelled turn as cancelled', async () => {
-    const { agent, fakes, close } = makeHarness(() => ({ hold: true }));
+    const { agent, mocks, close } = makeHarness(() => ({ hold: true }));
 
     await initialize(agent);
     const sessionId = await newSession(agent);
@@ -559,7 +560,7 @@ describe('ACP v1 session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'first' }],
     });
-    await vi.waitFor(() => expect(requireFake(fakes).streaming).toBe(true));
+    await vi.waitFor(() => expect(requireMock(mocks).streaming).toBe(true));
     const second = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'second' }],
@@ -588,8 +589,8 @@ describe('ACP v1 session/prompt', () => {
 
 describe('ACP v1 tool calls', () => {
   it('announces the first message as tool_call and patches afterwards', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       tools: [
         toolCallMessage({
@@ -636,8 +637,8 @@ describe('ACP v1 tool calls', () => {
   });
 
   it('emits one flat diff block per file part', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       tools: [
         toolCallMessage({
@@ -687,8 +688,8 @@ describe('ACP v1 tool calls', () => {
 
 describe('ACP v1 capability gating', () => {
   it('delivers notices to a client that advertised session.notices', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       compaction: 'failed',
     }));
@@ -708,8 +709,8 @@ describe('ACP v1 capability gating', () => {
   });
 
   it('suppresses notices for a client that did not advertise session.notices', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       compaction: 'failed',
     }));
@@ -723,8 +724,8 @@ describe('ACP v1 capability gating', () => {
   });
 
   it('delivers compaction updates to a client that advertised session.compaction', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       compaction: 'succeeded',
     }));
@@ -740,8 +741,8 @@ describe('ACP v1 capability gating', () => {
   });
 
   it('suppresses compaction updates for a client without session.compaction', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       compaction: 'succeeded',
     }));
@@ -755,8 +756,8 @@ describe('ACP v1 capability gating', () => {
   });
 
   it('uses plan_update and plan_removed for a client that advertised plan', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       deferred: [
         {
@@ -796,8 +797,8 @@ describe('ACP v1 capability gating', () => {
   });
 
   it('uses the plain plan variant for a client without the plan capability', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       deferred: [
         {
@@ -834,9 +835,9 @@ describe('ACP v1 capability gating', () => {
 
 describe('ACP v1 subagents gating', () => {
   it('announces the child and presents the delegating call with session content', async () => {
-    const child = fakeChild({ sessionId: 'child-1' });
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const child = mockChild({ sessionId: 'child-1' });
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       subagents: [child],
     }));
@@ -876,7 +877,7 @@ describe('ACP v1 subagents gating', () => {
   });
 
   it('routes a child permission request to the child session', async () => {
-    const child = fakeChild({
+    const child = mockChild({
       sessionId: 'child-1',
       request: {
         title: 'Approval required',
@@ -888,7 +889,7 @@ describe('ACP v1 subagents gating', () => {
       },
     });
     const { agent, updates, permissionRequests, close } = makeHarness(
-      fake => ({ ...fake, script: [], subagents: [child] }),
+      mock => ({ ...mock, script: [], subagents: [child] }),
       () => ({ outcome: { outcome: 'selected', optionId: 'allow' } })
     );
 
@@ -906,9 +907,9 @@ describe('ACP v1 subagents gating', () => {
   });
 
   it('suppresses child announcements and session content for a client without subagents', async () => {
-    const child = fakeChild({ sessionId: 'child-1' });
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const child = mockChild({ sessionId: 'child-1' });
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       subagents: [child],
     }));
@@ -923,7 +924,7 @@ describe('ACP v1 subagents gating', () => {
   });
 
   it('presents a child permission request on the parent session for a client without subagents', async () => {
-    const child = fakeChild({
+    const child = mockChild({
       sessionId: 'child-1',
       request: {
         title: 'Approval required',
@@ -934,8 +935,8 @@ describe('ACP v1 subagents gating', () => {
         ],
       },
     });
-    const { agent, permissionRequests, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, permissionRequests, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       subagents: [child],
     }));
@@ -952,8 +953,8 @@ describe('ACP v1 subagents gating', () => {
 
 describe('ACP v1 permission payload', () => {
   it('carries the announced tool call as the full ToolCallUpdate', async () => {
-    const { agent, permissionRequests, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, permissionRequests, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       inputRequest: approvalRequest('call-1'),
     }));
@@ -987,8 +988,8 @@ describe('ACP v1 permission payload', () => {
   });
 
   it('carries the request title when nothing was announced yet', async () => {
-    const { agent, permissionRequests, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, permissionRequests, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       inputRequestAtStart: approvalRequest('call-1'),
     }));

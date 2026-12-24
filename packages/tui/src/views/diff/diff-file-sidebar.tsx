@@ -15,7 +15,7 @@ import { isNonEmptyArray } from '@vxti/typed';
 import { Box, type DOMElement, Text, useBoxMetrics } from 'ink';
 import { memo, type ReactNode, useMemo, useRef } from 'react';
 import { LIST_ITEM_SELECTED_SYMBOL } from '../../constants';
-import { buildTreeRows } from './file-tree';
+import { makeFileTreeRows, type TreeRow } from './file-tree';
 import {
   Button,
   useButtonState,
@@ -47,7 +47,7 @@ export function DiffFileSidebar({
   const containerRef = useRef<DOMElement>(null);
   const metrics = useBoxMetrics(containerRef);
 
-  const rows = useMemo(() => buildTreeRows(files), [files]);
+  const rows = useMemo(() => makeFileTreeRows(files), [files]);
 
   const visibleRows = Math.max(1, Math.floor(metrics.clientHeight));
   const selectedRowPosition = rows.findIndex(
@@ -75,34 +75,16 @@ export function DiffFileSidebar({
       borderBottom={false}
       borderLeft={false}
     >
-      {visibleTreeRows.map(row => {
-        if (row.kind === 'directory') {
-          return (
-            <MemoizedDirectoryRow
-              key={row.id}
-              label={row.label}
-              prefix={row.prefix}
-            />
-          );
-        }
-
-        const entry = files[row.fileIndex];
-        if (!entry) {
-          return null;
-        }
-
-        return (
-          <MemoizedChangedFileListItem
-            key={row.id}
-            label={row.label}
-            prefix={row.prefix}
-            linesChanged={entry.linesChanged}
-            highlighted={row.fileIndex === selectedIndex}
-            width={width}
-            onPress={() => onSelect(row.fileIndex)}
-          />
-        );
-      })}
+      {visibleTreeRows.map(row => (
+        <FileListItem
+          key={row.filePath}
+          row={row}
+          files={files}
+          selectedIndex={selectedIndex}
+          width={width}
+          onSelect={onSelect}
+        />
+      ))}
     </Box>
   );
 }
@@ -120,6 +102,42 @@ function SidebarStatus({ loading, failed }: SidebarStatusProps): ReactNode {
     return <Text color={Color.DISABLED_FG}>Git diff unavailable.</Text>;
   }
   return <Text color={Color.DISABLED_FG}>No uncommitted changes.</Text>;
+}
+
+interface FileListItemProps {
+  row: TreeRow;
+  files: GitDiffEntry[];
+  selectedIndex: number;
+  width: number;
+  onSelect: (index: number) => void;
+}
+
+function FileListItem({
+  row,
+  files,
+  selectedIndex,
+  width,
+  onSelect,
+}: FileListItemProps): ReactNode {
+  const { prefix, label } = row;
+  if (row.kind === 'directory') {
+    return <MemoizedDirectoryRow label={label} prefix={prefix} />;
+  }
+
+  const fileIndex = row.fileIndex;
+  const entry = files[fileIndex];
+  if (!entry) return;
+
+  return (
+    <MemoizedChangedFileListItem
+      label={label}
+      prefix={prefix}
+      linesChanged={entry.linesChanged}
+      highlighted={fileIndex === selectedIndex}
+      width={width}
+      onPress={() => onSelect(fileIndex)}
+    />
+  );
 }
 
 interface FileRowProps {

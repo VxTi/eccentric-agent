@@ -1,8 +1,8 @@
 import { v1 } from '../acp';
 import {
-  type AgentFactory,
+  type AgentInstanceFactory,
+  type AgentInstance,
   AgentMetadata,
-  type Session,
 } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
 import { AcpClient } from '../common/acp-client';
@@ -35,7 +35,7 @@ const MCP_CAPABILITIES: v1.McpCapabilities = { http: true, sse: true };
 
 export interface AcpV1ClientParams {
   engine?: AgentEngine;
-  agentFactory?: AgentFactory;
+  agentFactory?: AgentInstanceFactory;
 }
 
 export class AcpV1 extends AcpClient {
@@ -45,7 +45,8 @@ export class AcpV1 extends AcpClient {
 
   constructor({ engine, agentFactory }: AcpV1ClientParams = {}) {
     super();
-    this.engine = engine ?? new AgentEngine({ agentFactory });
+    this.engine =
+      engine ?? new AgentEngine({ agentInstanceFactory: agentFactory });
     this.app = v1.agent({ name: AgentMetadata.NAME });
     this.registerHandlers();
   }
@@ -143,10 +144,11 @@ export class AcpV1 extends AcpClient {
   protected async createSession(
     ctx: v1.AgentRequestContext<v1.NewSessionRequest>
   ): Promise<v1.NewSessionResponse> {
-    const session = this.engine.sessions.create({
+    const instance = this.engine.sessions.create({
       cwd: ctx.params.cwd,
       mcpServers: toSessionMcpServers(ctx.params.mcpServers),
     });
+    const { agent, session } = instance;
     session.logger.log(
       'session/new',
       'cwd',
@@ -165,11 +167,11 @@ export class AcpV1 extends AcpClient {
         update: {
           sessionUpdate: 'available_commands_update',
           // v1's `AvailableCommand` has no `type` discriminator.
-          availableCommands: toAgentCommands(session.agent),
+          availableCommands: toAgentCommands(agent),
         },
       });
     };
-    await setupSession(session, ctx.params.mcpServers.length, {
+    await setupSession(instance, ctx.params.mcpServers.length, {
       notifyCommands,
       notifyConfigOptions: hasConfigOptions(this.capabilities)
         ? options =>
@@ -192,7 +194,7 @@ export class AcpV1 extends AcpClient {
     return {
       sessionId: session.id,
       configOptions: toV1ConfigOptions(
-        toConfigOptions(session.agent),
+        toConfigOptions(agent),
         this.capabilities
       ),
     };
@@ -210,18 +212,16 @@ export class AcpV1 extends AcpClient {
     if (!optSession.hasValue()) {
       throw v1.RequestError.sessionNotFound(ctx.params.sessionId);
     }
-    const session = optSession.value();
-    applyConfigOption(session.agent, toNeutralConfigOptionRequest(ctx.params));
+    const { agent, session } = optSession.value();
+    applyConfigOption(agent, toNeutralConfigOptionRequest(ctx.params));
     session.logger.log(
       'session/set_config_option',
-      'sessionId',
-      session.id,
       'configId',
       ctx.params.configId
     );
     return {
       configOptions: toV1ConfigOptions(
-        toConfigOptions(session.agent),
+        toConfigOptions(agent),
         this.capabilities
       ),
     };
@@ -239,20 +239,14 @@ export class AcpV1 extends AcpClient {
     if (!lookup.hasValue()) {
       throw v1.RequestError.sessionNotFound(ctx.params.sessionId);
     }
-    const session = lookup.value();
+    const instance = lookup.value();
+    const { session } = instance;
     // Validation happens before the turn is queued, so a rejected prompt
     // leaves no half-initialised turn behind.
     const prompt = joinContentBlockText(ctx.params.prompt);
-    session.logger.log(
-      session.id,
-      'session/prompt',
-      'sessionId',
-      session.id,
-      'blocks',
-      ctx.params.prompt.length
-    );
+    session.logger.log('session/prompt', 'blocks', ctx.params.prompt.length);
     const outcome = await session.enqueueTurn(turn =>
-      this.runTurn(session, ctx, turn, prompt)
+      this.runTurn(instance, ctx, turn, prompt)
     );
     // v1's `StopReason` has no `error`: a failed turn surfaces as the JSON-RPC
     // error response instead.
@@ -267,7 +261,7 @@ export class AcpV1 extends AcpClient {
   }
 
   private runTurn(
-    session: Session,
+    instance: AgentInstance,
     ctx: v1.AgentRequestContext<v1.PromptRequest>,
     turn: AbortController,
     prompt: PromptContent
@@ -279,7 +273,7 @@ export class AcpV1 extends AcpClient {
     }
     const capabilities = this.capabilities;
     const sink = new V1UpdateSink(ctx.client, capabilities);
-    return new TurnRunner(session, {
+    return new TurnRunner(instance, {
       prompt,
       promptMessageId: crypto.randomUUID(),
       sink,
@@ -304,8 +298,8 @@ export class AcpV1 extends AcpClient {
     }
     const lookup = this.engine.sessions.get(ctx.params.sessionId);
     if (!lookup.hasValue()) return;
-    const session = lookup.value();
-    session.logger.log('session/cancel', 'sessionId', session.id);
+    const { session } = lookup.value();
+    session.logger.log('session/cancel');
     // v1 has no held-prompt sweep: prompts resolve at completion, so a cancel
     // only interrupts the live and queued turns, each of which resolves with
     // `stopReason: "cancelled"`.

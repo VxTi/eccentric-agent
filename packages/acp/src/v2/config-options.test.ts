@@ -11,9 +11,11 @@ import {
   DEFAULT_MODEL,
   getModelCatalog,
   ReasoningEffort,
-  type Agent,
+  type AgentInstance,
   AgentEvents,
+  type Session,
 } from '@eccentric-agent/core';
+import { mockSession } from '@eccentric-agent/core/__testutils__';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 
@@ -28,8 +30,9 @@ const TEST_CWD = '/tmp/acp-test-cwd';
 
 /** Minimal AgentBase surface over an EventEmitter: getters the config-option
  *  mapping reads, `setConfigValue`/`model` the writes go through. */
-class FakeAgent extends EventEmitter {
+class MockAgent extends EventEmitter {
   readonly sessionId: string;
+  readonly session: Session;
   private readonly _config = new Map<ConfigKey, unknown>();
 
   /** `session/new` reads the advertised command list, built from skills. */
@@ -46,6 +49,7 @@ class FakeAgent extends EventEmitter {
   }) {
     super();
     this.sessionId = sessionId ?? crypto.randomUUID();
+    this.session = mockSession({ sessionId: this.sessionId });
     signal.addEventListener('abort', () => {}, { once: true });
   }
 
@@ -92,7 +96,7 @@ interface Harness {
   acp: AcpV2;
   agent: ClientContext;
   updates: UpdateSessionNotification[];
-  fakes: FakeAgent[];
+  mocks: MockAgent[];
   close: () => void;
 }
 
@@ -135,12 +139,12 @@ function connectOverPipe(
 }
 
 function makeHarness(): Harness {
-  const fakes: FakeAgent[] = [];
+  const mocks: MockAgent[] = [];
   const acp = new AcpV2({
     agentFactory: factoryProps => {
-      const fake = new FakeAgent(factoryProps);
-      fakes.push(fake);
-      return fake as unknown as Agent;
+      const mock = new MockAgent(factoryProps);
+      mocks.push(mock);
+      return { agent: mock, session: mock.session } as unknown as AgentInstance;
     },
   });
 
@@ -156,7 +160,7 @@ function makeHarness(): Harness {
     acp,
     agent: pipe.agent,
     updates,
-    fakes,
+    mocks,
     close: pipe.close,
   };
 }
@@ -248,7 +252,7 @@ describe('ACP config options', () => {
 
   describe('session/set_config_option', () => {
     it('applies a model selection to the agent and echoes it in the response', async () => {
-      const { agent, fakes, close } = makeHarness();
+      const { agent, mocks, close } = makeHarness();
       await initialize(agent);
       const sessionId = await newSession(agent);
 
@@ -259,17 +263,17 @@ describe('ACP config options', () => {
         value: 'anthropic/claude-opus-4.6',
       });
 
-      const fake = fakes[0];
-      expect(fake).toBeDefined();
+      const mock = mocks[0];
+      expect(mock).toBeDefined();
       expect(
         response.configOptions.find(option => option.configId === 'model')
       ).toMatchObject({ currentValue: 'anthropic/claude-opus-4.6' });
-      expect(fake!.model.id).toBe('anthropic/claude-opus-4.6');
+      expect(mock!.model.id).toBe('anthropic/claude-opus-4.6');
       close();
     });
 
     it('applies a reasoning effort selection to the agent and echoes it in the response', async () => {
-      const { agent, fakes, close } = makeHarness();
+      const { agent, mocks, close } = makeHarness();
       await initialize(agent);
       const sessionId = await newSession(agent);
 
@@ -280,19 +284,19 @@ describe('ACP config options', () => {
         value: 'high',
       });
 
-      const fake = fakes[0];
-      expect(fake).toBeDefined();
+      const mock = mocks[0];
+      expect(mock).toBeDefined();
       expect(
         response.configOptions.find(
           option => option.configId === 'reasoning_effort'
         )
       ).toMatchObject({ currentValue: 'high' });
-      expect(fake!.reasoningEffort).toBe('high');
+      expect(mock!.reasoningEffort).toBe('high');
       close();
     });
 
     it('applies the auto-approve toggle to the agent and echoes it in the response', async () => {
-      const { agent, fakes, close } = makeHarness();
+      const { agent, mocks, close } = makeHarness();
       await initialize(agent);
       const sessionId = await newSession(agent);
 
@@ -303,14 +307,14 @@ describe('ACP config options', () => {
         value: true,
       });
 
-      const fake = fakes[0];
-      expect(fake).toBeDefined();
+      const mock = mocks[0];
+      expect(mock).toBeDefined();
       expect(
         response.configOptions.find(
           option => option.configId === 'auto_approve'
         )
       ).toMatchObject({ currentValue: true });
-      expect(fake!.autoApprove).toBe(true);
+      expect(mock!.autoApprove).toBe(true);
       close();
     });
 
@@ -332,7 +336,7 @@ describe('ACP config options', () => {
     });
 
     it('rejects a value-id payload for the boolean option with invalid params', async () => {
-      const { agent, fakes, close } = makeHarness();
+      const { agent, mocks, close } = makeHarness();
       await initialize(agent);
       const sessionId = await newSession(agent);
 
@@ -345,7 +349,7 @@ describe('ACP config options', () => {
         })
       ).rejects.toMatchObject({ code: -32602 });
 
-      expect(fakes[0]!.autoApprove).toBe(false);
+      expect(mocks[0]!.autoApprove).toBe(false);
       close();
     });
 
@@ -422,7 +426,7 @@ describe('ACP config options', () => {
 
   describe('config change forwarding', () => {
     it('forwards a MODEL_CHANGE raised outside a request as config_option_update', async () => {
-      const { agent, fakes, updates, close } = makeHarness();
+      const { agent, mocks, updates, close } = makeHarness();
       await initialize(agent);
       const sessionId = await newSession(agent);
 
@@ -430,7 +434,7 @@ describe('ACP config options', () => {
         candidate => candidate.id === 'xai/grok-4'
       );
       expect(model).toBeDefined();
-      fakes[0]!.model = model!;
+      mocks[0]!.model = model!;
 
       await vi.waitFor(() =>
         expect(configOptionUpdatesOf(updates)).toHaveLength(1)

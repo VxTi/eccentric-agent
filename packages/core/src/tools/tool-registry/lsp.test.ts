@@ -1,11 +1,14 @@
 import { NotifierChannel } from '../../events/notifier';
 import { type AgentBase } from '../../agent-base';
+// Deep import: keeps the __testutils__ barrel (agent/emitters chain) out of
+// this file's module graph.
+import { mockSession } from '../../__testutils__/session-fixtures';
 import { optional } from '@eccentric-agent/utils';
 import { type ToolChannelParams } from '../tool-definition';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fileUri,
@@ -23,27 +26,6 @@ import {
 } from './lsp';
 import { applyTextEdits, applyWorkspaceEdit } from './lsp-edits';
 
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-vi.mock('fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
-});
-
 const FIXTURE_DIR = '/lsp-test';
 const FILE_PATH = `${FIXTURE_DIR}/src/sample.ts`;
 const SOURCE = 'const alpha = 1;\nconst beta = alpha;\n';
@@ -51,18 +33,18 @@ const URI = `file://${FILE_PATH}`;
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  { sessionId: 'test-session' },
+  mockSession({ sessionId: 'test-session' }),
   () => {}
 );
 const signal = new AbortController().signal;
 
-interface FakeServer {
+interface MockServer {
   syncDocument: ReturnType<typeof vi.fn>;
   request: ReturnType<typeof vi.fn>;
   waitForDiagnostics: ReturnType<typeof vi.fn>;
 }
 
-const server: FakeServer = {
+const server: MockServer = {
   syncDocument: vi.fn(),
   request: vi.fn(),
   waitForDiagnostics: vi.fn(),
@@ -103,14 +85,14 @@ const edit = (range: [number, number, number, number], newText: string) => ({
 });
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
   activeServer.mockReset();
   activateLspServer.mockReset();
   server.syncDocument.mockReset();
   server.request.mockReset();
   server.waitForDiagnostics.mockReset();
 
-  fakeFs.files.set(FILE_PATH, SOURCE);
+  mockFs.files.set(FILE_PATH, SOURCE);
   activeServer.mockReturnValue(optional(server));
 });
 
@@ -768,7 +750,7 @@ describe('lsp handle', () => {
   });
 
   it('renames across files and reports each file edit count', async () => {
-    fakeFs.files.set('/other.ts', 'other');
+    mockFs.files.set('/other.ts', 'other');
     server.request.mockResolvedValue({
       changes: {
         [URI]: [edit([0, 6, 0, 11], 'gamma')],
@@ -789,10 +771,10 @@ describe('lsp handle', () => {
       `${FILE_PATH}: 1 edit\n/other.ts: 1 edit`
     );
 
-    expect(fakeFs.files.get(FILE_PATH)).toBe(
+    expect(mockFs.files.get(FILE_PATH)).toBe(
       'const gamma = 1;\nconst beta = alpha;\n'
     );
-    expect(fakeFs.files.get('/other.ts')).toBe('gamma');
+    expect(mockFs.files.get('/other.ts')).toBe('gamma');
   });
 
   it('errors when the server cannot rename at the position', async () => {
@@ -846,7 +828,7 @@ describe('lsp handle', () => {
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe(`Formatted 1 edit in ${FILE_PATH}`);
-    expect(fakeFs.files.get(FILE_PATH)).toBe(
+    expect(mockFs.files.get(FILE_PATH)).toBe(
       'let alpha = 1;\nconst beta = alpha;\n'
     );
 
@@ -867,7 +849,7 @@ describe('lsp handle', () => {
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe('Already formatted.');
-    expect(fakeFs.files.get(FILE_PATH)).toBe(SOURCE);
+    expect(mockFs.files.get(FILE_PATH)).toBe(SOURCE);
   });
 
   it('lists code actions with their kinds', async () => {
@@ -934,7 +916,7 @@ describe('lsp handle', () => {
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe(`${FILE_PATH}: 1 edit`);
-    expect(fakeFs.files.get(FILE_PATH)).toBe(
+    expect(mockFs.files.get(FILE_PATH)).toBe(
       'const gamma = 1;\nconst beta = alpha;\n'
     );
   });

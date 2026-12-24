@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { makeSkill, testAgent } from '../../__testutils__/agent-fixtures';
 import type { AgentBase } from '../../agent-base';
-import type { NotifierChannel } from '../../events/notifier';
 import type { ToolChannelParams } from '../tool-definition';
+import { mockNotifierChannel } from '../../__testutils__/message-fixtures';
 import { useSkill } from './skill';
 
 function runTool(agent: AgentBase, input: { skill: string }) {
-  const channel = {
-    notify: () => {},
-  } as unknown as NotifierChannel<ToolChannelParams>;
+  const channel = mockNotifierChannel<ToolChannelParams>();
   return useSkill.handle({
     input,
     channel,

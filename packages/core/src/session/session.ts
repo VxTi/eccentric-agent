@@ -1,5 +1,4 @@
-import type { Logger } from '../logger';
-import type { Agent } from '../agent';
+import { createSessionLogger, type Logger } from '../logger';
 import {
   createSessionEventEmitter,
   type SessionEventEmitter,
@@ -8,16 +7,18 @@ import { v7 as uuid } from 'uuid';
 
 interface SessionProps {
   sessionId?: string;
-  logger: Logger;
-  agent: Agent;
-  lifetimeController: AbortController;
+  logger?: Logger;
+  lifetimeController?: AbortController;
 }
 
-/** Per-session state around one agent instance. */
+/** One conversation's identity and lifetime: a stable `id` its emissions are
+ *  keyed under, a `lifetimeController` aborted only on teardown, a `logger`,
+ *  the per-session `eventEmitter`, and the queue that serializes the
+ *  session's turns. The agent driving the turns lives beside it in the
+ *  `AgentInstance` pair, not here. */
 export class Session {
   /** Aborted only on teardown, never by a turn cancel. */
   public readonly lifetimeController: AbortController;
-  public readonly agent: Agent;
   public readonly logger: Logger;
   public readonly eventEmitter: SessionEventEmitter;
 
@@ -26,11 +27,10 @@ export class Session {
   private readonly _pendingTurns = new Set<AbortController>();
   private _turnChain: Promise<unknown> = Promise.resolve();
 
-  constructor({ agent, lifetimeController, sessionId, logger }: SessionProps) {
+  constructor({ lifetimeController, sessionId, logger }: SessionProps) {
     this.id = sessionId ?? uuid();
-    this.agent = agent;
-    this.lifetimeController = lifetimeController;
-    this.logger = logger;
+    this.lifetimeController = lifetimeController ?? new AbortController();
+    this.logger = logger ?? createSessionLogger(this.id);
     this.eventEmitter = createSessionEventEmitter(this.id);
   }
 

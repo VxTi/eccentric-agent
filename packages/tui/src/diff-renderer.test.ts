@@ -19,11 +19,11 @@ import {
   replaceInFile,
   type Agent,
 } from '@eccentric-agent/core';
-import { fakeSession, createAgent } from '@eccentric-agent/core/__testutils__';
+import { mockSession, createAgent } from '@eccentric-agent/core/__testutils__';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { numberedFile } from '@eccentric-agent/utils/__testutils__/numbered-text';
 import { renderMessageLines } from './terminal-markdown-renderer/markdown-renderer';
 import chalk, { type ChalkInstance } from 'chalk';
@@ -31,23 +31,23 @@ import * as path from 'node:path';
 
 vi.mock('node:fs', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsModule(actual);
+  const { mockNodeFsModule } =
+    await import('@eccentric-agent/utils/__testutils__/mock-fs');
+  return mockNodeFsModule(actual);
 });
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
+  const { mockNodeFsPromisesModule } =
+    await import('@eccentric-agent/utils/__testutils__/mock-fs');
+  return mockNodeFsPromisesModule(actual);
 });
 
 vi.mock('fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
+  const { mockNodeFsPromisesModule } =
+    await import('@eccentric-agent/utils/__testutils__/mock-fs');
+  return mockNodeFsPromisesModule(actual);
 });
 
 const WIDTH = 80;
@@ -354,7 +354,7 @@ describe('DiffRenderer', () => {
 
     const channel = new NotifierChannel<ToolChannelParams>(
       'test',
-      fakeSession('test-session'),
+      mockSession({ sessionId: 'test-session' }),
       () => {}
     );
     const signal = new AbortController().signal;
@@ -365,7 +365,7 @@ describe('DiffRenderer', () => {
     const FIXTURE_CONTENT = numberedFile(10);
 
     beforeEach(() => {
-      resetFakeFs();
+      resetMockFs();
       vi.restoreAllMocks();
     });
 
@@ -385,7 +385,7 @@ describe('DiffRenderer', () => {
       fileName: string
     ): Promise<string> {
       const filePath = path.join(directoryPath, fileName);
-      fakeFs.files.set(filePath, FIXTURE_CONTENT);
+      mockFs.files.set(filePath, FIXTURE_CONTENT);
       expectOk(
         await readFile.handle({ input: { filePath }, channel, signal, agent })
       );
@@ -434,7 +434,7 @@ describe('DiffRenderer', () => {
         // Tab-indented on disk so only the whole-line fallback can apply; the
         // stable file name keeps the rendered snapshot from churning.
         const filePath = path.join(tmpDir, 'render-whitespace.txt');
-        fakeFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
+        mockFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
 
         const result = expectOk(
           await replaceInFile.handle({

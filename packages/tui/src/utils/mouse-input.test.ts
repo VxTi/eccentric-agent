@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createFakeStdin, onMouse, onWheel } from '../__testutils__/mouse';
+import { createMockStdin, onMouse, onWheel } from '../__testutils__/mouse';
 import type { EventPayload, MouseEvent } from '../events/types';
 
 describe('createInkStdin mouse reports', () => {
   it('parses a motion report into a 0-based viewport move event', () => {
-    const { stdin, write } = createFakeStdin();
+    const { stdin, write } = createMockStdin();
     const events: EventPayload<MouseEvent>[] = [];
     stdin.on('data', () => {});
     const off = onMouse(event => events.push(event));
@@ -18,7 +18,7 @@ describe('createInkStdin mouse reports', () => {
   });
 
   it('maps press and release reports to down and up events', () => {
-    const { stdin, write } = createFakeStdin();
+    const { stdin, write } = createMockStdin();
     const events: EventPayload<MouseEvent>[] = [];
     stdin.on('data', () => {});
     const off = onMouse(event => events.push(event));
@@ -34,7 +34,7 @@ describe('createInkStdin mouse reports', () => {
   });
 
   it('preserves the button code for non-left buttons', () => {
-    const { stdin, write } = createFakeStdin();
+    const { stdin, write } = createMockStdin();
     const events: EventPayload<MouseEvent>[] = [];
     stdin.on('data', () => {});
     const off = onMouse(event => events.push(event));
@@ -48,7 +48,7 @@ describe('createInkStdin mouse reports', () => {
   });
 
   it('keeps emitting wheel events and forwards bytes to Ink', () => {
-    const { stdin, write } = createFakeStdin();
+    const { stdin, write } = createMockStdin();
     const wheel: number[] = [];
     const forwarded: string[] = [];
     stdin.on('data', chunk => forwarded.push(String(chunk)));
@@ -62,7 +62,7 @@ describe('createInkStdin mouse reports', () => {
   });
 
   it('reassembles a report split across two chunks', () => {
-    const { stdin, write } = createFakeStdin();
+    const { stdin, write } = createMockStdin();
     const events: EventPayload<MouseEvent>[] = [];
     stdin.on('data', () => {});
     const off = onMouse(event => events.push(event));

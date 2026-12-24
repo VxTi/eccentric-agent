@@ -1,7 +1,7 @@
 import type { AgentBase } from '../../agent-base';
+import type { NotifierChannel } from '../../events';
 import { isEmptyArray, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
-import { emitMessage, type NotifierChannel } from '../../events';
 import {
   type DeferredTask,
   DeferredTaskStatus,
@@ -109,7 +109,7 @@ export const delegateTask = createTool({
     const deferredTasksId = `${channel.channelId}-deferred`;
 
     const emitDeferredTasks = (): void =>
-      emitMessage(channel.session, {
+      channel.session.eventEmitter.emitMessage({
         type: MessageType.DEFERRED_TASK,
         id: deferredTasksId,
         deferredTasks: { ...deferredTasks },

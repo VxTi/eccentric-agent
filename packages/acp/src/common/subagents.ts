@@ -15,6 +15,7 @@ import {
   type SessionStateSnapshot,
   type SubagentAnnouncement,
   takeUnseenSuffix,
+  type UpdateSession,
   type UpdateSink,
 } from './update-sink';
 
@@ -107,6 +108,13 @@ export function createSubagentForwarder(
   const delegates = new Map<string, DelegateRecord>();
   const settleWaiters: Array<() => void> = [];
 
+  // A child session has no `Session` object: its updates are addressed by id
+  // and borrow the parent session's logger.
+  const childSession = (sessionId: SessionId): UpdateSession => ({
+    id: sessionId,
+    logger: session.logger,
+  });
+
   const isEveryDelegateSettled = (): boolean =>
     delegates.values().every(isDelegateSettled);
 
@@ -138,13 +146,13 @@ export function createSubagentForwarder(
       // announce still precedes the child's own state update and all of its
       // traffic on the wire.
       track(sink.notifySubagentState(session, announcement));
-      track(sink.notifyState({ sessionId: detail.sessionId }, snapshot));
+      track(sink.notifyState(childSession(detail.sessionId), snapshot));
       if (!children.has(detail.sessionId)) {
         children.set(detail.sessionId, {
           forwardState: {
             sink,
             track,
-            session: { sessionId: detail.sessionId },
+            session: childSession(detail.sessionId),
             forwarded: new Map<string, number>(),
             announcedToolCalls: new Set<string>(),
             openPlans: new Set<string>(),
@@ -163,7 +171,7 @@ export function createSubagentForwarder(
     // settling), so the child's idle snapshot follows its final traffic; the
     // parent mirror is issued alongside it.
     track(sink.notifySubagentState(session, announcement));
-    track(sink.notifyState({ sessionId: detail.sessionId }, snapshot));
+    track(sink.notifyState(childSession(detail.sessionId), snapshot));
     if (isDelegateSettled(delegate)) {
       track(sink.notifyDelegateToolCall(session, toDelegateToolCall(delegate)));
     }

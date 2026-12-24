@@ -26,11 +26,13 @@ export const leftDown = (x: number, y: number): MouseEvent => ({
   stopPropagating: vi.fn(),
 });
 
-/** A fake stdin stream wired to `createInkStdin`, plus a raw-write helper. */
-export function createFakeStdin(): {
+/** A mock stdin stream wired to `createInkStdin`, plus a raw-write helper. */
+export interface MockStdin {
   stdin: NodeJS.ReadStream;
   write: (chunk: string) => void;
-} {
+}
+
+export function createMockStdin(updates: Partial<MockStdin> = {}): MockStdin {
   const source = new PassThrough();
   source.setEncoding('utf8');
   const stdin = createInkStdin(source as unknown as NodeJS.ReadStream);
@@ -40,6 +42,7 @@ export function createFakeStdin(): {
     write: chunk => {
       source.emit('data', chunk);
     },
+    ...updates,
   };
 }
 

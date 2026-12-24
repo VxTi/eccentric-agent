@@ -1,61 +1,69 @@
 import type { SessionMcpServer } from '../mcp';
 import { optional, type Optional } from '@eccentric-agent/utils';
-import { Agent, type AgentFactory } from '../agent';
-import { createSessionLogger } from '../logger';
-import { Session } from './session';
+import {
+  createAgentInstance,
+  type AgentInstanceFactory,
+  type AgentInstance,
+} from '../agent';
 
+/** The registry of live sessions. It stores the `AgentInstance` pair the
+ *  agent factory built — the pairing lives where it is created, so consumers
+ *  pick the half they need instead of the session carrying an agent
+ *  back-reference. */
 export class SessionManager {
-  private readonly _sessions = new Map<string, Session>();
-  private readonly _factory: AgentFactory;
+  private readonly _instances = new Map<string, AgentInstance>();
+  private readonly _factory: AgentInstanceFactory;
 
-  constructor(factory: AgentFactory = props => new Agent(props)) {
+  constructor(factory: AgentInstanceFactory = createAgentInstance) {
     this._factory = factory;
   }
 
-  public create({
-    cwd,
-    mcpServers,
-  }: {
+  public create(props: {
     cwd: string;
     mcpServers?: SessionMcpServer[];
-  }): Session {
-    const controller = new AbortController();
-    const agent = this._factory({ cwd, signal: controller.signal, mcpServers });
-    if (this._sessions.has(agent.sessionId)) {
+  }): AgentInstance {
+    const { cwd, mcpServers } = props;
+    const lifetimeController = new AbortController();
+    // The factory builds the agent and, with it, the session that owns the
+    // lifetime controller and the per-session emitter.
+    const instance = this._factory({
+      cwd,
+      signal: lifetimeController.signal,
+      lifetimeController,
+      mcpServers,
+    });
+    if (this._instances.has(instance.session.id)) {
       throw new Error(
-        `Session id "${agent.sessionId}" is already registered; the agent factory returned a duplicate id.`
+        `Session id "${instance.session.id}" is already registered; the agent factory returned a duplicate id.`
       );
     }
-    const logger = createSessionLogger(agent.sessionId);
-    const session = new Session({
-      agent,
-      lifetimeController: controller,
-      logger,
-    });
-    this._sessions.set(agent.sessionId, session);
-    return session;
+    this._instances.set(instance.session.id, instance);
+    return instance;
   }
 
-  public get(sessionId: string): Optional<Session> {
-    return optional(this._sessions.get(sessionId));
+  public get(sessionId: string): Optional<AgentInstance> {
+    return optional(this._instances.get(sessionId));
   }
 
-  /** The sessions the manager currently holds. Read-only view for consumers
-   *  that enumerate sessions (e.g. a protocol `session/list` handler). */
-  public list(): Session[] {
-    return [...this._sessions.values()];
+  /** The agent-session pairs the manager currently holds. Read-only view for
+   *  consumers that enumerate sessions (e.g. a protocol `session/list`
+   *  handler); the agent half carries the `cwd` such handlers filter on. */
+  public list(): AgentInstance[] {
+    return [...this._instances.values()];
   }
 
   /** Tears one session down and drops it from the registry; an unknown
    *  sessionId leaves the registry unchanged. */
   public teardown(sessionId: string): void {
-    this._sessions.get(sessionId)?.lifetimeController.abort();
-    this._sessions.delete(sessionId);
+    this._instances.get(sessionId)?.session.lifetimeController.abort();
+    this._instances.delete(sessionId);
   }
 
   /** Tears every session down once the client connection is gone. */
   public teardownAll(): void {
-    this._sessions.forEach(session => session.lifetimeController.abort());
-    this._sessions.clear();
+    this._instances.forEach(instance =>
+      instance.session.lifetimeController.abort()
+    );
+    this._instances.clear();
   }
 }

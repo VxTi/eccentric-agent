@@ -1,21 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { Agent } from '../agent';
 import { NotifierChannel } from '../events/notifier';
 import { listMcpTools } from '../tools/tool-registry/mcp';
 import { type ToolChannelParams } from '../tools/tool-definition';
+import { mockSession } from '../__testutils__';
 import { getMCPServer } from './mcp';
 import { type SessionMcpServer } from './registry';
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
 
 const TEST_CWD = '/tmp/session-mcp-test';
 
@@ -75,7 +69,7 @@ function toolPid(toolName: string): number {
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  { sessionId: 'test-session' },
+  mockSession({ sessionId: 'test-session' }),
   () => {}
 );
 const signal = new AbortController().signal;
@@ -109,7 +103,7 @@ async function waitForProcessExit(pid: number): Promise<void> {
 }
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
 });
 
 describe('agent-scoped MCP servers', () => {
@@ -178,9 +172,9 @@ describe('agent-scoped MCP servers', () => {
     await agent.loadMcpServers();
 
     expect(
-      [...fakeFs.files.keys()].filter(filePath => filePath.endsWith('mcp.json'))
+      [...mockFs.files.keys()].filter(filePath => filePath.endsWith('mcp.json'))
     ).toEqual([]);
-    expect(fakeFs.writeFileSync).not.toHaveBeenCalled();
-    expect(fakeFs.appendFileSync).not.toHaveBeenCalled();
+    expect(mockFs.writeFileSync).not.toHaveBeenCalled();
+    expect(mockFs.appendFileSync).not.toHaveBeenCalled();
   });
 });

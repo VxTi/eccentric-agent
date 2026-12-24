@@ -18,8 +18,7 @@ import {
 import { isNil, isNonEmptyArray } from '@vxti/typed';
 import chalk from 'chalk';
 import { v7 as uuid } from 'uuid';
-import { emitMessage } from '../events/emitters/messaging';
-import { requestUserInput } from '../events/emitters/user-input';
+import { requestUserInput } from '../events';
 import { Result, Color, MessageType } from '@eccentric-agent/utils';
 import type { AgentBase } from '../agent-base';
 import {
@@ -128,7 +127,7 @@ export function emitToolCallMessage(
   call: { input: unknown; toolCallId: string },
   message: ToolChannelParams
 ): void {
-  emitMessage(session, {
+  session.eventEmitter.emitMessage({
     ...message,
     type: MessageType.TOOL_CALL,
     // Mark every message from a tool channel so the UI can collapse

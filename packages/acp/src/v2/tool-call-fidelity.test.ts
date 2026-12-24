@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentContext } from '@agentclientprotocol/sdk/experimental/v2';
-import type { Session } from '@eccentric-agent/core';
 import {
   MessagePartType,
   MessageType,
   makeDiffMessagePart,
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
+import { mockSession } from '@eccentric-agent/core/__testutils__';
 import { V2UpdateSink } from './updates';
 
-const SESSION = { id: 'session-1' } as Session;
+const SESSION = mockSession({ sessionId: 'session-1' });
 
 function makeClient(): { client: AgentContext; updates: unknown[] } {
   const updates: unknown[] = [];

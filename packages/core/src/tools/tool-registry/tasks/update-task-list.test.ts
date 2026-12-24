@@ -1,15 +1,12 @@
-import type { NotifierChannel } from '../../../events/notifier';
 import type { ToolChannelParams } from '../../tool-definition';
 import chalk from 'chalk';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createAgent } from '../../../__testutils__/agent-fixtures';
+import { mockNotifierChannel } from '../../../__testutils__/message-fixtures';
 import { TaskStatus, type Task, type TaskUpdate } from '../../../tasks';
 import { updateTaskList } from './update-task-list';
 
-const channel = {
-  notify: () => {},
-  addInterceptor: () => {},
-} as unknown as NotifierChannel<ToolChannelParams>;
+const channel = mockNotifierChannel<ToolChannelParams>();
 
 const agent = createAgent('/virtual/cwd');
 

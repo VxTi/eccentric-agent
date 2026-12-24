@@ -1,4 +1,4 @@
-import type { Session } from '@eccentric-agent/core';
+import type { AgentInstance } from '@eccentric-agent/core';
 import type { PermissionPayloadBuilder } from '../common/input-requests';
 import type {
   SessionPromptAcknowledgment,
@@ -20,11 +20,11 @@ import { V2UpdateSink } from './updates';
  *  call itself is already announced through its own tool-call updates, so
  *  only the id is needed here. */
 const toV2PermissionPayload: PermissionPayloadBuilder = (
-  session,
+  sessionId,
   request,
   permissionOptions
 ) => ({
-  sessionId: session.id,
+  sessionId,
   title: request.title ?? 'Permission required',
   subject: { type: 'tool_call', toolCall: { toolCallId: request.toolCallId } },
   options: permissionOptions,
@@ -37,14 +37,16 @@ export interface RunPromptOptions {
 }
 
 /** Serializes a prompt behind the session's live turn chain and acknowledges
- *  it with the id of the user message it inserts. */
+ *  it with the id of the user message it inserts. The turn runs on the
+ *  session's registry pair, which carries the agent the turn drives. */
 export async function runPrompt(
-  session: Session,
+  instance: AgentInstance,
   prompts: SessionPromptRegistry,
   ctx: v2.AgentRequestContext<v2.PromptRequest>,
   options: RunPromptOptions
 ): Promise<v2.PromptResponse> {
   const { elicitationCapability, childSessions } = options;
+  const session = instance.session;
   session.logger.log('session/prompt', 'blocks', ctx.params.prompt.length);
   // Validation happens before a submission is recorded, so a rejected prompt
   // leaves no half-initialised turn behind and leaves its idempotency key
@@ -70,7 +72,7 @@ export async function runPrompt(
   // request's: the turn settles the acknowledgment itself and cannot reject.
   session
     .enqueueTurn(turn =>
-      runV2Turn(session, ctx, turn, {
+      runV2Turn(instance, ctx, turn, {
         elicitationCapability,
         prompt,
         acknowledgment,
@@ -101,7 +103,7 @@ interface V2TurnOptions {
  *  nothing left to run or report; the sweep covers both cancel paths, which
  *  makes this drop a safety net for an acknowledged-but-aborted turn. */
 async function runV2Turn(
-  session: Session,
+  instance: AgentInstance,
   ctx: v2.AgentRequestContext<v2.PromptRequest>,
   turn: AbortController,
   options: V2TurnOptions
@@ -113,12 +115,13 @@ async function runV2Turn(
     prompt,
     prompts,
   } = options;
+  const session = instance.session;
   if (turn.signal.aborted) {
     prompts.dropPendingAcknowledgment(acknowledgment);
     session.logger.log('session/prompt dropped before insertion');
     return;
   }
-  await new TurnRunner(session, {
+  await new TurnRunner(instance, {
     prompt,
     promptMessageId: acknowledgment.messageId,
     sink: new V2UpdateSink(ctx.client),

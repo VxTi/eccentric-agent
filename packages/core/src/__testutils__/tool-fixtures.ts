@@ -10,12 +10,13 @@ import {
   type IToolDefinition,
   type SomeTool,
 } from '../tools/tool-definition';
+import { mockSession } from './session-fixtures';
 
 /** Notifier whose `subscribe` also records every subscribed message. */
 export class RecordingNotifier extends Notifier {
   public readonly messages: unknown[] = [];
 
-  constructor(session: Session = { sessionId: 'test-session' }) {
+  constructor(session: Session = mockSession()) {
     super(session);
   }
 

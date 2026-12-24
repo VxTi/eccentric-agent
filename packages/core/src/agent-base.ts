@@ -1,5 +1,6 @@
 import type { ModelMessage, ToolSet } from 'ai';
 import type { ModelDefinition } from './models';
+import type { StreamMessageDelta } from './stream-blocks';
 import { Notifier } from './events';
 import {
   type Message,
@@ -14,8 +15,7 @@ import {
   isEmptyArray,
   compact,
 } from '@vxti/typed';
-import { type Session } from './session/session';
-import { type StreamMessageDelta } from './stream-blocks';
+import { Session } from './session/session';
 import { TaskList } from './tasks';
 import { EventEmitter } from 'node:events';
 import { ContextCompactor } from './context-compaction';
@@ -129,8 +129,9 @@ type AgentHooks = Partial<HookMap>;
 export interface AgentBaseProps {
   signal: AbortSignal;
   cwd: string;
-  /** The session this agent belongs to; its global emissions carry it. */
-  session: Session;
+  /** Fixed session id; a fresh uuid is minted when omitted. */
+  sessionId?: string;
+  lifetimeController?: AbortController;
   systemPrompt?: string;
   toolset?: ToolSet;
   hooks?: AgentHooks;
@@ -176,7 +177,8 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   protected constructor({
     signal,
     cwd,
-    session,
+    sessionId,
+    lifetimeController,
     systemPrompt,
     toolset,
     hooks,
@@ -185,7 +187,9 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     super();
     this._signal = signal;
     this.cwd = cwd;
-    this.session = session;
+    // Built here so both stay readonly: the agent owns its session, and the
+    // `AgentInstance` pair is handed out by the agent factory.
+    this.session = new Session({ sessionId, lifetimeController });
     this._memory = new AgentMemory(cwd);
     this._systemPrompt = systemPrompt;
     this._taskList = new TaskList();

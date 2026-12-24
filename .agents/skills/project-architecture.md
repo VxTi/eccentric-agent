@@ -95,7 +95,7 @@ in core:
   getter, the lifetime controller (`lifetimeController`, aborted only on teardown,
   never by a turn cancel), `enqueueTurn(work)` (turns serialize; a rejected turn
   never breaks the chain), `interruptTurns()` — and `SessionManager` (injectable
-  `AgentFactory` defaulting to `props => new Agent(props)`; `create({ cwd })`
+  `AgentInstanceFactory` defaulting to `props => new Agent(props)`; `create({ cwd })`
   registers under the agent's `sessionId`; `get(id)` returns `Optional<Session>`;
   `teardownAll()` is connection teardown). `packages/acp` passes the `Session`
   object (not bare ids) through its turn plumbing; the TUI may adopt it

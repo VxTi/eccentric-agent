@@ -17,6 +17,8 @@ import {
   mockSuccessfulStream,
 } from './__testutils__/agent-fixtures';
 import { executeTool, makeTestTool } from './__testutils__/tool-fixtures';
+import { mockNotifierChannel } from './__testutils__/message-fixtures';
+import { mockSession } from './__testutils__/session-fixtures';
 import { Result } from '@eccentric-agent/utils';
 import { describe, expect, it, vi } from 'vitest';
 import { SkillInclusion } from './skills/model';
@@ -29,12 +31,10 @@ vi.mock('ai', async importOriginal => {
   return { ...actual, streamText: streamTextMock };
 });
 
-const channel = {
-  notify: () => {},
-  addInterceptor: () => {},
+const channel = mockNotifierChannel<ToolChannelParams>({
   channelId: 'test-channel',
-  session: { sessionId: 'parent-session' },
-} as unknown as NotifierChannel<ToolChannelParams>;
+  session: mockSession({ sessionId: 'parent-session' }),
+});
 
 function buildSubAgent(
   primary: AgentBase,
@@ -171,11 +171,11 @@ function recordingDelegateChannel(): {
   forwarded: ToolChannelParams[];
 } {
   const forwarded: ToolChannelParams[] = [];
-  const channel = {
-    notify: (message: ToolChannelParams) => forwarded.push(message),
+  const channel = mockNotifierChannel<ToolChannelParams>({
     channelId: DELEGATE_CHANNEL_ID,
-    session: { sessionId: 'parent-session' },
-  } as unknown as NotifierChannel<ToolChannelParams>;
+    session: mockSession({ sessionId: 'parent-session' }),
+    notifier: (message: ToolChannelParams) => forwarded.push(message),
+  });
   return { channel, forwarded };
 }
 

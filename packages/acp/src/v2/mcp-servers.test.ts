@@ -4,7 +4,11 @@ import {
   type ClientContext,
   type McpServer,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { type Agent, type SessionMcpServer } from '@eccentric-agent/core';
+import {
+  type AgentInstance,
+  type SessionMcpServer,
+} from '@eccentric-agent/core';
+import { mockSession } from '@eccentric-agent/core/__testutils__';
 import { type FilePath } from '@eccentric-agent/utils';
 import { describe, expect, it } from 'vitest';
 import { AcpV2 } from './acp';
@@ -14,6 +18,8 @@ const TEST_CWD = '/tmp/acp-mcp-test-cwd';
 
 class RecordingAgent extends EventEmitter {
   readonly sessionId = crypto.randomUUID();
+  /** The session half of the pair this agent's factory hands back. */
+  readonly session = mockSession({ sessionId: this.sessionId });
   readonly mcpServers?: SessionMcpServer[];
   readonly loadCalls: SessionMcpServer[][] = [];
 
@@ -25,7 +31,7 @@ class RecordingAgent extends EventEmitter {
   // `session/new` reads the advertised command list and config options from
   // the agent surface.
   get model(): { id: string; label: string } {
-    return { id: 'fake-model', label: 'Fake model' };
+    return { id: 'mock-model', label: 'Mock model' };
   }
 
   get reasoningEffort(): string {
@@ -70,9 +76,9 @@ function makeHarness(): {
   const recorded: RecordingAgent[] = [];
   const acp = new AcpV2({
     agentFactory: props => {
-      const fake = new RecordingAgent(props);
-      recorded.push(fake);
-      return fake as unknown as Agent;
+      const mock = new RecordingAgent(props);
+      recorded.push(mock);
+      return { agent: mock, session: mock.session } as unknown as AgentInstance;
     },
   });
 

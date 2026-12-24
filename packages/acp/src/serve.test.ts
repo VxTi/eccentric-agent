@@ -1,11 +1,11 @@
 import { ndJsonStream } from '@agentclientprotocol/sdk/experimental/v2';
-import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
+import { mockFs } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { describe, expect, it, vi } from 'vitest';
 import { getApplicationLogFilePath } from '@eccentric-agent/core';
 import { serve } from './serve-agent';
 
 function logOutput(): string {
-  return fakeFs.files.get(getApplicationLogFilePath()) ?? '';
+  return mockFs.files.get(getApplicationLogFilePath()) ?? '';
 }
 
 const ENCODER = new TextEncoder();

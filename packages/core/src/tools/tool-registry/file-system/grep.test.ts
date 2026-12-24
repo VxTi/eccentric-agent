@@ -1,52 +1,18 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock } from 'vitest';
 import { NotifierChannel } from '../../../events/notifier';
 import { type ToolChannelParams } from '../../tool-definition';
+// Deep import: keeps the __testutils__ barrel (agent/emitters chain) out of
+// this file's module graph.
+import { mockSession } from '../../../__testutils__/session-fixtures';
 import { grep } from './grep';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeFs, fakeNodeFsModule, fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  // `grep.ts` imports the namespace (`import * as fs from 'node:fs'`), so its
-  // `fs.promises.*` calls resolve through the named `promises` export — which
-  // `fakeNodeFsModule` leaves real (it only fakes `default.promises.glob`).
-  // Fake the promise surface on both paths: `glob` for the file walk, `stat`
-  // and `readFile` for the per-file scan.
-  const promises = {
-    ...fakeNodeFsPromisesModule(actual.promises),
-    glob: fakeFs.glob,
-  };
-  const fake = fakeNodeFsModule(actual) as Record<string, unknown> & {
-    default: Record<string, unknown>;
-  };
-  return {
-    ...fake,
-    promises,
-    default: { ...fake.default, promises },
-  };
-});
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  { sessionId: 'test-session' },
+  mockSession({ sessionId: 'test-session' }),
   () => {}
 );
 const signal = new AbortController().signal;
@@ -59,7 +25,7 @@ interface GlobOptions {
 }
 
 /**
- * Minimal stand-in for `fs.promises.glob`: walks the fake tree under `cwd`,
+ * Minimal stand-in for `fs.promises.glob`: walks the mock tree under `cwd`,
  * yields paths relative to `cwd` matching the pattern, and honours `exclude`
  * on every ancestor directory first (like the real walker pruning a directory)
  * and then on the entry itself.
@@ -67,7 +33,7 @@ interface GlobOptions {
 function globFixture(pattern: string, options?: GlobOptions): Iterable<string> {
   const cwd = options?.cwd ?? process.cwd();
   const prefix = cwd.endsWith('/') ? cwd : `${cwd}/`;
-  return [...fakeFs.files.keys()]
+  return [...mockFs.files.keys()]
     .filter(filePath => filePath.startsWith(prefix))
     .map(filePath => filePath.slice(prefix.length))
     .filter(relativePath => !isExcluded(relativePath, options?.exclude))
@@ -99,25 +65,25 @@ function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${source}$`);
 }
 
-const globMock = fakeFs.glob as unknown as Mock<
+const globMock = mockFs.glob as unknown as Mock<
   (pattern: string, options?: GlobOptions) => Iterable<string>
 >;
 
 beforeEach(() => {
-  resetFakeFs();
-  fakeFs.directories.add(`${fixtureDir}/src/nested`);
-  fakeFs.directories.add(`${fixtureDir}/node_modules/dep`);
-  fakeFs.files.set(
+  resetMockFs();
+  mockFs.directories.add(`${fixtureDir}/src/nested`);
+  mockFs.directories.add(`${fixtureDir}/node_modules/dep`);
+  mockFs.files.set(
     `${fixtureDir}/src/nested/a.ts`,
     'export function alpha() {}\nconst beta = alpha(1);\n'
   );
-  fakeFs.files.set(`${fixtureDir}/src/b.md`, 'alpha in docs\n');
-  fakeFs.files.set(`${fixtureDir}/src/dup.txt`, 'alpha alpha alpha\n');
-  fakeFs.files.set(
+  mockFs.files.set(`${fixtureDir}/src/b.md`, 'alpha in docs\n');
+  mockFs.files.set(`${fixtureDir}/src/dup.txt`, 'alpha alpha alpha\n');
+  mockFs.files.set(
     `${fixtureDir}/src/many.txt`,
     `${Array.from({ length: 25 }, (_, i) => `alpha ${i}`).join('\n')}\n`
   );
-  fakeFs.files.set(
+  mockFs.files.set(
     `${fixtureDir}/node_modules/dep/index.ts`,
     'export function alpha() {}\n'
   );
@@ -133,7 +99,7 @@ async function matchLocations(
     input: { ...input, directoryPath },
     channel: new NotifierChannel<ToolChannelParams>(
       'test',
-      { sessionId: 'test-session' },
+      mockSession({ sessionId: 'test-session' }),
       () => {}
     ),
     signal: new AbortController().signal,

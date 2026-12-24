@@ -2,10 +2,10 @@ import type { Fn } from '@eccentric-agent/utils';
 import type { AcpClient } from './acp-client';
 import type { ElicitationCapability } from './types';
 import {
-  Agent,
+  createAgentInstance,
   SessionManager,
   type Session,
-  type AgentFactory,
+  type AgentInstanceFactory,
   type Logger,
   createGlobalLogger,
 } from '@eccentric-agent/core';
@@ -24,7 +24,7 @@ interface AcpConnection {
 }
 
 export interface AgentEngineParams {
-  agentFactory?: AgentFactory;
+  agentInstanceFactory?: AgentInstanceFactory;
 }
 
 /** The version-neutral engine every protocol adapter runs on. Adapters
@@ -48,7 +48,7 @@ export class AgentEngine {
 
   constructor(params: AgentEngineParams = {}) {
     this.sessions = new SessionManager(
-      params.agentFactory ?? (props => new Agent(props))
+      params.agentInstanceFactory ?? createAgentInstance
     );
     this.globalLogger = createGlobalLogger();
   }

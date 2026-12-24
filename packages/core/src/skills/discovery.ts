@@ -1,7 +1,6 @@
 import type { FilePath } from '@eccentric-agent/utils';
 import { type Session } from '../session/session';
 import type { AgentSkill, SkillName } from './model';
-import { emitMessage } from '../events/emitters/messaging';
 import { MessageType } from '@eccentric-agent/utils';
 import { compact, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { existsSync } from 'node:fs';
@@ -84,7 +83,7 @@ async function readDirectorySkill(
   if (isNil(skill)) return;
 
   if (skill.name !== path.basename(dirPath)) {
-    emitMessage(session, {
+    session.eventEmitter.emitMessage({
       type: MessageType.GENERIC,
       content: `Skipping skill directory ${dirPath}: directory name does not match skill name '${skill.name}'`,
     });

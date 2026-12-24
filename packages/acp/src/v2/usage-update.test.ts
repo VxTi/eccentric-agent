@@ -5,11 +5,11 @@ import {
   type ClientContext,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { type Agent } from '@eccentric-agent/core';
+import { type AgentInstance } from '@eccentric-agent/core';
 import {
-  FakeAgent,
-  type FakeAgentProps,
-} from '@eccentric-agent/core/__testutils__/fake-agent';
+  MockAgent,
+  type MockAgentProps,
+} from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 
@@ -18,7 +18,7 @@ const TEST_CWD = '/tmp/acp-usage-test-cwd';
 interface Harness {
   agent: ClientContext;
   updates: UpdateSessionNotification[];
-  fakes: FakeAgent[];
+  mocks: MockAgent[];
   close: () => void;
 }
 
@@ -60,16 +60,16 @@ function connectOverPipe(
   };
 }
 
-function makeHarness(configs: FakeAgentProps[]): Harness {
-  const fakes: FakeAgent[] = [];
+function makeHarness(configs: MockAgentProps[]): Harness {
+  const mocks: MockAgent[] = [];
   const acp = new AcpV2({
     agentFactory: factoryProps => {
-      const fake = new FakeAgent({
+      const mock = new MockAgent({
         ...factoryProps,
-        ...configs[fakes.length],
+        ...configs[mocks.length],
       });
-      fakes.push(fake);
-      return fake as unknown as Agent;
+      mocks.push(mock);
+      return { agent: mock, session: mock.session } as unknown as AgentInstance;
     },
   });
 
@@ -80,7 +80,7 @@ function makeHarness(configs: FakeAgentProps[]): Harness {
   });
 
   const pipe = connectOverPipe(acp, clientApp);
-  return { agent: pipe.agent, updates, fakes, close: pipe.close };
+  return { agent: pipe.agent, updates, mocks, close: pipe.close };
 }
 
 async function initialize(agent: ClientContext): Promise<void> {
@@ -158,7 +158,7 @@ async function prompt(
 
 describe('ACP usage_update mapping', () => {
   it('maps a CONTEXT_USAGE event for session A to one usage_update on session A only', async () => {
-    const { agent, updates, fakes, close } = makeHarness([
+    const { agent, updates, mocks, close } = makeHarness([
       {
         hold: true,
         contextWindow: 163_000,
@@ -172,11 +172,11 @@ describe('ACP usage_update mapping', () => {
 
     const turnA = prompt(agent, updates, sessionIdA);
     const turnB = prompt(agent, updates, sessionIdB);
-    await vi.waitFor(() => expect(fakes[0]!.streaming).toBe(true));
-    await vi.waitFor(() => expect(fakes[1]!.streaming).toBe(true));
+    await vi.waitFor(() => expect(mocks[0]!.streaming).toBe(true));
+    await vi.waitFor(() => expect(mocks[1]!.streaming).toBe(true));
 
-    fakes[0]!.release();
-    fakes[1]!.release();
+    mocks[0]!.release();
+    mocks[1]!.release();
     await Promise.all([turnA, turnB]);
 
     const usageUpdates = usageUpdatesOf(updates);

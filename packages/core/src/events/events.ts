@@ -190,6 +190,11 @@ export class SubagentStateEvent extends CustomEvent<SubagentStateChangeEventDeta
   }
 }
 
+export interface StepUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
 /**
  * Response tokens produced since the last reset, summed across every agent
  * (primary and sub-agents). Cumulative — consumers add to their running total;

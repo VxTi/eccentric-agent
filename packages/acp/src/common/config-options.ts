@@ -5,7 +5,7 @@ import {
   getModelCatalog,
   ReasoningEffort,
   type AgentBase,
-  type Session,
+  type AgentInstance,
 } from '@eccentric-agent/core';
 import type { EventCleanupFn } from '@eccentric-agent/utils';
 import { compact, isNil, isNonEmptyString } from '@vxti/typed';
@@ -200,11 +200,12 @@ function applyAutoApprove(
  *  `send` receives the neutral option set; the version adapter maps it onto
  *  its wire shape. Returns a detach function. */
 export function watchConfigOptions(
-  session: Session,
+  instance: AgentInstance,
   send: (options: ConfigOption[]) => Promise<void> | void
 ): EventCleanupFn {
+  const { session, agent } = instance;
   const notify = (): void => {
-    void Promise.resolve(send(toConfigOptions(session.agent))).catch(error =>
+    void Promise.resolve(send(toConfigOptions(agent))).catch(error =>
       session.logger.log(
         'failed to deliver config_option_update to client',
         'error',
@@ -218,10 +219,10 @@ export function watchConfigOptions(
       notify();
     }
   };
-  session.agent.on(AgentEvents.CONFIG_CHANGE, onConfigChange);
-  session.agent.on(AgentEvents.MODEL_CHANGE, notify);
+  agent.on(AgentEvents.CONFIG_CHANGE, onConfigChange);
+  agent.on(AgentEvents.MODEL_CHANGE, notify);
   return () => {
-    session.agent.off(AgentEvents.CONFIG_CHANGE, onConfigChange);
-    session.agent.off(AgentEvents.MODEL_CHANGE, notify);
+    agent.off(AgentEvents.CONFIG_CHANGE, onConfigChange);
+    agent.off(AgentEvents.MODEL_CHANGE, notify);
   };
 }

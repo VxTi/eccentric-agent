@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as path from 'node:path';
 import { NotifierChannel } from '../../events/notifier';
 import { createAgent } from '../../__testutils__/agent-fixtures';
+import { mockSession } from '../../__testutils__/session-fixtures';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { ToolSelectionOption } from '../tool-definition';
 import { captureScreen } from '../../screen-capture/capturer';
 import { DarwinScreenCapturer } from '../../screen-capture/darwin-screen-capturer';
@@ -21,12 +22,12 @@ import {
 import { WindowsScreenCapturer } from '../../screen-capture/windows-screen-capturer';
 import { screenCapture } from './screen-capture';
 
-const { execFileMock, unlinkMock, FAKE_TMP_DIR, FAKE_UUID } = vi.hoisted(
+const { execFileMock, unlinkMock, MOCK_TMP_DIR, MOCK_UUID } = vi.hoisted(
   () => ({
     execFileMock: vi.fn(),
     unlinkMock: vi.fn(),
-    FAKE_TMP_DIR: '/screen-capture-test',
-    FAKE_UUID: '0123abcd-7',
+    MOCK_TMP_DIR: '/screen-capture-test',
+    MOCK_UUID: '0123abcd-7',
   })
 );
 
@@ -37,30 +38,30 @@ vi.mock('node:child_process', async importOriginal => {
 
 vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return { ...fakeNodeFsPromisesModule(actual), unlink: unlinkMock };
+  const { mockNodeFsPromisesModule } =
+    await import('@eccentric-agent/utils/__testutils__/mock-fs');
+  return { ...mockNodeFsPromisesModule(actual), unlink: unlinkMock };
 });
 
 vi.mock('node:os', async importOriginal => {
   const actual = await importOriginal<typeof import('node:os')>();
-  const tmpdir = (): string => FAKE_TMP_DIR;
+  const tmpdir = (): string => MOCK_TMP_DIR;
   return { ...actual, tmpdir, default: { ...actual, tmpdir } };
 });
 
-vi.mock('uuid', () => ({ v7: () => FAKE_UUID }));
+vi.mock('uuid', () => ({ v7: () => MOCK_UUID }));
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  { sessionId: 'test-session' },
+  mockSession({ sessionId: 'test-session' }),
   () => {}
 );
 const signal = new AbortController().signal;
 const agent: AgentBase = createAgent('/screen-capture-test');
 
 const TEMP_PATH = path.join(
-  FAKE_TMP_DIR,
-  `eccentric-screen-capture-${FAKE_UUID}.png`
+  MOCK_TMP_DIR,
+  `eccentric-screen-capture-${MOCK_UUID}.png`
 );
 const PNG_CONTENT = 'binary-png-bytes';
 
@@ -101,7 +102,7 @@ function stageCapture(
   responses: ExecResponse[]
 ): void {
   setPlatform(platform);
-  fakeFs.files.set(TEMP_PATH, PNG_CONTENT);
+  mockFs.files.set(TEMP_PATH, PNG_CONTENT);
   respondInOrder(responses);
 }
 
@@ -129,11 +130,11 @@ function expectError<T, E = string>(result: Result<T, E>): E {
 }
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
   execFileMock.mockReset();
   unlinkMock.mockReset();
   unlinkMock.mockImplementation((filePath: string) => {
-    fakeFs.files.delete(filePath);
+    mockFs.files.delete(filePath);
   });
 });
 

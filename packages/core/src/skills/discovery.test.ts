@@ -1,10 +1,11 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeSkill, skillMarkdown } from '../__testutils__';
+import { mockSession, makeSkill, skillMarkdown } from '../__testutils__';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
+import { discoverSkillFiles } from './discovery';
 
 const skillsRootPathsRef: { current?: { user?: string; project?: string } } =
   {};
@@ -18,39 +19,31 @@ vi.mock('../config/discovery', () => ({
     cwd === testCwd ? (skillsRootPathsRef.current ?? {}) : {},
 }));
 
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-import { discoverSkillFiles } from './discovery';
-
 beforeEach(() => {
-  resetFakeFs();
-  fakeFs.directories.add(skillsRoot);
+  resetMockFs();
+  mockFs.directories.add(skillsRoot);
   skillsRootPathsRef.current = { project: skillsRoot };
 });
 
 describe('discoverSkillFiles', () => {
   it('discovers skills from both the user and the project root', async () => {
     skillsRootPathsRef.current = { user: userSkillsRoot, project: skillsRoot };
-    fakeFs.directories.add(userSkillsRoot);
-    fakeFs.files.set(
+    mockFs.directories.add(userSkillsRoot);
+    mockFs.files.set(
       path.join(userSkillsRoot, 'user-skill.md'),
       skillMarkdown(makeSkill({ name: 'user-skill', content: 'User body.' }))
     );
-    fakeFs.files.set(
+    mockFs.files.set(
       path.join(skillsRoot, 'project-skill.md'),
       skillMarkdown(
         makeSkill({ name: 'project-skill', content: 'Project body.' })
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, {
-      sessionId: 'test-session',
-    });
+    const skills = await discoverSkillFiles(
+      testCwd,
+      mockSession({ sessionId: 'test-session' })
+    );
 
     expect(skills.map(skill => skill.name).sort()).toEqual([
       'project-skill',
@@ -60,28 +53,29 @@ describe('discoverSkillFiles', () => {
 
   it('a project skill replaces a user skill with the same name', async () => {
     skillsRootPathsRef.current = { user: userSkillsRoot, project: skillsRoot };
-    fakeFs.directories.add(userSkillsRoot);
-    fakeFs.files.set(
+    mockFs.directories.add(userSkillsRoot);
+    mockFs.files.set(
       path.join(userSkillsRoot, 'shared.md'),
       skillMarkdown(makeSkill({ name: 'shared', description: 'User version' }))
     );
-    fakeFs.files.set(
+    mockFs.files.set(
       path.join(skillsRoot, 'shared.md'),
       skillMarkdown(
         makeSkill({ name: 'shared', description: 'Project version' })
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, {
-      sessionId: 'test-session',
-    });
+    const skills = await discoverSkillFiles(
+      testCwd,
+      mockSession({ sessionId: 'test-session' })
+    );
 
     expect(skills).toHaveLength(1);
     expect(skills[0]?.description).toBe('Project version');
   });
 
   it('discovers flat file-format skills', async () => {
-    fakeFs.files.set(
+    mockFs.files.set(
       path.join(skillsRoot, 'flat-skill.md'),
       skillMarkdown(
         makeSkill({
@@ -92,9 +86,10 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, {
-      sessionId: 'test-session',
-    });
+    const skills = await discoverSkillFiles(
+      testCwd,
+      mockSession({ sessionId: 'test-session' })
+    );
 
     expect(skills).toHaveLength(1);
     expect(skills[0]?.name).toBe('flat-skill');
@@ -102,8 +97,8 @@ describe('discoverSkillFiles', () => {
 
   it('discovers directory-format skills via their SKILL.md', async () => {
     const skillDir = path.join(skillsRoot, 'dir-skill');
-    await fakeFs.mkdir(skillDir);
-    fakeFs.files.set(
+    await mockFs.mkdir(skillDir);
+    mockFs.files.set(
       path.join(skillDir, 'SKILL.md'),
       skillMarkdown(
         makeSkill({
@@ -114,9 +109,10 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, {
-      sessionId: 'test-session',
-    });
+    const skills = await discoverSkillFiles(
+      testCwd,
+      mockSession({ sessionId: 'test-session' })
+    );
 
     expect(skills).toHaveLength(1);
     expect(skills[0]?.name).toBe('dir-skill');
@@ -126,9 +122,9 @@ describe('discoverSkillFiles', () => {
 
   it('exposes the root path and bundled files of directory-format skills', async () => {
     const skillDir = path.join(skillsRoot, 'dir-skill');
-    await fakeFs.mkdir(path.join(skillDir, 'scripts'));
-    await fakeFs.mkdir(path.join(skillDir, 'references'));
-    fakeFs.files.set(
+    await mockFs.mkdir(path.join(skillDir, 'scripts'));
+    await mockFs.mkdir(path.join(skillDir, 'references'));
+    mockFs.files.set(
       path.join(skillDir, 'SKILL.md'),
       skillMarkdown(
         makeSkill({
@@ -138,12 +134,13 @@ describe('discoverSkillFiles', () => {
         })
       )
     );
-    fakeFs.files.set(path.join(skillDir, 'scripts', 'run.sh'), 'run');
-    fakeFs.files.set(path.join(skillDir, 'references', 'guide.md'), 'Guide.');
+    mockFs.files.set(path.join(skillDir, 'scripts', 'run.sh'), 'run');
+    mockFs.files.set(path.join(skillDir, 'references', 'guide.md'), 'Guide.');
 
-    const [skill] = await discoverSkillFiles(testCwd, {
-      sessionId: 'test-session',
-    });
+    const [skill] = await discoverSkillFiles(
+      testCwd,
+      mockSession({ sessionId: 'test-session' })
+    );
 
     expect(skill?.rootPath).toBe(skillDir);
     expect(skill?.bundledFiles).toEqual([
@@ -153,7 +150,7 @@ describe('discoverSkillFiles', () => {
   });
 
   it('exposes no root path or bundled files for flat file-format skills', async () => {
-    fakeFs.files.set(
+    mockFs.files.set(
       path.join(skillsRoot, 'flat-skill.md'),
       skillMarkdown(
         makeSkill({
@@ -164,16 +161,17 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const [skill] = await discoverSkillFiles(testCwd, {
-      sessionId: 'test-session',
-    });
+    const [skill] = await discoverSkillFiles(
+      testCwd,
+      mockSession({ sessionId: 'test-session' })
+    );
 
     expect(skill?.rootPath).toBeUndefined();
     expect(skill?.bundledFiles).toBeUndefined();
   });
 
   it('discovers flat and directory-format skills side by side', async () => {
-    fakeFs.files.set(
+    mockFs.files.set(
       path.join(skillsRoot, 'flat-skill.md'),
       skillMarkdown(
         makeSkill({
@@ -184,8 +182,8 @@ describe('discoverSkillFiles', () => {
       )
     );
     const skillDir = path.join(skillsRoot, 'dir-skill');
-    await fakeFs.mkdir(skillDir);
-    fakeFs.files.set(
+    await mockFs.mkdir(skillDir);
+    mockFs.files.set(
       path.join(skillDir, 'SKILL.md'),
       skillMarkdown(
         makeSkill({
@@ -196,9 +194,10 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, {
-      sessionId: 'test-session',
-    });
+    const skills = await discoverSkillFiles(
+      testCwd,
+      mockSession({ sessionId: 'test-session' })
+    );
 
     expect(skills.map(skill => skill.name).sort()).toEqual([
       'dir-skill',
@@ -208,20 +207,21 @@ describe('discoverSkillFiles', () => {
 
   it('ignores directories without a SKILL.md', async () => {
     const skillDir = path.join(skillsRoot, 'not-a-skill');
-    await fakeFs.mkdir(skillDir);
-    fakeFs.files.set(path.join(skillDir, 'README.md'), 'Not a skill.');
+    await mockFs.mkdir(skillDir);
+    mockFs.files.set(path.join(skillDir, 'README.md'), 'Not a skill.');
 
-    const skills = await discoverSkillFiles(testCwd, {
-      sessionId: 'test-session',
-    });
+    const skills = await discoverSkillFiles(
+      testCwd,
+      mockSession({ sessionId: 'test-session' })
+    );
 
     expect(skills).toEqual([]);
   });
 
   it('ignores directory skills whose name does not match their directory', async () => {
     const skillDir = path.join(skillsRoot, 'wrong-dir');
-    await fakeFs.mkdir(skillDir);
-    fakeFs.files.set(
+    await mockFs.mkdir(skillDir);
+    mockFs.files.set(
       path.join(skillDir, 'SKILL.md'),
       skillMarkdown(
         makeSkill({
@@ -232,9 +232,10 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, {
-      sessionId: 'test-session',
-    });
+    const skills = await discoverSkillFiles(
+      testCwd,
+      mockSession({ sessionId: 'test-session' })
+    );
 
     expect(skills).toEqual([]);
   });
@@ -242,9 +243,10 @@ describe('discoverSkillFiles', () => {
   it('returns no skills when the skills root does not exist', async () => {
     skillsRootPathsRef.current = { project: path.join(skillsRoot, 'missing') };
 
-    const skills = await discoverSkillFiles(testCwd, {
-      sessionId: 'test-session',
-    });
+    const skills = await discoverSkillFiles(
+      testCwd,
+      mockSession({ sessionId: 'test-session' })
+    );
 
     expect(skills).toEqual([]);
   });

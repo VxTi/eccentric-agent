@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentBase } from '../../agent-base';
-import type { NotifierChannel } from '../../events/notifier';
 import type { ToolChannelParams } from '../tool-definition';
+import { mockNotifierChannel } from '../../__testutils__/message-fixtures';
 import { reportTaskStatus } from './report-task-status';
 
 type HandleInput = Parameters<typeof reportTaskStatus.handle>[0];
 
-/** Runs the tool against a recording channel and the given fake agent. */
+/** Runs the tool against a recording channel and the given mock agent. */
 function runTool(agent: unknown, input: { status: string }) {
   const notified: ToolChannelParams[] = [];
-  const channel = {
-    notify: (message: ToolChannelParams) => notified.push(message),
-  } as unknown as NotifierChannel<ToolChannelParams>;
+  const channel = mockNotifierChannel<ToolChannelParams>({
+    notifier: (message: ToolChannelParams) => notified.push(message),
+  });
 
   const props: Omit<HandleInput, 'input'> = {
     channel,
