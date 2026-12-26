@@ -1046,10 +1046,8 @@ describe('ACP logging', () => {
 
     expect(response.messageId).toBeTruthy();
     const output = sessionLogOutput(sessionId);
-    expect(output).toContain(` session/prompt sessionId=${sessionId} blocks=1`);
-    expect(output).toContain(
-      ` session/prompt sessionId=${sessionId} stopReason=end_turn`
-    );
+    expect(output).toContain(` session/prompt blocks=1`);
+    expect(output).toContain(` session/prompt stopReason=end_turn`);
     close();
   });
 

@@ -1,13 +1,18 @@
-import { stubMessaging } from '../__testutils__/messaging-mock';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessageType } from '@eccentric-agent/utils';
+import { EventName, eventOn, type AgentMessagePayload } from '../events';
+// Deep import: this file is part of a vi.mock module graph, so it must not
+// pull the whole __testutils__ barrel in.
+import { mockSession } from '../__testutils__/session-fixtures';
 
-const { connectMock, emitted } = vi.hoisted(() => ({
+const { connectMock } = vi.hoisted(() => ({
   connectMock: vi.fn(),
-  emitted: [] as { sessionId: string; message: unknown }[],
 }));
 
-vi.mock('../events/emitters/messaging', () => stubMessaging(emitted));
+// MCP failures are announced on the process-wide bus through the session
+// emitter, so the tests observe them with a bus listener.
+const emitted: AgentMessagePayload[] = [];
+let detachEmissions: () => void;
 
 vi.mock('@modelcontextprotocol/client', () => ({
   Client: class {
@@ -72,6 +77,13 @@ function hangingClient(): Client {
 beforeEach(() => {
   connectMock.mockReset();
   emitted.length = 0;
+  detachEmissions = eventOn(EventName.AGENT_MESSAGE, event =>
+    emitted.push(event.detail)
+  );
+});
+
+afterEach(() => {
+  detachEmissions();
 });
 
 describe('loadMcpConfig', () => {
@@ -90,7 +102,7 @@ describe('loadMcpConfig', () => {
     const { servers, failures } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      { sessionId: 'test-session' }
+      mockSession({ sessionId: 'test-session' })
     );
 
     expect(servers.map(server => server.params.name)).toEqual(['weather']);
@@ -123,7 +135,7 @@ describe('loadMcpConfig', () => {
     const { servers } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      { sessionId: 'test-session' }
+      mockSession({ sessionId: 'test-session' })
     );
 
     expect(servers[0]).toBeInstanceOf(MCP);
@@ -150,7 +162,7 @@ describe('loadMcpConfig', () => {
     const { disabled: passed } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      { sessionId: 'test-session' }
+      mockSession({ sessionId: 'test-session' })
     );
 
     expect(passed).toEqual(disabled);

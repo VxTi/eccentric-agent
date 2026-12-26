@@ -13,7 +13,7 @@ import { RequestError } from '@agentclientprotocol/sdk';
 import {
   delegateTask,
   type ContextUsageProps,
-  type Session,
+  type AgentInstance,
   type ToolSelectionOption,
   type UserInputRequest,
 } from '@eccentric-agent/core';
@@ -21,10 +21,15 @@ import {
   MessagePartType,
   type GenericMessage,
   type Optional,
-  optional,
   type ToolCallMessage,
+  wrapOptional,
 } from '@eccentric-agent/utils';
-import { isNonEmptyArray, isNonEmptyString, isNotNil } from '@vxti/typed';
+import {
+  isNil,
+  isNonEmptyArray,
+  isNonEmptyString,
+  isNotNil,
+} from '@vxti/typed';
 import {
   ConfigOptionId,
   type ConfigOption,
@@ -117,9 +122,11 @@ export class V1UpdateSink implements UpdateSink {
   public announcedToolCallOf(
     toolCallId: string | undefined
   ): Optional<AnnouncedToolCall> {
-    return optional(
-      toolCallId === undefined ? undefined : this.announcedCalls.get(toolCallId)
-    );
+    return wrapOptional(() => {
+      if (isNil(toolCallId)) return;
+
+      return this.announcedCalls.get(toolCallId);
+    });
   }
 
   public notifyState(): Promise<void> {
@@ -129,14 +136,14 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public async notifyUserMessage(
-    session: Session,
+    sessionId: string,
     messageId: string,
     text: string
   ): Promise<void> {
     // v1 has no whole-message user echo, only chunks: the head rides the
     // first chunk and a longer prompt continues under the same message id.
     const chunk = (text: string) =>
-      this.send(session, {
+      this.send(sessionId, {
         sessionUpdate: 'user_message_chunk',
         messageId,
         content: { type: 'text', text },
@@ -154,11 +161,11 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyAgentChunk(
-    session: Session,
+    sessionId: string,
     messageId: string,
     text: string
   ): Promise<void> {
-    return this.send(session, {
+    return this.send(sessionId, {
       sessionUpdate: 'agent_message_chunk',
       messageId,
       content: { type: 'text', text },
@@ -166,11 +173,11 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyThoughtChunk(
-    session: Session,
+    sessionId: string,
     messageId: string,
     text: string
   ): Promise<void> {
-    return this.send(session, {
+    return this.send(sessionId, {
       sessionUpdate: 'agent_thought_chunk',
       messageId,
       content: { type: 'text', text },
@@ -178,7 +185,7 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyToolCall(
-    session: Session,
+    sessionId: string,
     message: ToolCallMessage,
     announced: boolean
   ): Promise<void> {
@@ -195,14 +202,14 @@ export class V1UpdateSink implements UpdateSink {
         ...withLocations,
         ...withRawInput,
       });
-      return this.send(session, {
+      return this.send(sessionId, {
         sessionUpdate: 'tool_call',
         toolCallId: message.id,
         title: identity.title,
         name: identity.name,
         // The boundary cast is exact: the neutral identity's kind is a plain
         // string, and every value this agent builds is a known tool kind.
-        kind: identity.kind as ToolKind,
+        kind: identity.kind,
         status,
         // A call that completes without an intermediate loading message is
         // announced and completed in one message: the announce must carry the
@@ -215,7 +222,8 @@ export class V1UpdateSink implements UpdateSink {
         ...withRawInput,
       });
     }
-    return this.send(session, {
+
+    return this.send(sessionId, {
       sessionUpdate: 'tool_call_update',
       toolCallId: message.id,
       status,
@@ -226,11 +234,11 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyNotice(
-    session: Session,
+    sessionId: string,
     message: GenericMessage
   ): Promise<void> {
     if (!this.gates.notices) return Promise.resolve();
-    return this.send(session, {
+    return this.send(sessionId, {
       sessionUpdate: 'notice',
       severity: noticeSeverity(message),
       title: message.content,
@@ -238,47 +246,47 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyPlan(
-    session: Session,
+    sessionId: string,
     planId: string,
     entries: PlanEntrySnapshot[]
   ): Promise<void> {
     if (!this.gates.plan) {
       // Without the `plan` capability the client only knows the plain `plan`
       // variant: a whole-board snapshot without an id.
-      return this.send(session, { sessionUpdate: 'plan', entries });
+      return this.send(sessionId, { sessionUpdate: 'plan', entries });
     }
-    return this.send(session, {
+    return this.send(sessionId, {
       sessionUpdate: 'plan_update',
       plan: { type: 'items', planId, entries },
     });
   }
 
-  public notifyPlanRemoved(session: Session, planId: string): Promise<void> {
+  public notifyPlanRemoved(sessionId: string, planId: string): Promise<void> {
     if (!this.gates.plan) {
       // A plain client has no removal variant: an empty board clears the
       // checklist instead of leaving the settled batch's entries behind.
-      return this.send(session, { sessionUpdate: 'plan', entries: [] });
+      return this.send(sessionId, { sessionUpdate: 'plan', entries: [] });
     }
-    return this.send(session, { sessionUpdate: 'plan_removed', planId });
+    return this.send(sessionId, { sessionUpdate: 'plan_removed', planId });
   }
 
   public notifyUsage(
-    session: Session,
+    instance: AgentInstance,
     usage: ContextUsageProps
   ): Promise<void> {
-    return this.send(session, {
+    return this.send(instance.session.id, {
       sessionUpdate: 'usage_update',
       used: usage.input + usage.output,
-      size: session.agent.model.contextWindow,
+      size: instance.agent.model.contextWindow,
     });
   }
 
   public notifyCompaction(
-    session: Session,
+    sessionId: string,
     report: CompactionReport
   ): Promise<void> {
     if (!this.gates.compaction) return Promise.resolve();
-    return this.send(session, {
+    return this.send(sessionId, {
       sessionUpdate: 'compaction_update',
       compactionId: report.compactionId,
       status: report.status,
@@ -287,11 +295,11 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifySubagentState(
-    session: Session,
+    sessionId: string,
     announcement: SubagentAnnouncement
   ): Promise<void> {
     if (!this.gates.subagents) return Promise.resolve();
-    return this.send(session, {
+    return this.send(sessionId, {
       sessionUpdate: 'subagent_update',
       sessionId: announcement.sessionId,
       title: announcement.title,
@@ -301,34 +309,37 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyDelegateToolCall(
-    session: Session,
+    sessionId: string,
     call: DelegateToolCall
   ): Promise<void> {
     // The `session` content blocks reference child sessions; a client without
     // the `subagents` capability gets neither them nor the announcements.
     if (!this.gates.subagents) return Promise.resolve();
-    const content = call.childSessionIds.map(sessionId => ({
-      type: 'session' as const,
-      sessionId,
-    }));
-    const announced = this.announcedCalls.has(call.toolCallId);
+
+    const { toolCallId } = call;
+    const content: Extract<ToolCallContent, { type: 'session' }>[] =
+      call.childSessionIds.map(sessionId => ({
+        type: 'session',
+        sessionId,
+      }));
+    const announced = this.announcedCalls.has(toolCallId);
     const kind = delegateTask.acpKind ?? 'other';
-    this.announcedCalls.set(call.toolCallId, {
+    this.announcedCalls.set(toolCallId, {
       name: delegateTask.name,
       kind,
       title: delegateTask.name,
     });
     if (announced) {
-      return this.send(session, {
+      return this.send(sessionId, {
         sessionUpdate: 'tool_call_update',
-        toolCallId: call.toolCallId,
+        toolCallId,
         status: call.settled ? 'completed' : 'in_progress',
         content,
       });
     }
-    return this.send(session, {
+    return this.send(sessionId, {
       sessionUpdate: 'tool_call',
-      toolCallId: call.toolCallId,
+      toolCallId,
       title: delegateTask.name,
       name: delegateTask.name,
       kind,
@@ -337,11 +348,8 @@ export class V1UpdateSink implements UpdateSink {
     });
   }
 
-  private send(session: Session, update: SessionUpdate): Promise<void> {
-    return this.client.notify('session/update', {
-      sessionId: session.id,
-      update,
-    });
+  private send(sessionId: string, update: SessionUpdate): Promise<void> {
+    return this.client.notify('session/update', { sessionId, update });
   }
 }
 
@@ -475,8 +483,8 @@ function toAutoApproveBoolean(value: string): boolean {
 export function toV1PermissionPayload(
   sink: V1UpdateSink
 ): PermissionPayloadBuilder {
-  return (session, request, permissionOptions) => ({
-    sessionId: session.id,
+  return (sessionId, request, permissionOptions) => ({
+    sessionId,
     toolCall: toPermissionToolCall(
       sink.announcedToolCallOf(request.toolCallId),
       request

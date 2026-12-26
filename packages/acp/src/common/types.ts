@@ -1,3 +1,5 @@
+import type { Nullable } from '@vxti/typed';
+
 /** The idle `stopReason` values a turn can report; only END_TURN, CANCELLED
  *  and ERROR are currently produced, the other members mirror the ACP wire
  *  values for completeness. */
@@ -15,6 +17,11 @@ export enum AcpStopReason {
  *  protocol versions express the capability identically, so the engine
  *  captures it version-neutrally and the input-request gate reads only
  *  `form`. */
-export interface ElicitationCapability {
-  readonly form?: unknown;
+export interface ElicitationCapability extends Metadata {
+  form?: Nullable<Metadata>;
+  url?: Nullable<Metadata>;
+}
+
+interface Metadata {
+  _meta?: Nullable<Record<string, unknown>>;
 }

@@ -8,20 +8,34 @@ export interface Logger {
   log(message: string, ...fields: ReadonlyArray<unknown>): void;
 }
 
+export class SessionLogger implements Logger {
+  constructor(private readonly sessionId: string) {}
+
+  public log(message: string, ...fields: ReadonlyArray<unknown>): void {
+    write(() => getSessionLogFilePath(this.sessionId), message, fields);
+  }
+
+  public static logTo(
+    sessionId: string,
+    message: string,
+    ...fields: ReadonlyArray<unknown>
+  ): void {
+    write(() => getSessionLogFilePath(sessionId), message, fields);
+  }
+}
+
+export class GlobalLogger implements Logger {
+  public log(message: string, ...fields: ReadonlyArray<unknown>): void {
+    write(getApplicationLogFilePath, message, fields);
+  }
+}
+
 export function createSessionLogger(sessionId: string): Logger {
-  return {
-    log(message: string, ...fields: ReadonlyArray<unknown>): void {
-      write(() => getSessionLogFilePath(sessionId), message, fields);
-    },
-  };
+  return new SessionLogger(sessionId);
 }
 
 export function createGlobalLogger(): Logger {
-  return {
-    log(message: string, ...fields: ReadonlyArray<unknown>): void {
-      write(getApplicationLogFilePath, message, fields);
-    },
-  };
+  return new GlobalLogger();
 }
 
 function write(

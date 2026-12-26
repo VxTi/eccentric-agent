@@ -50,7 +50,7 @@ async function notify(
   announced: boolean
 ): Promise<unknown[]> {
   const { client, updates } = makeClient();
-  await new V2UpdateSink(client).notifyToolCall(SESSION, message, announced);
+  await new V2UpdateSink(client).notifyToolCall(SESSION.id, message, announced);
   // Every notification is a `session/update`; the payload of interest is
   // its `update` member.
   return updates.map(params => (params as { update: unknown }).update);

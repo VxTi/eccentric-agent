@@ -145,8 +145,8 @@ export function createSubagentForwarder(
       // snapshot. Both notifications are issued before any await, so the
       // announce still precedes the child's own state update and all of its
       // traffic on the wire.
-      track(sink.notifySubagentState(session, announcement));
-      track(sink.notifyState(childSession(detail.sessionId), snapshot));
+      track(sink.notifySubagentState(session.id, announcement));
+      track(sink.notifyState(detail.sessionId, snapshot));
       if (!children.has(detail.sessionId)) {
         children.set(detail.sessionId, {
           forwardState: {
@@ -161,7 +161,9 @@ export function createSubagentForwarder(
         });
       }
       delegate.childIds.add(detail.sessionId);
-      track(sink.notifyDelegateToolCall(session, toDelegateToolCall(delegate)));
+      track(
+        sink.notifyDelegateToolCall(session.id, toDelegateToolCall(delegate))
+      );
       delegate.announced = true;
       return;
     }
@@ -170,10 +172,12 @@ export function createSubagentForwarder(
     // The child's terminal updates precede this event (core emits them before
     // settling), so the child's idle snapshot follows its final traffic; the
     // parent mirror is issued alongside it.
-    track(sink.notifySubagentState(session, announcement));
-    track(sink.notifyState(childSession(detail.sessionId), snapshot));
+    track(sink.notifySubagentState(session.id, announcement));
+    track(sink.notifyState(detail.sessionId, snapshot));
     if (isDelegateSettled(delegate)) {
-      track(sink.notifyDelegateToolCall(session, toDelegateToolCall(delegate)));
+      track(
+        sink.notifyDelegateToolCall(session.id, toDelegateToolCall(delegate))
+      );
     }
     if (isEveryDelegateSettled()) {
       settleWaiters.splice(0).forEach(resolve => resolve());
@@ -208,7 +212,9 @@ export function createSubagentForwarder(
     if (!child) return;
     const text = takeUnseenSuffix(child.reasoning, delta.id, delta.content);
     if (text.length === 0) return;
-    track(sink.notifyThoughtChunk(child.forwardState.session, delta.id, text));
+    track(
+      sink.notifyThoughtChunk(child.forwardState.session.id, delta.id, text)
+    );
   };
 
   const isChildSession = (sessionId: SessionId): boolean =>

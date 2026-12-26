@@ -1,3 +1,4 @@
+import type { AcpClient } from '../common/acp-client';
 import { v1 } from '../acp';
 import {
   type AgentInstanceFactory,
@@ -5,7 +6,6 @@ import {
   AgentMetadata,
 } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
-import { AcpClient } from '../common/acp-client';
 import { AgentEngine } from '../common/agent-engine';
 import { applyConfigOption, toConfigOptions } from '../common/config-options';
 import { toAgentCommands } from '../common/commands';
@@ -38,13 +38,12 @@ export interface AcpV1ClientParams {
   agentFactory?: AgentInstanceFactory;
 }
 
-export class AcpV1 extends AcpClient {
+export class AcpV1 implements AcpClient {
   private readonly app: v1.AgentApp;
   private readonly engine: AgentEngine;
   private capabilities?: v1.ClientCapabilities;
 
   constructor({ engine, agentFactory }: AcpV1ClientParams = {}) {
-    super();
     this.engine =
       engine ?? new AgentEngine({ agentInstanceFactory: agentFactory });
     this.app = v1.agent({ name: AgentMetadata.NAME });
@@ -125,17 +124,12 @@ export class AcpV1 extends AcpClient {
     });
 
     this.app.onRequest('initialize', ctx => this.initialize(ctx));
-
     this.app.onRequest('session/new', ctx => this.createSession(ctx));
-
     this.app.onRequest('session/set_config_option', ctx =>
       this.setConfigOption(ctx)
     );
-
     this.app.onRequest('session/prompt', ctx => this.prompt(ctx));
-
     this.app.onNotification('session/cancel', ctx => this.cancel(ctx));
-
     this.app.onRequest('session/list', ctx =>
       listSessions(this.engine, { sessions: this.engine.sessions }, ctx.params)
     );

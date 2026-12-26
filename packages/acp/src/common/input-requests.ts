@@ -9,7 +9,6 @@ import {
   type ToolSelectionOption,
   type UserInputRequest,
   CANCELLED_INPUT_RESULT,
-  type Session,
 } from '@eccentric-agent/core';
 import {
   isNil,
@@ -17,7 +16,7 @@ import {
   isNotNil,
   type NonEmptyArray,
 } from '@vxti/typed';
-import { toPermissionOption } from './update-sink';
+import { type UpdateSession, toPermissionOption } from './update-sink';
 
 export type InputResponseOptions =
   | NonEmptyArray<SelectedInputOptionResult>
@@ -51,7 +50,7 @@ export interface InputRequestClient {
  *  ToolCallUpdate`). The permission options are mapped before the builder
  *  runs — `PermissionOption` is identical in both versions. */
 export type PermissionPayloadBuilder = (
-  session: Session,
+  sessionId: string,
   request: UserInputRequest<ToolSelectionOption>,
   permissionOptions: v2.PermissionOption[]
 ) => unknown;
@@ -82,7 +81,7 @@ function isToolCallInputRequest(
  *  so the turn always continues either way. */
 export async function answerInputRequest(
   client: InputRequestClient,
-  session: Session,
+  session: UpdateSession,
   request: UserInputRequest,
   options: AnswerInputRequestOptions
 ): Promise<InputResponseOptions> {
@@ -117,7 +116,7 @@ export async function answerInputRequest(
  *  denial, so the turn always continues. */
 export async function requestPermissionFromClient(
   client: InputRequestClient,
-  session: Session,
+  session: UpdateSession,
   request: UserInputRequest<ToolSelectionOption>,
   options: AnswerInputRequestOptions
 ): Promise<InputResponseOptions> {
@@ -128,19 +127,15 @@ export async function requestPermissionFromClient(
   }
 
   try {
+    const { cancellationSignal } = options;
     const { outcome } = await client.request<v2.RequestPermissionResponse>(
       'session/request_permission',
       options.toPermissionPayload(
-        session,
+        session.id,
         request,
         requestOptions.map(toPermissionOption)
       ),
-      {
-        // Same contract as the elicitation path: the abort sends
-        // `$/cancel_request` and stops the wait (v2 §7).
-        cancellationSignal: options.cancellationSignal,
-        stopWaitingOnCancel: true,
-      }
+      { cancellationSignal, stopWaitingOnCancel: true }
     );
     if (outcome.outcome !== 'selected') {
       session.logger.log(
@@ -179,7 +174,7 @@ export async function requestPermissionFromClient(
  *  single-choice request becomes a select property, `allowMultiple` a
  *  multi-select, and `allowTextInput` an additional free-text property. */
 function toElicitationRequest(
-  session: Session,
+  session: UpdateSession,
   request: UserInputRequest
 ): v2.CreateElicitationRequest {
   const properties: Record<string, v2.ElicitationPropertySchema> = {};

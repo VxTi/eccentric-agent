@@ -2,21 +2,20 @@ import {
   AgentEvents,
   CommandAvailability,
   ConfigKey,
-  emitContextUsageEvent,
-  emitMessage,
   getAgentCommands,
   getModelCatalog,
   isAlwaysIncluded,
   isActiveSkill,
   ReasoningEffort,
-  type Agent,
   type AgentBase,
+  type SubmitMessageOptions,
   Command,
-  type Session,
+  type AgentInstance,
 } from '@eccentric-agent/core';
 import {
   type EventCleanupFn,
   MessageType,
+  type EmittableMessage,
   type Optional,
   optional,
 } from '@eccentric-agent/utils';
@@ -43,9 +42,10 @@ export function toAgentCommands(agent: AgentBase): AgentCommand[] {
  *  advertised list follows `SKILL_LOADED` / `SKILL_ACTIVATED` /
  *  `SKILL_DEACTIVATED`. Returns the detach function. */
 export function watchSkillCommands(
-  session: Session,
+  instance: AgentInstance,
   send: () => Promise<void>
 ): EventCleanupFn {
+  const { session, agent } = instance;
   const events = [
     AgentEvents.SKILL_LOADED,
     AgentEvents.SKILL_ACTIVATED,
@@ -60,8 +60,8 @@ export function watchSkillCommands(
       )
     );
   };
-  events.forEach(event => session.agent.on(event, onSkillChange));
-  return () => events.forEach(event => session.agent.off(event, onSkillChange));
+  events.forEach(event => agent.on(event, onSkillChange));
+  return () => events.forEach(event => agent.off(event, onSkillChange));
 }
 
 /** A `/command` line of a prompt: the name up to the first whitespace, with
@@ -69,6 +69,16 @@ export function watchSkillCommands(
 export interface SlashCommand {
   name: string;
   args: string;
+}
+
+/** The surface a protocol turn drives on a session's agent: `AgentBase`
+ *  carries the config and skill API, while the turn controls live on the
+ *  concrete agent — core's `Agent` implements them, and so do the test
+ *  doubles that stand in for one. */
+export interface TurnAgent extends AgentBase {
+  submitMessage(message: string, options?: SubmitMessageOptions): Promise<void>;
+  clear(): void;
+  compact(): Promise<void>;
 }
 
 /** Parses a prompt beginning with `/<command>`; a prompt without the slash
@@ -97,13 +107,14 @@ export function isAdvertisedCommand(agent: AgentBase, name: string): boolean {
 /** Runs an advertised command's agent-level operation; feedback reaches the
  *  client through the messages the agent emits during the turn. */
 export async function executeAgentCommand(
-  agent: Agent,
+  agent: TurnAgent,
   command: SlashCommand
 ): Promise<void> {
   switch (command.name) {
     case Command.CLEAR:
       agent.clear();
-      emitContextUsageEvent(agent, { input: 0, output: 0 });
+      // Cleared context: the occupancy snapshot resets to zero.
+      agent.session.eventEmitter.emitContextUsage({ input: 0, output: 0 });
       return;
     case Command.COMPACT:
       await agent.compact();
@@ -140,6 +151,11 @@ function applyReasoningEffort(agent: AgentBase, args: string): void {
     return;
   }
   setReasoningEffort(agent, args as ReasoningEffort);
+}
+
+/** Emits a notice on the agent's session bus. */
+function emitMessage(agent: AgentBase, message: EmittableMessage): void {
+  agent.session.eventEmitter.emitMessage(message);
 }
 
 function setReasoningEffort(agent: AgentBase, effort: ReasoningEffort): void {

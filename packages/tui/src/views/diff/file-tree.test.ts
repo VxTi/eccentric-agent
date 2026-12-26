@@ -1,23 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { makeFileTreeRows }     from './file-tree';
+import { makeFileTreeRows } from './file-tree';
 
 describe('buildTreeRows', () => {
   it('returns one file row per root-level file', () => {
-    const rows = makeFileTreeRows([ { filePath: 'a.ts' }, { filePath: 'b.ts' }]);
-
-    expect(rows).toEqual([
-      { kind: 'file', id: 'a.ts', label: 'a.ts', prefix: '├ ', fileIndex: 0 },
-      { kind: 'file', id: 'b.ts', label: 'b.ts', prefix: '└ ', fileIndex: 1 },
-    ]);
-  });
-
-  it('returns a single root file with a closing corner', () => {
-    const rows = makeFileTreeRows([ { filePath: 'only.ts' }]);
+    const rows = makeFileTreeRows([{ filePath: 'a.ts' }, { filePath: 'b.ts' }]);
 
     expect(rows).toEqual([
       {
         kind: 'file',
-        id: 'only.ts',
+        filePath: 'a.ts',
+        label: 'a.ts',
+        prefix: '├ ',
+        fileIndex: 0,
+      },
+      {
+        kind: 'file',
+        filePath: 'b.ts',
+        label: 'b.ts',
+        prefix: '└ ',
+        fileIndex: 1,
+      },
+    ]);
+  });
+
+  it('returns a single root file with a closing corner', () => {
+    const rows = makeFileTreeRows([{ filePath: 'only.ts' }]);
+
+    expect(rows).toEqual([
+      {
+        kind: 'file',
+        filePath: 'only.ts',
         label: 'only.ts',
         prefix: '└ ',
         fileIndex: 0,
@@ -32,18 +44,18 @@ describe('buildTreeRows', () => {
     ]);
 
     expect(rows).toEqual([
-      { kind: 'directory', id: 'src', label: 'src', prefix: '└ ' },
+      { kind: 'directory', filePath: 'src', label: 'src', prefix: '└ ' },
       {
         kind: 'file',
-        id: 'src/index.ts',
+        filePath: 'src/index.ts',
         label: 'index.ts',
         prefix: '  ├ ',
         fileIndex: 0,
       },
-      { kind: 'directory', id: 'src/app', label: 'app', prefix: '  └ ' },
+      { kind: 'directory', filePath: 'src/app', label: 'app', prefix: '  └ ' },
       {
         kind: 'file',
-        id: 'src/app/main.tsx',
+        filePath: 'src/app/main.tsx',
         label: 'main.tsx',
         prefix: '    └ ',
         fileIndex: 1,
@@ -74,7 +86,7 @@ describe('buildTreeRows', () => {
     ]);
 
     expect(rows.filter(row => row.kind === 'directory')).toEqual([
-      { kind: 'directory', id: 'src', label: 'src', prefix: '└ ' },
+      { kind: 'directory', filePath: 'src', label: 'src', prefix: '└ ' },
     ]);
   });
 

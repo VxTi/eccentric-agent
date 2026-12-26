@@ -1,14 +1,17 @@
+import type { ToolKind } from '@agentclientprotocol/sdk';
 import type {
   PermissionOption,
   PermissionOptionKind,
 } from '@agentclientprotocol/sdk/experimental/v2';
+import type { AcpStopReason } from './types';
 import {
-  type Agent,
+  type AgentBase,
   AgentEvents,
+  type AgentInstance,
   type ContextUsageProps,
   type InputOption,
   type InternalToolName,
-  type Session,
+  type Logger,
   type SomeTool,
   StatusFlag,
   ToolSelectionOption,
@@ -29,7 +32,6 @@ import {
   optional,
 } from '@eccentric-agent/utils';
 import { isNonEmptyString } from '@vxti/typed';
-import type { AcpStopReason } from './types';
 
 /** The lifecycle snapshot a turn reports, version-neutrally: v2 renders it as
  *  the `state_update` variants, a version without lifecycle snapshots ignores
@@ -78,64 +80,73 @@ export interface PlanEntrySnapshot {
   status: 'pending' | 'in_progress' | 'completed';
 }
 
+/** The session the neutral update stream addresses. The turn's own session
+ *  passes in full; a child session — which lives inside core's sub-agent and
+ *  has no `Session` object — is addressed by id and borrows the owning
+ *  turn's logger. Only `notifyUsage` needs the agent (the context-window
+ *  size), and only the turn's own session reports usage, so it takes the
+ *  full `AgentInstance` pair. */
+export interface UpdateSession {
+  readonly id: string;
+  readonly logger: Logger;
+}
+
 /** The update surface a turn emits through, version-neutrally: the neutral
  *  routing maps agent traffic onto these semantic events, and each protocol
- *  version's sink renders them as its own wire updates. `session` is a bare
- *  `Session` so the same sink serves the parent's turn and a child
- *  session's emission (which has no `Session` object — the child lives inside
- *  core's sub-agent). */
+ *  version's sink renders them as its own wire updates. */
 export interface UpdateSink {
-  notifyState(session: Session, snapshot: SessionStateSnapshot): Promise<void>;
+  notifyState(sessionId: string, snapshot: SessionStateSnapshot): Promise<void>;
   /** Reports the inserted user message; text beyond one notification's
    *  length continues as chunks under the same message id. */
   notifyUserMessage(
-    session: Session,
+    sessionId: string,
     messageId: string,
     text: string
   ): Promise<void>;
   notifyAgentChunk(
-    session: Session,
+    sessionId: string,
     messageId: string,
     text: string
   ): Promise<void>;
   notifyThoughtChunk(
-    session: Session,
+    sessionId: string,
     messageId: string,
     text: string
   ): Promise<void>;
   notifyToolCall(
-    session: Session,
+    sessionId: string,
     message: ToolCallMessage,
     announced: boolean
   ): Promise<void>;
-  notifyNotice(session: Session, message: GenericMessage): Promise<void>;
+  notifyNotice(sessionId: string, message: GenericMessage): Promise<void>;
   notifyPlan(
-    session: Session,
+    sessionId: string,
     planId: string,
     entries: PlanEntrySnapshot[]
   ): Promise<void>;
-  notifyPlanRemoved(session: Session, planId: string): Promise<void>;
-  notifyUsage(session: Session, usage: ContextUsageProps): Promise<void>;
-  notifyCompaction(session: Session, report: CompactionReport): Promise<void>;
+  notifyPlanRemoved(sessionId: string, planId: string): Promise<void>;
+  notifyUsage(instance: AgentInstance, usage: ContextUsageProps): Promise<void>;
+  notifyCompaction(sessionId: string, report: CompactionReport): Promise<void>;
   /** Mirrors a child session's lifecycle snapshot on its parent. */
   notifySubagentState(
-    session: Session,
+    sessionId: string,
     announcement: SubagentAnnouncement
   ): Promise<void>;
   /** Reports the delegating tool call that presents announced children. */
   notifyDelegateToolCall(
-    session: Session,
+    sessionId: string,
     call: DelegateToolCall
   ): Promise<void>;
 }
 
 /** Everything the message routing needs to map agent messages onto updates.
  *  The `track` call and the sink come from the owning turn; `session` is a
- *  bare `Session` so the same routing serves a child session's emission. */
+ *  bare `UpdateSession` so the same routing serves a child session's
+ *  emission. */
 export interface ForwardMessageState {
   sink: UpdateSink;
   track: (notification: Promise<void>) => void;
-  session: Session;
+  session: UpdateSession;
   forwarded: Map<string, number>;
   announcedToolCalls: Set<string>;
   /** Plan boards reported but not yet settled: a plan update replaces the
@@ -152,7 +163,7 @@ export function forwardMessage(
   if (message.type === MessageType.TOOL_CALL) {
     const announced = announcedToolCalls.has(message.id);
     announcedToolCalls.add(message.id);
-    track(sink.notifyToolCall(session, message, announced));
+    track(sink.notifyToolCall(session.id, message, announced));
     return;
   }
   if (message.type === MessageType.DEFERRED_TASK) {
@@ -168,10 +179,10 @@ export function forwardMessage(
   if (delta.length === 0) return;
 
   if (message.type === MessageType.GENERIC) {
-    track(sink.notifyNotice(session, message));
+    track(sink.notifyNotice(session.id, message));
     return;
   }
-  track(sink.notifyAgentChunk(session, message.id, delta));
+  track(sink.notifyAgentChunk(session.id, message.id, delta));
 }
 
 /** The unseen suffix of an accumulated content block under `id`, advancing
@@ -217,10 +228,10 @@ function forwardPlan(
   const entries = planEntries(message.deferredTasks);
   if (entries.length === 0) return;
   openPlans.add(message.id);
-  track(sink.notifyPlan(session, message.id, entries));
+  track(sink.notifyPlan(session.id, message.id, entries));
   if (entries.every(entry => entry.status === 'completed')) {
     openPlans.delete(message.id);
-    track(sink.notifyPlanRemoved(session, message.id));
+    track(sink.notifyPlanRemoved(session.id, message.id));
   }
 }
 
@@ -229,7 +240,7 @@ function forwardPlan(
  *  Returns the removal notifications for the caller to track. */
 export function removeOpenPlans(state: ForwardMessageState): Promise<void>[] {
   const removals = [...state.openPlans].map(planId =>
-    state.sink.notifyPlanRemoved(state.session, planId)
+    state.sink.notifyPlanRemoved(state.session.id, planId)
   );
   state.openPlans.clear();
   return removals;
@@ -308,7 +319,7 @@ function toolDefinition(internalName: string): Optional<SomeTool> {
  *  name and the `other` kind. */
 export function toToolCallIdentity(message: ToolCallMessage): {
   name: string;
-  kind: string;
+  kind: ToolKind;
   title: string;
 } {
   const tool = toolDefinition(message.toolCallId);
@@ -374,7 +385,7 @@ export function noticeSeverity(message: GenericMessage): 'info' | 'error' {
 /** What the reasoning forwarder needs to deliver thought chunks. */
 export interface ReasoningForwardState {
   sink: UpdateSink;
-  session: Session;
+  session: UpdateSession;
   /** Signals that the agent produced reasoning, so a turn-scoped subscriber
    *  can lead its lifecycle snapshot before the first thought chunk. */
   onActivity?: () => void;
@@ -390,7 +401,7 @@ export interface ReasoningForwardState {
  *  never repeat, so the stale entry could never be needed again. Returns the
  *  detach function. */
 export function forwardReasoning(
-  agent: Agent,
+  agent: AgentBase,
   state: ReasoningForwardState
 ): () => void {
   const { onActivity, session, sink } = state;
@@ -400,7 +411,7 @@ export function forwardReasoning(
     if (text.length === 0) return;
     onActivity?.();
     sink
-      .notifyThoughtChunk(session, delta.id, text)
+      .notifyThoughtChunk(session.id, delta.id, text)
       .catch(error =>
         session.logger.log(
           'failed to deliver session/update to client',
@@ -422,7 +433,7 @@ interface StatusReportingAgent {
 /** What the compaction forwarder needs to deliver compaction updates. */
 export interface CompactionForwardState {
   sink: UpdateSink;
-  session: Session;
+  session: UpdateSession;
   track: (notification: Promise<void>) => void;
   /** Agent-owned id of the compaction this turn reports; unique within the
    *  session. */
@@ -451,7 +462,7 @@ export function forwardCompactionStatus(
       compacting = false;
       onActivity?.();
       track(
-        sink.notifyCompaction(session, {
+        sink.notifyCompaction(session.id, {
           compactionId,
           status: 'failed',
           error: 'Context compaction failed',
@@ -463,7 +474,7 @@ export function forwardCompactionStatus(
       compacting = true;
       onActivity?.();
       track(
-        sink.notifyCompaction(session, {
+        sink.notifyCompaction(session.id, {
           compactionId,
           status: 'in_progress',
         })
@@ -474,7 +485,7 @@ export function forwardCompactionStatus(
     compacting = false;
     onActivity?.();
     track(
-      sink.notifyCompaction(session, {
+      sink.notifyCompaction(session.id, {
         compactionId,
         status: isCancelled() ? 'cancelled' : 'completed',
       })

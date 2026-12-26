@@ -5,7 +5,7 @@ import type { ChildSessionRegistry } from './subagents';
 import { v2 } from '../acp';
 import {
   AgentEvents,
-  type Session,
+  type AgentInstance,
   type SessionManager,
 } from '@eccentric-agent/core';
 import { isNil } from '@vxti/typed';
@@ -15,8 +15,6 @@ import { watchSkillCommands } from './commands';
 /** Everything the baseline lifecycle handlers need from the ACP wiring. */
 export interface LifecycleOptions {
   sessions: SessionManager;
-  /** The per-session prompt registries; `session/close` sweeps the closed
-   *  session's held prompts. */
   prompts: Map<string, SessionPromptRegistry>;
   childSessions: ChildSessionRegistry;
 }
@@ -40,13 +38,14 @@ export interface SessionSetupSends {
  *  command/config/session-info watchers live as long as the session. Failures
  *  are logged, never thrown — a failed startup must not fail the session. */
 export async function setupSession(
-  session: Session,
+  instance: AgentInstance,
   mcpServerCount: number,
   sends: SessionSetupSends
 ): Promise<void> {
+  const { session, agent } = instance;
   const { notifyCommands, notifyConfigOptions, notifySessionInfo } = sends;
   if (mcpServerCount > 0) {
-    const loaded = await session.agent.loadMcpServers();
+    const loaded = await agent.loadMcpServers();
     if (!loaded) {
       session.logger.log(
         'session/new',
@@ -54,19 +53,19 @@ export async function setupSession(
       );
     }
   }
-  const skillsLoaded = await session.agent.loadSkills();
+  const skillsLoaded = await agent.loadSkills();
   if (!skillsLoaded) {
     session.logger.log('session/new', 'skill discovery failed');
   }
   // The advertised slash commands follow the skills: re-sent on every skill
   // change, and sent once here, after the agent is fully set up.
-  const detachSkills = watchSkillCommands(session, notifyCommands);
+  const detachSkills = watchSkillCommands(instance, notifyCommands);
   session.lifetimeController.signal.addEventListener('abort', detachSkills, {
     once: true,
   });
   // The session title follows the conversation: re-sent on every summary the
   // agent generates, starting with the one after the first turn.
-  const detachSessionInfo = watchSessionInfo(session, notifySessionInfo);
+  const detachSessionInfo = watchSessionInfo(instance, notifySessionInfo);
   session.lifetimeController.signal.addEventListener(
     'abort',
     detachSessionInfo,
@@ -74,7 +73,7 @@ export async function setupSession(
   );
   if (isNil(notifyConfigOptions)) return;
 
-  const detachConfigOptions = watchConfigOptions(session, notifyConfigOptions);
+  const detachConfigOptions = watchConfigOptions(instance, notifyConfigOptions);
   session.lifetimeController.signal.addEventListener(
     'abort',
     detachConfigOptions,
@@ -86,7 +85,7 @@ export async function setupSession(
  *  summary, so the client sees the `session_info_update` without polling.
  *  Returns the detach function. */
 export function watchSessionInfo(
-  session: Session,
+  { session, agent }: AgentInstance,
   send: (title: string) => Promise<void>
 ): EventCleanupFn {
   const onSummary = (title: string): void => {
@@ -98,8 +97,8 @@ export function watchSessionInfo(
       )
     );
   };
-  session.agent.on(AgentEvents.CONVERSATION_SUMMARY, onSummary);
-  return () => session.agent.off(AgentEvents.CONVERSATION_SUMMARY, onSummary);
+  agent.on(AgentEvents.CONVERSATION_SUMMARY, onSummary);
+  return () => agent.off(AgentEvents.CONVERSATION_SUMMARY, onSummary);
 }
 
 /** v2: the only client message that may name a child session is the
@@ -151,12 +150,12 @@ export function listSessions(
   const cwd = params.cwd ?? undefined;
   const sessions = options.sessions
     .list()
-    .filter(session => isNil(cwd) || session.agent.cwd === cwd)
+    .filter(({ agent }) => isNil(cwd) || agent.cwd === cwd)
     .map(toSessionInfo);
   engine.globalLogger.log('session/list', 'sessions', sessions.length);
   return { sessions };
 }
 
-function toSessionInfo(session: Session): ListedSession {
-  return { sessionId: session.id, cwd: session.agent.cwd };
+function toSessionInfo(instance: AgentInstance): ListedSession {
+  return { sessionId: instance.session.id, cwd: instance.agent.cwd };
 }

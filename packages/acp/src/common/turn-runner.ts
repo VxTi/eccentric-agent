@@ -3,7 +3,7 @@ import {
   AgentEvents,
   type ContextUsageEvent,
   type AgentMessageEvent,
-  type Session,
+  type AgentInstance,
   type SubagentStateChangeEventDetails,
   type ToolSelectionOption,
   emitEvent,
@@ -18,6 +18,7 @@ import {
   executeAgentCommand,
   isAdvertisedCommand,
   parseSlashCommand,
+  type TurnAgent,
 } from './commands';
 import {
   answerInputRequest,
@@ -41,13 +42,18 @@ import {
 
 const SUBAGENT_SETTLE_TIMEOUT_MS = 5_000;
 
+export interface TurnError {
+  code: number;
+  message: string;
+}
+
 /**
  * Turn end report for the protocol adapter: the stop reason and, for a failed
  * turn, the JSON-RPC error to surface.
  */
 export interface TurnOutcome {
   stopReason: AcpStopReason;
-  error?: { code: number; message: string };
+  error?: TurnError;
 }
 
 export interface TurnRunnerOptions {
@@ -89,8 +95,10 @@ export interface TurnRunnerOptions {
  * themselves.
  */
 export class TurnRunner {
+  /** The pair the session registry handed out: the agent is not reachable
+   *  from the session, so the runner is built from both halves. */
   constructor(
-    private readonly session: Session,
+    private readonly instance: AgentInstance,
     private readonly options: TurnRunnerOptions
   ) {}
 
@@ -106,8 +114,11 @@ export class TurnRunner {
       sink,
       toPermissionPayload,
     } = this.options;
-    const session = this.session;
-    const agent = session.agent;
+    const session = this.instance.session;
+    // The session's agent drives the turn. Core types the agent half as
+    // `AgentBase`, so the turn controls are named here: the runtime agent —
+    // core's `Agent`, or the tests' double — always satisfies them.
+    const agent = this.instance.agent as TurnAgent;
     // Core's agent discards the interrupted turn and returns to idle, so the
     // session accepts prompts again after a cancel.
     const onTurnAborted = (): void => agent.cancelStreaming();
@@ -117,7 +128,7 @@ export class TurnRunner {
     const announcedToolCalls = new Set<string>();
     const pendingNotifications = new Set<Promise<void>>();
     let stopReason = AcpStopReason.END_TURN;
-    let turnError: { code: number; message: string } | undefined;
+    let turnError: TurnError | undefined;
 
     // A dropped client must not break the running turn, but the failure
     // should stay observable.
@@ -146,8 +157,8 @@ export class TurnRunner {
       if (leadState !== undefined) return;
       leadState = state;
       leadWrite = Promise.all([
-        track(sink.notifyState(session, { state })),
-        track(sink.notifyUserMessage(session, promptMessageId, prompt.text)),
+        track(sink.notifyState(session.id, { state })),
+        track(sink.notifyUserMessage(session.id, promptMessageId, prompt.text)),
       ]);
     };
 
@@ -232,7 +243,7 @@ export class TurnRunner {
       )
         return;
       leadState = 'running';
-      await track(sink.notifyState(session, { state: 'running' }));
+      await track(sink.notifyState(session.id, { state: 'running' }));
     };
     const offInputRequests = eventOn(
       EventName.REQUEST_INPUT,
@@ -246,9 +257,10 @@ export class TurnRunner {
           client,
           // An announced child's request is answered on the child session; a
           // client that does not advertise child sessions sees it on the
-          // parent instead.
+          // parent instead. The child has no `Session` object, so its updates
+          // are addressed by id and borrow this turn's logger.
           isChild && childSessionsAdvertised !== false
-            ? { sessionId: request.sessionId }
+            ? { id: request.sessionId, logger: session.logger }
             : session,
           request,
           {
@@ -285,7 +297,7 @@ export class TurnRunner {
       (event: ContextUsageEvent) => {
         if (event.detail.sessionId !== agent.sessionId) return;
         leadWith('running');
-        void track(sink.notifyUsage(session, event.detail));
+        void track(sink.notifyUsage(this.instance, event.detail));
       }
     );
     const offCompaction = forwardCompactionStatus(agent, {
@@ -296,6 +308,7 @@ export class TurnRunner {
       isCancelled: () => turn.signal.aborted,
       onActivity: () => leadWith('running'),
     });
+
     try {
       onPromptAccepted?.();
       const command = parseSlashCommand(prompt.text);
@@ -353,7 +366,7 @@ export class TurnRunner {
       stopReason,
       ...(isNil(turnError) ? {} : { error: turnError }),
     };
-    await track(sink.notifyState(session, snapshot));
+    await track(sink.notifyState(session.id, snapshot));
     return isNil(turnError) ? { stopReason } : { stopReason, error: turnError };
   }
 }
@@ -362,7 +375,7 @@ export class TurnRunner {
  * The failed turn's outcome as a plain JSON-RPC error: a `RequestError` keeps
  * its own code, anything else reports as an internal error.
  */
-function toTurnError(error: unknown): { code: number; message: string } {
+function toTurnError(error: unknown): TurnError {
   const requestError =
     error instanceof RequestError
       ? error

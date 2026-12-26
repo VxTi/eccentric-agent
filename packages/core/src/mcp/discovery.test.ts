@@ -1,11 +1,12 @@
+import type { Fn } from '@eccentric-agent/utils';
+import type { McpServerCommandConfig, McpServerUrlConfig } from './models';
 import path from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { EventName, eventOn, type AgentMessagePayload } from '../events';
-import { type McpServerCommandConfig, type McpServerUrlConfig } from './models';
 
 const testCwd = '/project';
 const mcpFilePath = path.join(testCwd, '.agents', 'mcp.json');
@@ -34,15 +35,21 @@ function writeUserMcpConfig(servers: Record<string, unknown>): void {
   mockFs.files.set(userMcpFilePath, JSON.stringify({ mcpServers: servers }));
 }
 
-beforeEach(({ onTestFinished }) => {
+let agentMessageCleanupFn: Fn;
+beforeEach(() => {
   resetMockFs();
-  delete process.env[missingEnvVar];
-  delete process.env[presentEnvVar];
+  vi.stubEnv(missingEnvVar, undefined);
+  vi.stubEnv(presentEnvVar, undefined);
   emitted.length = 0;
   mcpFilePathsRef.current = { project: mcpFilePath };
-  onTestFinished(
-    eventOn(EventName.AGENT_MESSAGE, event => emitted.push(event.detail))
+  agentMessageCleanupFn = eventOn(EventName.AGENT_MESSAGE, event =>
+    emitted.push(event.detail)
   );
+});
+
+afterEach(() => {
+  agentMessageCleanupFn();
+  vi.unstubAllEnvs();
 });
 
 describe('failureReason', () => {
@@ -181,7 +188,7 @@ describe('discoverMcpConfigs', () => {
   });
 
   it('resolves env placeholders in stdio command, args and env', async () => {
-    process.env[presentEnvVar] = 'probe-secret';
+    vi.stubEnv(presentEnvVar, 'probe-secret');
     writeMcpConfig({
       figma: {
         command: 'npx',
@@ -217,7 +224,7 @@ describe('discoverMcpConfigs', () => {
   });
 
   it('resolves env placeholders in headers and oauth credentials', async () => {
-    process.env[presentEnvVar] = 'probe-secret';
+    vi.stubEnv(presentEnvVar, 'probe-secret');
     writeMcpConfig({
       weather: {
         url: 'https://weather.example.com/mcp',
