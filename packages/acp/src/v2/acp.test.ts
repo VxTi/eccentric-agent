@@ -10,7 +10,7 @@ import {
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
-  type Agent,
+  type AgentInstance,
   AgentEvents,
   getApplicationLogFilePath,
   getSessionLogFilePath,
@@ -25,10 +25,10 @@ import {
 } from '@eccentric-agent/utils';
 import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import {
-  FakeAgent,
-  type FakeAgentProps,
-} from '@eccentric-agent/core/__testutils__/fake-agent';
-import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
+  MockAgent,
+  type MockAgentProps,
+} from '@eccentric-agent/core/__testutils__/mock-agent';
+import { mockFs } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { describe, expect, it, vi } from 'vitest';
 import packageManifest from '../../package.json';
 import { AcpV2 } from './acp';
@@ -40,7 +40,7 @@ interface Harness {
   agent: ClientContext;
   updates: UpdateSessionNotification[];
   permissionRequests: RequestPermissionRequest[];
-  fakes: FakeAgent[];
+  mocks: MockAgent[];
   props: Array<{ cwd: string; signal: AbortSignal }>;
   close: () => void;
 }
@@ -90,22 +90,22 @@ const CANCELLED_PERMISSION: RequestPermissionResponse = {
 };
 
 function makeHarness(
-  configureFake: (props: FakeAgentProps) => FakeAgentProps = fake => ({
-    ...fake,
+  configureMock: (props: MockAgentProps) => MockAgentProps = mock => ({
+    ...mock,
     script: ['Hello', ', ', 'world'],
   }),
   answerPermission: (
     request: RequestPermissionRequest
   ) => RequestPermissionResponse = () => CANCELLED_PERMISSION
 ): Harness {
-  const fakes: FakeAgent[] = [];
+  const mocks: MockAgent[] = [];
   const props: Array<{ cwd: string; signal: AbortSignal }> = [];
   const acp = new AcpV2({
     agentFactory: factoryProps => {
-      const fake = new FakeAgent(configureFake(factoryProps));
-      fakes.push(fake);
+      const mock = new MockAgent(configureMock(factoryProps));
+      mocks.push(mock);
       props.push({ cwd: factoryProps.cwd, signal: factoryProps.signal });
-      return fake as unknown as Agent;
+      return { agent: mock, session: mock.session } as unknown as AgentInstance;
     },
   });
 
@@ -127,7 +127,7 @@ function makeHarness(
     agent: pipe.agent,
     updates,
     permissionRequests,
-    fakes,
+    mocks,
     props,
     close: pipe.close,
   };
@@ -240,7 +240,7 @@ function toolCallMessage(props: {
 
 function approvalRequest(
   toolCallId: string
-): NonNullable<FakeAgentProps['inputRequest']> {
+): NonNullable<MockAgentProps['inputRequest']> {
   return {
     title: 'Approval required',
     toolCallId,
@@ -252,10 +252,10 @@ function approvalRequest(
   };
 }
 
-function requireFake(fakes: FakeAgent[]): FakeAgent {
-  const fake = fakes[0];
-  if (!fake) throw new Error('fake agent was not created');
-  return fake;
+function requireMock(mocks: MockAgent[]): MockAgent {
+  const mock = mocks[0];
+  if (!mock) throw new Error('mock agent was not created');
+  return mock;
 }
 
 function unsupportedBlock(type: 'image' | 'audio' | 'resource'): ContentBlock {
@@ -340,13 +340,13 @@ describe('ACP.initialize', () => {
 });
 
 describe('ACP.session/new', () => {
-  it('returns the fake agent sessionId and creates it with the requested cwd', async () => {
-    const { agent, fakes, props, close } = makeHarness();
+  it('returns the mock agent sessionId and creates it with the requested cwd', async () => {
+    const { agent, mocks, props, close } = makeHarness();
     await initialize(agent);
 
     const sessionId = await newSession(agent);
 
-    expect(sessionId).toBe(requireFake(fakes).sessionId);
+    expect(sessionId).toBe(requireMock(mocks).sessionId);
     expect(props).toHaveLength(1);
     expect(props[0]?.cwd).toBe(TEST_CWD);
     expect(props[0]?.signal).toBeInstanceOf(AbortSignal);
@@ -376,12 +376,12 @@ describe('ACP session info', () => {
   }
 
   it('delivers the agent conversation summary as a session_info_update', async () => {
-    const { agent, updates, fakes, close } = makeHarness();
+    const { agent, updates, mocks, close } = makeHarness();
 
     await initialize(agent);
     await newSession(agent);
     updates.length = 0;
-    requireFake(fakes).emit(
+    requireMock(mocks).emit(
       AgentEvents.CONVERSATION_SUMMARY,
       'Fix the flaky login test'
     );
@@ -427,7 +427,7 @@ describe('ACP.session/prompt', () => {
   });
 
   it('joins the text blocks of a prompt into the submitted message', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -440,12 +440,12 @@ describe('ACP.session/prompt', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    expect(requireFake(fakes).received).toEqual(['first part\nsecond part']);
+    expect(requireMock(mocks).received).toEqual(['first part\nsecond part']);
     close();
   });
 
   it('includes resource_link blocks as link lines in the submitted message', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -463,14 +463,14 @@ describe('ACP.session/prompt', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    expect(requireFake(fakes).received).toEqual([
+    expect(requireMock(mocks).received).toEqual([
       'look at this\n- [Notes](file:///tmp/notes.md)',
     ]);
     close();
   });
 
   it('falls back to the name when a resource_link carries no title', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -486,7 +486,7 @@ describe('ACP.session/prompt', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    expect(requireFake(fakes).received).toEqual([
+    expect(requireMock(mocks).received).toEqual([
       '- [notes.md](file:///tmp/notes.md)',
     ]);
     close();
@@ -500,7 +500,7 @@ describe('ACP.session/prompt', () => {
   `(
     'rejects an unsupported $type block with invalid params',
     async ({ type }) => {
-      const { agent, fakes, close } = makeHarness();
+      const { agent, mocks, close } = makeHarness();
       await initialize(agent);
       const sessionId = await newSession(agent);
 
@@ -513,14 +513,14 @@ describe('ACP.session/prompt', () => {
         code: -32602,
         message: expect.stringContaining(type),
       });
-      expect(requireFake(fakes).received).toEqual([]);
+      expect(requireMock(mocks).received).toEqual([]);
 
       close();
     }
   );
 
   it('keeps the session usable after a rejected prompt', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -538,12 +538,12 @@ describe('ACP.session/prompt', () => {
     await awaitTurnEnd(updates, sessionId);
 
     expect(response.messageId).toBeTruthy();
-    expect(requireFake(fakes).received).toEqual(['after the rejection']);
+    expect(requireMock(mocks).received).toEqual(['after the rejection']);
     close();
   });
 
   it('passes local file resource_link uris to core as referenced files', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -561,16 +561,16 @@ describe('ACP.session/prompt', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    const fake = requireFake(fakes);
-    expect(fake.received).toEqual([
+    const mock = requireMock(mocks);
+    expect(mock.received).toEqual([
       'look at this\n- [Notes](file:///tmp/notes.md)',
     ]);
-    expect(fake.receivedFiles).toEqual([['/tmp/notes.md']]);
+    expect(mock.receivedFiles).toEqual([['/tmp/notes.md']]);
     close();
   });
 
   it('keeps a non-file resource_link as a markdown link only', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -586,11 +586,11 @@ describe('ACP.session/prompt', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    const fake = requireFake(fakes);
-    expect(fake.received).toEqual([
+    const mock = requireMock(mocks);
+    expect(mock.received).toEqual([
       '- [notes.md](https://example.com/notes.md)',
     ]);
-    expect(fake.receivedFiles).toEqual([[]]);
+    expect(mock.receivedFiles).toEqual([[]]);
     close();
   });
 
@@ -623,8 +623,8 @@ describe('ACP.session/prompt', () => {
   `(
     'ignores a $type message and forwards only agent text',
     async ({ type, id, content }) => {
-      const { agent, updates, close } = makeHarness(fake => ({
-        ...fake,
+      const { agent, updates, close } = makeHarness(mock => ({
+        ...mock,
         script: ['answer'],
         noise: [noiseMessage(type, id, content)],
       }));
@@ -643,8 +643,8 @@ describe('ACP.session/prompt', () => {
   );
 
   it('forwards tool-call messages as tool_call_update upserts: identity on the first, result on the last', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: ['done'],
       tools: [
         toolCallMessage({
@@ -694,8 +694,8 @@ describe('ACP.session/prompt', () => {
   });
 
   it('reports a registered tool with no category as the other kind', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       tools: [
         toolCallMessage({
@@ -725,8 +725,8 @@ describe('ACP.session/prompt', () => {
   });
 
   it('reports a failed tool call with the failed status', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: ['answer'],
       tools: [
         toolCallMessage({
@@ -767,9 +767,9 @@ describe('ACP.session/prompt', () => {
   });
 
   it('asks the client for permission on a gated tool call and relays the chosen option', async () => {
-    const { agent, fakes, updates, permissionRequests, close } = makeHarness(
-      fake => ({
-        ...fake,
+    const { agent, mocks, updates, permissionRequests, close } = makeHarness(
+      mock => ({
+        ...mock,
         tools: [
           toolCallMessage({ id: 'call-1', content: 'run ls', loading: true }),
         ],
@@ -802,15 +802,15 @@ describe('ACP.session/prompt', () => {
         ],
       },
     ]);
-    expect(requireFake(fakes).inputAnswer).toEqual([
+    expect(requireMock(mocks).inputAnswer).toEqual([
       { label: 'Always approve', value: ToolSelectionOption.ALWAYS_ALLOW },
     ]);
     close();
   });
 
   it('answers a cancelled permission outcome as a cancelled input', async () => {
-    const { agent, fakes, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, mocks, updates, close } = makeHarness(mock => ({
+      ...mock,
       inputRequest: approvalRequest('call-1'),
     }));
     await initialize(agent);
@@ -822,14 +822,14 @@ describe('ACP.session/prompt', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    expect(requireFake(fakes).inputAnswer).toEqual([{ cancelled: true }]);
+    expect(requireMock(mocks).inputAnswer).toEqual([{ cancelled: true }]);
     close();
   });
 
   it('cancels an input request that gates no tool call without asking the client', async () => {
-    const { agent, fakes, updates, permissionRequests, close } = makeHarness(
-      fake => ({
-        ...fake,
+    const { agent, mocks, updates, permissionRequests, close } = makeHarness(
+      mock => ({
+        ...mock,
         inputRequest: { ...approvalRequest('call-1'), toolCallId: undefined },
       })
     );
@@ -843,7 +843,7 @@ describe('ACP.session/prompt', () => {
     await awaitTurnEnd(updates, sessionId);
 
     expect(permissionRequests).toEqual([]);
-    expect(requireFake(fakes).inputAnswer).toEqual([{ cancelled: true }]);
+    expect(requireMock(mocks).inputAnswer).toEqual([{ cancelled: true }]);
     close();
   });
 
@@ -853,8 +853,8 @@ describe('ACP.session/prompt', () => {
       id: 'notice-1',
       content: 'mind the gap',
     };
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       noise: [notice, notice],
     }));
@@ -898,20 +898,20 @@ describe('ACP.session/prompt', () => {
   });
 
   it('acknowledges a prompt that is interrupted mid-turn', async () => {
-    const { agent, fakes, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, mocks, close } = makeHarness(mock => ({
+      ...mock,
       hold: true,
     }));
     await initialize(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
 
     const turn = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
-    await vi.waitFor(() => expect(fake.streaming).toBe(true));
-    fake.interrupt();
+    await vi.waitFor(() => expect(mock.streaming).toBe(true));
+    mock.interrupt();
 
     const response = await turn;
 
@@ -920,13 +920,13 @@ describe('ACP.session/prompt', () => {
   });
 
   it('interrupts the running turn on session/cancel and keeps the session usable', async () => {
-    const { agent, fakes, props, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, mocks, props, close } = makeHarness(mock => ({
+      ...mock,
       hold: true,
     }));
     await initialize(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
     expect(props).toHaveLength(1);
     const lifetimeSignal = props[0]!.signal;
 
@@ -934,7 +934,7 @@ describe('ACP.session/prompt', () => {
       sessionId,
       prompt: [{ type: 'text', text: 'first' }],
     });
-    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    await vi.waitFor(() => expect(mock.streaming).toBe(true));
     await agent.notify('session/cancel', { sessionId });
 
     expect((await first).messageId).toBeTruthy();
@@ -946,24 +946,24 @@ describe('ACP.session/prompt', () => {
     });
 
     expect(second.messageId).toBeTruthy();
-    expect(fake.received).toEqual(['first', 'second']);
+    expect(mock.received).toEqual(['first', 'second']);
     close();
   });
 
   it('answers a prompt queued behind a held turn with -32800 when the session is cancelled', async () => {
-    const { agent, fakes, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, mocks, close } = makeHarness(mock => ({
+      ...mock,
       hold: true,
     }));
     await initialize(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
 
     const first = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'first' }],
     });
-    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    await vi.waitFor(() => expect(mock.streaming).toBe(true));
     const second = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'second' }],
@@ -976,7 +976,7 @@ describe('ACP.session/prompt', () => {
       messageId: expect.any(String),
     });
     await expect(second).rejects.toMatchObject({ code: -32800 });
-    expect(fake.received).toEqual(['first']);
+    expect(mock.received).toEqual(['first']);
     close();
   });
 });
@@ -1013,11 +1013,11 @@ describe('ACP connection teardown', () => {
 
 describe('ACP logging', () => {
   function logOutput(): string {
-    return fakeFs.files.get(getApplicationLogFilePath()) ?? '';
+    return mockFs.files.get(getApplicationLogFilePath()) ?? '';
   }
 
   function sessionLogOutput(sessionId: string): string {
-    return fakeFs.files.get(getSessionLogFilePath(sessionId)) ?? '';
+    return mockFs.files.get(getSessionLogFilePath(sessionId)) ?? '';
   }
 
   it('logs initialize to the application log and session/new to the session log', async () => {
@@ -1046,16 +1046,14 @@ describe('ACP logging', () => {
 
     expect(response.messageId).toBeTruthy();
     const output = sessionLogOutput(sessionId);
-    expect(output).toContain(` session/prompt sessionId=${sessionId} blocks=1`);
-    expect(output).toContain(
-      ` session/prompt sessionId=${sessionId} stopReason=end_turn`
-    );
+    expect(output).toContain(` session/prompt blocks=1`);
+    expect(output).toContain(` session/prompt stopReason=end_turn`);
     close();
   });
 
   it('logs forwarded tool calls with the tool call id and status to the session log', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: [],
       tools: [
         toolCallMessage({
@@ -1075,7 +1073,7 @@ describe('ACP logging', () => {
     await awaitTurnEnd(updates, sessionId);
 
     expect(sessionLogOutput(sessionId)).toContain(
-      ` session/update sessionId=${sessionId} toolCallId=call-1 status=pending`
+      ` session/update toolCallId=call-1 status=pending`
     );
     close();
   });
@@ -1083,8 +1081,8 @@ describe('ACP logging', () => {
 
 describe('ACP.availableCommands', () => {
   it('returns the agent commands and the toggleable skills in the session/new response', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       skills: [
         makeSkill({ name: 'tdd' }),
         makeSkill({ name: 'always-on', inclusion: SkillInclusion.ALWAYS }),
@@ -1130,15 +1128,15 @@ describe('ACP.availableCommands', () => {
   });
 
   it('re-sends the command list as an available_commands_update when a skill changes', async () => {
-    const { agent, fakes, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, mocks, updates, close } = makeHarness(mock => ({
+      ...mock,
       skills: [makeSkill({ name: 'tdd' })],
     }));
     await initialize(agent);
     const sessionId = await newSession(agent);
     updates.length = 0;
 
-    requireFake(fakes).activateSkill('tdd');
+    requireMock(mocks).activateSkill('tdd');
 
     await vi.waitFor(() =>
       expect(
@@ -1189,10 +1187,10 @@ describe('ACP.availableCommands', () => {
 
 describe('ACP slash commands', () => {
   it('clears the context on /clear instead of submitting a prompt', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
 
     const response = await agent.request('session/prompt', {
       sessionId,
@@ -1201,8 +1199,8 @@ describe('ACP slash commands', () => {
     await awaitTurnEnd(updates, sessionId);
 
     expect(response.messageId).toBeTruthy();
-    expect(fake.cleared).toBe(true);
-    expect(fake.received).toEqual([]);
+    expect(mock.cleared).toBe(true);
+    expect(mock.received).toEqual([]);
     expect(textChunksOf(updates)).toEqual([]);
     close();
   });
@@ -1226,10 +1224,10 @@ describe('ACP slash commands', () => {
   });
 
   it('compacts the context on /compact instead of submitting a prompt', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
 
     await agent.request('session/prompt', {
       sessionId,
@@ -1237,13 +1235,13 @@ describe('ACP slash commands', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    expect(fake.compacted).toBe(true);
-    expect(fake.received).toEqual([]);
+    expect(mock.compacted).toBe(true);
+    expect(mock.received).toEqual([]);
     close();
   });
 
   it('treats an unrecognized slash prompt as an ordinary prompt', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -1253,13 +1251,13 @@ describe('ACP slash commands', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    expect(requireFake(fakes).received).toEqual(['/definitely-not-a-command']);
+    expect(requireMock(mocks).received).toEqual(['/definitely-not-a-command']);
     close();
   });
 
   it('activates a skill invoked by name and reports it', async () => {
-    const { agent, fakes, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, mocks, updates, close } = makeHarness(mock => ({
+      ...mock,
       skills: [makeSkill({ name: 'tdd' })],
     }));
     await initialize(agent);
@@ -1271,8 +1269,8 @@ describe('ACP slash commands', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    const fake = requireFake(fakes);
-    expect(fake.skills.find(skill => skill.name === 'tdd')?.active).toBe(true);
+    const mock = requireMock(mocks);
+    expect(mock.skills.find(skill => skill.name === 'tdd')?.active).toBe(true);
     expect(noticesOf(updates)).toEqual([
       { sessionUpdate: 'notice', severity: 'info', title: 'Using skill `tdd`' },
     ]);
@@ -1280,13 +1278,13 @@ describe('ACP slash commands', () => {
   });
 
   it('deactivates an active skill invoked by name and reports it', async () => {
-    const { agent, fakes, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, mocks, updates, close } = makeHarness(mock => ({
+      ...mock,
       skills: [makeSkill({ name: 'tdd' })],
     }));
     await initialize(agent);
     const sessionId = await newSession(agent);
-    requireFake(fakes).activateSkill('tdd');
+    requireMock(mocks).activateSkill('tdd');
 
     await agent.request('session/prompt', {
       sessionId,
@@ -1294,8 +1292,8 @@ describe('ACP slash commands', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    const fake = requireFake(fakes);
-    expect(fake.skills.find(skill => skill.name === 'tdd')?.active).toBe(false);
+    const mock = requireMock(mocks);
+    expect(mock.skills.find(skill => skill.name === 'tdd')?.active).toBe(false);
     expect(noticesOf(updates)).toEqual([
       {
         sessionUpdate: 'notice',
@@ -1307,7 +1305,7 @@ describe('ACP slash commands', () => {
   });
 
   it('sets the reasoning effort given as the command input', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -1317,8 +1315,8 @@ describe('ACP slash commands', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    const fake = requireFake(fakes);
-    expect(fake.reasoningEffort).toBe(ReasoningEffort.HIGH);
+    const mock = requireMock(mocks);
+    expect(mock.reasoningEffort).toBe(ReasoningEffort.HIGH);
     expect(noticesOf(updates)).toEqual([
       {
         sessionUpdate: 'notice',
@@ -1330,7 +1328,7 @@ describe('ACP slash commands', () => {
   });
 
   it('cycles the reasoning effort when no input is given', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -1340,8 +1338,8 @@ describe('ACP slash commands', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    const fake = requireFake(fakes);
-    expect(fake.reasoningEffort).toBe(ReasoningEffort.HIGH);
+    const mock = requireMock(mocks);
+    expect(mock.reasoningEffort).toBe(ReasoningEffort.HIGH);
     expect(noticesOf(updates)).toEqual([
       {
         sessionUpdate: 'notice',
@@ -1353,7 +1351,7 @@ describe('ACP slash commands', () => {
   });
 
   it('reports an unknown reasoning effort input and keeps the current one', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -1363,8 +1361,8 @@ describe('ACP slash commands', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    const fake = requireFake(fakes);
-    expect(fake.reasoningEffort).toBe(ReasoningEffort.MEDIUM);
+    const mock = requireMock(mocks);
+    expect(mock.reasoningEffort).toBe(ReasoningEffort.MEDIUM);
     expect(noticesOf(updates)).toEqual([
       {
         sessionUpdate: 'notice',
@@ -1376,7 +1374,7 @@ describe('ACP slash commands', () => {
   });
 
   it('sets the model given as the command input', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -1386,8 +1384,8 @@ describe('ACP slash commands', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    const fake = requireFake(fakes);
-    expect(fake.model.id).toBe('openai/gpt-6-luna');
+    const mock = requireMock(mocks);
+    expect(mock.model.id).toBe('openai/gpt-6-luna');
     expect(noticesOf(updates)).toEqual([
       {
         sessionUpdate: 'notice',
@@ -1399,7 +1397,7 @@ describe('ACP slash commands', () => {
   });
 
   it('reports an unknown model input and keeps the current one', async () => {
-    const { agent, fakes, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeHarness();
     await initialize(agent);
     const sessionId = await newSession(agent);
 
@@ -1409,8 +1407,8 @@ describe('ACP slash commands', () => {
     });
     await awaitTurnEnd(updates, sessionId);
 
-    const fake = requireFake(fakes);
-    expect(fake.model.id).toBe('fake-model');
+    const mock = requireMock(mocks);
+    expect(mock.model.id).toBe('mock-model');
     expect(noticesOf(updates)).toEqual([
       {
         sessionUpdate: 'notice',

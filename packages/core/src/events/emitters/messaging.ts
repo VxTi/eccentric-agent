@@ -1,6 +1,5 @@
 import { v7 as uuid } from 'uuid';
-import { MessageType, type EmittableMessage } from '@eccentric-agent/utils';
-import type { SessionRef } from '../../session';
+import { MessageType } from '@eccentric-agent/utils';
 import { emitEvent, EventName } from '../events';
 
 /**
@@ -9,24 +8,13 @@ import { emitEvent, EventName } from '../events';
  */
 export const PROCESS_SESSION_ID = 'process';
 
-export function emitMessage(
-  session: SessionRef,
-  message: EmittableMessage
-): void {
-  emitEvent(EventName.AGENT_MESSAGE, session.sessionId, {
-    ...message,
-    id: message.id ?? uuid(),
-  });
-}
-
 export function debug(message: string, ...args: any[]): void {
-  if (process.env.NODE_ENV === 'debug') {
-    emitMessage(
-      { sessionId: PROCESS_SESSION_ID },
-      {
-        type: MessageType.GENERIC,
-        content: `${message} ${args.map(a => JSON.stringify(a)).join(', ')}`,
-      }
-    );
-  }
+  if (process.env.NODE_ENV !== 'debug') return;
+  // No session exists for process-level diagnostics, so the bus is addressed
+  // directly under the synthetic process id.
+  emitEvent(EventName.AGENT_MESSAGE, PROCESS_SESSION_ID, {
+    type: MessageType.GENERIC,
+    id: uuid(),
+    content: `${message} ${args.map(a => JSON.stringify(a)).join(', ')}`,
+  });
 }

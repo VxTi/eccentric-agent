@@ -134,12 +134,12 @@ describe('LspFrameDecoder', () => {
   });
 });
 
-type FakeStdin = EventEmitter & { write: Mock<(frame: Buffer) => void> };
+type MockStdin = EventEmitter & { write: Mock<(frame: Buffer) => void> };
 
-class FakeChildProcess extends EventEmitter {
+class MockChildProcess extends EventEmitter {
   public stdout = new EventEmitter();
   public stderr = new EventEmitter();
-  public stdin: FakeStdin = Object.assign(new EventEmitter(), {
+  public stdin: MockStdin = Object.assign(new EventEmitter(), {
     write: vi.fn<(frame: Buffer) => void>(),
   });
   public exitCode: number | null = null;
@@ -152,16 +152,16 @@ function createServer(
   onFailure?: (err: Error) => void,
   signal = new AbortController().signal
 ) {
-  const child = new FakeChildProcess();
+  const child = new MockChildProcess();
   const server = new LanguageServer(name, child, signal, onFailure);
   return { child, server };
 }
 
-function respond(child: FakeChildProcess, message: JsonRpcMessage): void {
+function respond(child: MockChildProcess, message: JsonRpcMessage): void {
   child.stdout.emit('data', frame(JSON.stringify(message)));
 }
 
-function respondRaw(child: FakeChildProcess, body: unknown): void {
+function respondRaw(child: MockChildProcess, body: unknown): void {
   child.stdout.emit('data', frame(JSON.stringify(body)));
 }
 
@@ -171,7 +171,7 @@ function flushAsync(): Promise<void> {
   });
 }
 
-function sentMessages(child: FakeChildProcess): JsonRpcMessage[] {
+function sentMessages(child: MockChildProcess): JsonRpcMessage[] {
   const frames = child.stdin.write.mock.calls.map(call => call[0]);
   return decodeAll(frames);
 }
@@ -669,7 +669,7 @@ describe('LanguageServer lifecycle', () => {
 
 describe('LanguageServer.start', () => {
   it('fails without spawning when the activation signal is already aborted', async () => {
-    spawnMock.mockReset().mockReturnValue(new FakeChildProcess());
+    spawnMock.mockReset().mockReturnValue(new MockChildProcess());
     const controller = new AbortController();
     controller.abort();
 
@@ -690,7 +690,7 @@ describe('LanguageServer.start', () => {
   });
 
   it('declares the push-diagnostics capability during initialization', async () => {
-    const child = new FakeChildProcess();
+    const child = new MockChildProcess();
     spawnMock.mockReset().mockReturnValue(child);
 
     const pending = LanguageServer.start(

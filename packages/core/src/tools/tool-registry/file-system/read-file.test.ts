@@ -1,36 +1,22 @@
 import { hasArrayLengthAtLeast } from '@vxti/typed';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { NotifierChannel } from '../../../events';
 import { type ToolChannelParams } from '../../tool-definition';
 import { type AgentBase } from '../../../agent-base';
 import { parseNumberedLines } from '@eccentric-agent/utils/__testutils__/numbered-text';
-import { createAgent } from '../../../__testutils__';
+import { createAgent, mockSession } from '../../../__testutils__';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { readFile } from './read-file';
 import { replaceInFile } from './replace-in-file';
 
 const FIXTURE_LINES = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`);
 
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  { sessionId: 'test-session' },
+  mockSession({ sessionId: 'test-session' }),
   () => {}
 );
 const signal = new AbortController().signal;
@@ -41,8 +27,8 @@ const dirPath = `${fixtureDir}/nested`;
 const agent: AgentBase = createAgent(fixtureDir);
 
 beforeEach(() => {
-  resetFakeFs();
-  fakeFs.files.set(filePath, `${FIXTURE_LINES.join('\n')}\n`);
+  resetMockFs();
+  mockFs.files.set(filePath, `${FIXTURE_LINES.join('\n')}\n`);
 });
 
 describe('read_file', () => {
@@ -137,7 +123,7 @@ describe('read_file', () => {
   });
 
   it('reads an empty file as zero lines and rejects any selection on it', async () => {
-    fakeFs.files.set(filePath, '');
+    mockFs.files.set(filePath, '');
 
     const empty = await readFile.handle({
       input: { filePath },
@@ -193,7 +179,7 @@ describe('read_file', () => {
     expect(replaceResult.data.data.startLine).toBe(labeledLine);
     expect(replaceResult.data.data.matchKind).toBe('exact');
 
-    const updated = await fakeFs.readFile(filePath);
+    const updated = await mockFs.readFile(filePath);
     const updatedLines = updated.split('\n');
 
     expect(seenContent).toBe('line 4');
@@ -215,10 +201,10 @@ describe('read_file', () => {
   });
 
   it('lists directory entries instead of file content when the path is a directory', async () => {
-    fakeFs.directories.add(dirPath);
-    fakeFs.files.set(`${dirPath}/b.txt`, 'b');
-    fakeFs.files.set(`${dirPath}/a.txt`, 'a');
-    fakeFs.directories.add(`${dirPath}/sub`);
+    mockFs.directories.add(dirPath);
+    mockFs.files.set(`${dirPath}/b.txt`, 'b');
+    mockFs.files.set(`${dirPath}/a.txt`, 'a');
+    mockFs.directories.add(`${dirPath}/sub`);
 
     const result = await readFile.handle({
       input: { filePath: dirPath },
@@ -233,8 +219,8 @@ describe('read_file', () => {
   });
 
   it('rejects a directory read that carries a selection', async () => {
-    fakeFs.directories.add(dirPath);
-    fakeFs.files.set(`${dirPath}/a.txt`, 'a');
+    mockFs.directories.add(dirPath);
+    mockFs.files.set(`${dirPath}/a.txt`, 'a');
 
     const result = await readFile.handle({
       input: {

@@ -5,12 +5,9 @@ import {
   type NotifierChannel,
   type SubagentStateChangeEventDetails,
   type StepUsage,
-  EventName,
-  emitEvent,
   SubagentState,
   SubagentStopReason,
 } from './events';
-import { emitMessage, emitReasoningDelta } from './events';
 import {
   hasToolCall,
   type AsyncIterableStream,
@@ -123,13 +120,15 @@ export class SubAgent extends AgentBase {
     skills = [],
     primaryAgent,
   }: SubAgentOptions) {
-    super({ signal, cwd, sessionId: uuid() });
+    // No sessionId: the session mints a fresh uuid for the child, and no
+    // lifetime controller: the child gets its own default.
+    super({ signal, cwd });
     this.goal = goal;
     this.title = title ?? goal;
     this.callback = callback;
     this.signal = signal;
     this.channel = channel;
-    this.parentSessionId = channel.session.sessionId;
+    this.parentSessionId = channel.session.id;
     this.complexity = complexity;
     this.tools = tools;
     this.requestedSkills = skills;
@@ -168,8 +167,7 @@ export class SubAgent extends AgentBase {
   private emitSubagentState(
     state: Pick<SubagentStateChangeEventDetails, 'state' | 'stopReason'>
   ): void {
-    emitEvent(EventName.SUBAGENT, {
-      sessionId: this.sessionId,
+    this.session.eventEmitter.emitSubagentState({
       parentSessionId: this.parentSessionId,
       toolCallId: this.channel.channelId,
       title: this.title,
@@ -305,7 +303,11 @@ export class SubAgent extends AgentBase {
               part.text
             );
             if (content.length > 0) {
-              emitMessage(this, { type: MessageType.ASSISTANT, id, content });
+              this.session.eventEmitter.emitMessage({
+                type: MessageType.ASSISTANT,
+                id,
+                content,
+              });
             }
             break;
           }
@@ -322,7 +324,7 @@ export class SubAgent extends AgentBase {
               part.text
             );
             if (content.length > 0) {
-              emitReasoningDelta(this, { id, content });
+              this.session.eventEmitter.emitReasoningDelta({ id, content });
             }
             break;
           }
@@ -426,7 +428,12 @@ export class SubAgent extends AgentBase {
         const channel = this._notifier.subscribe<ToolChannelParams>(
           toolCallId,
           notice =>
-            emitToolCallMessage(this, tool, { input, toolCallId }, notice)
+            emitToolCallMessage(
+              this.session,
+              tool,
+              { input, toolCallId },
+              notice
+            )
         );
 
         try {

@@ -6,12 +6,12 @@ import {
   type TextContent,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { type Agent } from '@eccentric-agent/core';
+import { type AgentInstance } from '@eccentric-agent/core';
 import { type Message, MessageType } from '@eccentric-agent/utils';
 import {
-  FakeAgent,
-  type FakeAgentProps,
-} from '@eccentric-agent/core/__testutils__/fake-agent';
+  MockAgent,
+  type MockAgentProps,
+} from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 
@@ -20,7 +20,7 @@ const TEST_CWD = '/tmp/acp-notices-test-cwd';
 interface Harness {
   agent: ClientContext;
   updates: UpdateSessionNotification[];
-  fakes: FakeAgent[];
+  mocks: MockAgent[];
   close: () => void;
 }
 
@@ -62,14 +62,14 @@ function connectOverPipe(
 }
 
 function makeHarness(
-  configureFake: (props: FakeAgentProps) => FakeAgentProps = fake => fake
+  configureMock: (props: MockAgentProps) => MockAgentProps = mock => mock
 ): Harness {
-  const fakes: FakeAgent[] = [];
+  const mocks: MockAgent[] = [];
   const acp = new AcpV2({
     agentFactory: factoryProps => {
-      const fake = new FakeAgent(configureFake(factoryProps));
-      fakes.push(fake);
-      return fake as unknown as Agent;
+      const mock = new MockAgent(configureMock(factoryProps));
+      mocks.push(mock);
+      return { agent: mock, session: mock.session } as unknown as AgentInstance;
     },
   });
 
@@ -80,7 +80,7 @@ function makeHarness(
   });
 
   const pipe = connectOverPipe(acp, clientApp);
-  return { agent: pipe.agent, updates, fakes, close: pipe.close };
+  return { agent: pipe.agent, updates, mocks, close: pipe.close };
 }
 
 async function initialize(agent: ClientContext): Promise<void> {
@@ -183,8 +183,8 @@ function compactionUpdatesOf(
 
 describe('ACP notices', () => {
   it('sends a compaction failure as an error notice', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       compaction: 'failed',
     }));
 
@@ -209,8 +209,8 @@ describe('ACP notices', () => {
       id: 'interrupt-1',
       content: 'Interrupted',
     };
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       script: ['Hello', ', ', 'world'],
       noise: [interruption],
     }));
@@ -232,8 +232,8 @@ describe('ACP notices', () => {
       id: 'notice-1',
       content: 'mind the gap',
     };
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       noise: [notice, notice],
     }));
 
@@ -250,8 +250,8 @@ describe('ACP notices', () => {
 
 describe('ACP compaction updates', () => {
   it('reports compaction start and end as compaction_update', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       compaction: 'succeeded',
     }));
 
@@ -279,8 +279,8 @@ describe('ACP compaction updates', () => {
   });
 
   it('reports a failed compaction with the failed status and error details', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
+    const { agent, updates, close } = makeHarness(mock => ({
+      ...mock,
       compaction: 'failed',
     }));
 

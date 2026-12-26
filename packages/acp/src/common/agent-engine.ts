@@ -2,13 +2,14 @@ import type { Fn } from '@eccentric-agent/utils';
 import type { AcpClient } from './acp-client';
 import type { ElicitationCapability } from './types';
 import {
-  Agent,
+  createAgentInstance,
   SessionManager,
   type Session,
-  type AgentFactory,
+  type AgentInstanceFactory,
+  type Logger,
+  createGlobalLogger,
 } from '@eccentric-agent/core';
 import { isNotNil, type Nullable } from '@vxti/typed';
-import { log } from '../logger';
 import { SessionPromptRegistry } from './prompt-registry';
 import { ChildSessionRegistry } from './subagents';
 
@@ -23,7 +24,7 @@ interface AcpConnection {
 }
 
 export interface AgentEngineParams {
-  agentFactory?: AgentFactory;
+  agentInstanceFactory?: AgentInstanceFactory;
 }
 
 /** The version-neutral engine every protocol adapter runs on. Adapters
@@ -43,11 +44,13 @@ export class AgentEngine {
   private activeConnection?: Nullable<AcpConnection>;
   private onConnectionAbort?: Nullable<Fn>;
   private _elicitationCapability?: ElicitationCapability;
+  public readonly globalLogger: Logger;
 
   constructor(params: AgentEngineParams = {}) {
     this.sessions = new SessionManager(
-      params.agentFactory ?? (props => new Agent(props))
+      params.agentInstanceFactory ?? createAgentInstance
     );
+    this.globalLogger = createGlobalLogger();
   }
 
   public get elicitationCapability(): ElicitationCapability | undefined {
@@ -74,7 +77,9 @@ export class AgentEngine {
   }
 
   private refuseConnection(connection: EngineConnection): void {
-    log('connection refused: this agent serves a single client connection');
+    this.globalLogger.log(
+      'connection refused: this agent serves a single client connection'
+    );
     connection.close(
       new Error('ACP: this agent serves a single client connection')
     );
@@ -129,15 +134,15 @@ export class AgentEngine {
   /** On teardown, prompts received but never inserted are answered with
    *  `-32800`. */
   public ensurePromptRegistry(session: Session): SessionPromptRegistry {
-    const existing = this.prompts.get(session.sessionId);
+    const existing = this.prompts.get(session.id);
     if (isNotNil(existing)) return existing;
     const registry = new SessionPromptRegistry();
-    this.prompts.set(session.sessionId, registry);
+    this.prompts.set(session.id, registry);
     session.lifetimeController.signal.addEventListener(
       'abort',
       () => {
         registry.dropAllPendingAcknowledgments();
-        this.prompts.delete(session.sessionId);
+        this.prompts.delete(session.id);
       },
       { once: true }
     );

@@ -14,31 +14,24 @@ import { numberedFile } from '@eccentric-agent/utils/__testutils__/numbered-text
 import { listenerCount } from 'node:events';
 import * as path from 'node:path';
 import { NotifierChannel } from '../../../events';
-import { createAgent } from '../../../__testutils__';
+import { createAgent, mockSession } from '../../../__testutils__';
 import { readFile } from './read-file';
 import { replaceInFile } from './replace-in-file';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 
 vi.mock('fs/promises', async importOriginal => {
   const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
+  const { mockNodeFsPromisesModule } =
+    await import('@eccentric-agent/utils/__testutils__/mock-fs');
+  return mockNodeFsPromisesModule(actual);
 });
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  { sessionId: 'test-session' },
+  mockSession({ sessionId: 'test-session' }),
   () => {}
 );
 const signal = new AbortController().signal;
@@ -65,7 +58,7 @@ async function prepareFixture(
   directoryPath: string
 ): Promise<string> {
   const filePath = nextFixturePath(directoryPath);
-  fakeFs.files.set(filePath, FIXTURE_CONTENT);
+  mockFs.files.set(filePath, FIXTURE_CONTENT);
   expectOk(
     await readFile.handle({ input: { filePath }, channel, signal, agent })
   );
@@ -83,7 +76,7 @@ async function prepareNamedFixture(
   fileName: string
 ): Promise<string> {
   const filePath = path.join(directoryPath, fileName);
-  fakeFs.files.set(filePath, FIXTURE_CONTENT);
+  mockFs.files.set(filePath, FIXTURE_CONTENT);
   expectOk(
     await readFile.handle({ input: { filePath }, channel, signal, agent })
   );
@@ -100,7 +93,7 @@ function prepareLines(
   ...lines: string[]
 ): Promise<string> {
   const filePath = nextFixturePath(directoryPath);
-  fakeFs.files.set(filePath, lines.join('\n'));
+  mockFs.files.set(filePath, lines.join('\n'));
   return Promise.resolve(filePath);
 }
 
@@ -131,7 +124,7 @@ function withFirstCharacterChanged(line: string): string {
 }
 
 async function readLines(filePath: string): Promise<string[]> {
-  const content = await fakeFs.readFile(filePath);
+  const content = await mockFs.readFile(filePath);
   return content.split('\n');
 }
 
@@ -154,7 +147,7 @@ const tmpDir = '/replace-in-file-test';
 const agent: Agent = createAgent(tmpDir);
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
   vi.restoreAllMocks();
 });
 
@@ -183,7 +176,7 @@ describe('replace_in_file', () => {
     expect(result.data.data.matchKind).toBe('exact');
     expect(snapshotable(result.data.data)).toMatchSnapshot();
 
-    expect(await fakeFs.readFile(filePath)).toBe(
+    expect(await mockFs.readFile(filePath)).toBe(
       'line 1\nline 2\nline 3\nFOUR\nline 6\nline 7\nline 8\nline 9\nline 10\n'
     );
   });
@@ -239,7 +232,7 @@ describe('replace_in_file', () => {
     );
 
     expect(result.data.data.matchKind).toBe('exact');
-    expect(await fakeFs.readFile(filePath)).toBe(
+    expect(await mockFs.readFile(filePath)).toBe(
       'line 1\nline 2\nline 3\nline 4\nline 7\nline 8\nline 9\nline 10\n'
     );
   });
@@ -268,7 +261,7 @@ describe('replace_in_file', () => {
 
   it('rejects an ambiguous oldString and leaves the file unchanged', async () => {
     const filePath = await prepareLines(tmpDir, 'x', 'a', 'x', 'b', '');
-    const before = await fakeFs.readFile(filePath);
+    const before = await mockFs.readFile(filePath);
 
     const error = expectError(
       await replaceInFile.handle({
@@ -281,7 +274,7 @@ describe('replace_in_file', () => {
 
     expect(error).toContain('`oldString` matches 2 times');
     expect(error).toContain('lines 1, 3');
-    expect(await fakeFs.readFile(filePath)).toBe(before);
+    expect(await mockFs.readFile(filePath)).toBe(before);
   });
 
   it('lists at most five matching line numbers', async () => {
@@ -393,14 +386,14 @@ describe('replace_in_file', () => {
 
     expect(result.data.data.matchKind).toBe('whitespace');
     expect(result.data.data.startLine).toBe(2);
-    expect(await fakeFs.readFile(filePath)).toBe(
+    expect(await mockFs.readFile(filePath)).toBe(
       'function f() {\n\treturn 2;\n}\n'
     );
   });
 
   it('rejects an ambiguous whitespace-lenient match and leaves the file unchanged', async () => {
     const filePath = await prepareLines(tmpDir, 'a', 'b', 'a', 'b');
-    const before = await fakeFs.readFile(filePath);
+    const before = await mockFs.readFile(filePath);
 
     const error = expectError(
       await replaceInFile.handle({
@@ -413,7 +406,7 @@ describe('replace_in_file', () => {
 
     expect(error).toContain('(ignoring indentation) matches 2 times');
     expect(error).toContain('lines 1, 3');
-    expect(await fakeFs.readFile(filePath)).toBe(before);
+    expect(await mockFs.readFile(filePath)).toBe(before);
   });
 
   it('replaces every exact occurrence when `replaceAll` is set', async () => {
@@ -430,7 +423,7 @@ describe('replace_in_file', () => {
 
     expect(result.data.data.occurrences).toBe(3);
     expect(result.data.data.startLine).toBe(1);
-    expect(await fakeFs.readFile(filePath)).toBe('Y\na\nY\nb\nY\n');
+    expect(await mockFs.readFile(filePath)).toBe('Y\na\nY\nb\nY\n');
   });
 
   it('suggests `replaceAll` when rejecting an ambiguous match', async () => {
@@ -475,7 +468,7 @@ describe('replace_in_file', () => {
 
     expect(result.data.data.matchKind).toBe('whitespace');
     expect(result.data.data.occurrences).toBe(2);
-    expect(await fakeFs.readFile(filePath)).toBe('\tX\nc\n\tX\n');
+    expect(await mockFs.readFile(filePath)).toBe('\tX\nc\n\tX\n');
   });
 
   it('fuzzy-matches lines edited since the file was read', async () => {
@@ -506,7 +499,7 @@ describe('replace_in_file', () => {
     expect(result.data.data.matchKind).toBe('fuzzy');
     expect(result.data.data.startLine).toBe(2);
     expect(result.data.data.similarity).toBeGreaterThanOrEqual(0.9);
-    expect(await fakeFs.readFile(filePath)).toBe(
+    expect(await mockFs.readFile(filePath)).toBe(
       'function total(items) {\n  return sumPrices(items);\n}\n'
     );
   });
@@ -519,7 +512,7 @@ describe('replace_in_file', () => {
       'const firstValue = compute(alpha);',
       ''
     );
-    const before = await fakeFs.readFile(filePath);
+    const before = await mockFs.readFile(filePath);
 
     const error = expectError(
       await replaceInFile.handle({
@@ -535,7 +528,7 @@ describe('replace_in_file', () => {
     );
 
     expect(error).toContain('resembles 2 places (lines 1, 3)');
-    expect(await fakeFs.readFile(filePath)).toBe(before);
+    expect(await mockFs.readFile(filePath)).toBe(before);
   });
 
   it('rejects a fuzzy match resembling two places whose better candidate is not the earliest', async () => {
@@ -556,7 +549,7 @@ describe('replace_in_file', () => {
       '}',
       ''
     );
-    const before = await fakeFs.readFile(filePath);
+    const before = await mockFs.readFile(filePath);
 
     const error = expectError(
       await replaceInFile.handle({
@@ -574,7 +567,7 @@ describe('replace_in_file', () => {
     );
 
     expect(error).toContain('resembles 2 places (lines 3, 8)');
-    expect(await fakeFs.readFile(filePath)).toBe(before);
+    expect(await mockFs.readFile(filePath)).toBe(before);
   });
 
   it('does not fuzzy-match text that differs too much', async () => {
@@ -618,7 +611,7 @@ describe('replace_in_file', () => {
 
   it('rejects an oldString that is not found at all and leaves the file unchanged', async () => {
     const filePath = await prepareFixture(agent, tmpDir);
-    const before = await fakeFs.readFile(filePath);
+    const before = await mockFs.readFile(filePath);
 
     const error = expectError(
       await replaceInFile.handle({
@@ -631,12 +624,12 @@ describe('replace_in_file', () => {
 
     expect(error).toContain('was not found');
     expect(error).toContain('re-read it and retry');
-    expect(await fakeFs.readFile(filePath)).toBe(before);
+    expect(await mockFs.readFile(filePath)).toBe(before);
   });
 
   it('matches a multi-line oldString sent with \\n into a CRLF file and keeps CRLF endings', async () => {
     const filePath = nextFixturePath(tmpDir);
-    fakeFs.files.set(filePath, 'a\r\nb\r\nc\r\n');
+    mockFs.files.set(filePath, 'a\r\nb\r\nc\r\n');
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -653,12 +646,12 @@ describe('replace_in_file', () => {
 
     expect(result.data.data.matchKind).toBe('exact');
     expect(result.data.data.startLine).toBe(2);
-    expect(await fakeFs.readFile(filePath)).toBe('a\r\nX\r\nY\r\n');
+    expect(await mockFs.readFile(filePath)).toBe('a\r\nX\r\nY\r\n');
   });
 
   it('writes a multi-line newString into a CRLF file with CRLF endings', async () => {
     const filePath = nextFixturePath(tmpDir);
-    fakeFs.files.set(filePath, 'a\r\nb\r\nc\r\n');
+    mockFs.files.set(filePath, 'a\r\nb\r\nc\r\n');
 
     expectOk(
       await replaceInFile.handle({
@@ -669,7 +662,7 @@ describe('replace_in_file', () => {
       })
     );
 
-    expect(await fakeFs.readFile(filePath)).toBe('a\r\nX\r\nY\r\nc\r\n');
+    expect(await mockFs.readFile(filePath)).toBe('a\r\nX\r\nY\r\nc\r\n');
   });
 
   it('rejects an edit that leaves the file unchanged and writes nothing', async () => {
@@ -680,7 +673,7 @@ describe('replace_in_file', () => {
       '}',
       ''
     );
-    const before = await fakeFs.readFile(filePath);
+    const before = await mockFs.readFile(filePath);
 
     const error = expectError(
       await replaceInFile.handle({
@@ -692,13 +685,13 @@ describe('replace_in_file', () => {
     );
 
     expect(error).toContain('leaves the file unchanged');
-    expect(await fakeFs.readFile(filePath)).toBe(before);
+    expect(await mockFs.readFile(filePath)).toBe(before);
   });
 
   it('reports a whitespace-fallback match that leaves the file unchanged', async () => {
     const filePath = nextFixturePath(tmpDir);
-    fakeFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
-    const before = await fakeFs.readFile(filePath);
+    mockFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
+    const before = await mockFs.readFile(filePath);
 
     const error = expectError(
       await replaceInFile.handle({
@@ -714,7 +707,7 @@ describe('replace_in_file', () => {
     );
 
     expect(error).toContain('re-indented before comparison');
-    expect(await fakeFs.readFile(filePath)).toBe(before);
+    expect(await mockFs.readFile(filePath)).toBe(before);
   });
 
   it('matches tokens across changed spacing and line wrapping', async () => {
@@ -743,7 +736,7 @@ describe('replace_in_file', () => {
 
     expect(result.data.data.matchKind).toBe('token');
     expect(result.data.data.startLine).toBe(2);
-    expect(await fakeFs.readFile(filePath)).toBe(
+    expect(await mockFs.readFile(filePath)).toBe(
       'function f() {\n    const total = sum(first, second);\n    return total;\n}\n'
     );
   });
@@ -795,7 +788,7 @@ describe('replace_in_file', () => {
     );
 
     expect(result.data.data.matchKind).toBe('fuzzy');
-    expect(await fakeFs.readFile(filePath)).toBe(
+    expect(await mockFs.readFile(filePath)).toBe(
       'class A {\n    total(items) {\n      return sumPrices(items);\n    }\n}\n'
     );
   });
@@ -843,7 +836,7 @@ describe('replace_in_file', () => {
       })
     );
     expect(kept.data.data.matchKind).toBe('exact');
-    expect(await fakeFs.readFile(withTrailing)).toBe('alpha\nBETA\ngamma\n');
+    expect(await mockFs.readFile(withTrailing)).toBe('alpha\nBETA\ngamma\n');
 
     await replaceInFile.handle({
       input: {
@@ -855,7 +848,7 @@ describe('replace_in_file', () => {
       signal,
       agent,
     });
-    expect(await fakeFs.readFile(withoutTrailing)).toBe('alpha\nBETA\ngamma');
+    expect(await mockFs.readFile(withoutTrailing)).toBe('alpha\nBETA\ngamma');
   });
 
   it('rejects an empty oldString', async () => {
@@ -875,7 +868,7 @@ describe('replace_in_file', () => {
 
   it('rejects identical oldString and newString', async () => {
     const filePath = await prepareFixture(agent, tmpDir);
-    const before = await fakeFs.readFile(filePath);
+    const before = await mockFs.readFile(filePath);
 
     const error = expectError(
       await replaceInFile.handle({
@@ -889,7 +882,7 @@ describe('replace_in_file', () => {
     expect(error).toBe(
       '`oldString` and `newString` are identical; nothing to replace.'
     );
-    expect(await fakeFs.readFile(filePath)).toBe(before);
+    expect(await mockFs.readFile(filePath)).toBe(before);
   });
 
   it('reports a missing file with a friendly, path-bearing error', async () => {
@@ -911,7 +904,7 @@ describe('replace_in_file', () => {
     const filePath = await prepareFixture(agent, tmpDir);
     const absolutePath = path.resolve(tmpDir, filePath);
 
-    fakeFs.writeFile.mockRejectedValueOnce(
+    mockFs.writeFile.mockRejectedValueOnce(
       new Error(`EACCES: permission denied, open '${absolutePath}'`)
     );
 
@@ -934,8 +927,8 @@ describe('replace_in_file', () => {
 
       // Each read captures the snapshot before it stalls, so an unlocked
       // implementation has every call read the initial content and clobber.
-      fakeFs.readFile.mockImplementation(async (readPath: string) => {
-        const snapshot = fakeFs.readFileSync(readPath);
+      mockFs.readFile.mockImplementation(async (readPath: string) => {
+        const snapshot = mockFs.readFileSync(readPath);
         await new Promise(resolve => setTimeout(resolve, SLOW_READ_MS));
         return snapshot;
       });
@@ -1068,7 +1061,7 @@ describe('replace_in_file', () => {
       for (const error of rejectedErrors) {
         expect(error).toContain('leaves the file unchanged');
       }
-      expect(await fakeFs.readFile(filePath)).toBe(
+      expect(await mockFs.readFile(filePath)).toBe(
         'export function processOrder(order: Order) {\n' +
           '  const subtotal = calculateSubtotal(order.items, true);\n' +
           '  const discount = calculateDiscount(order.couponCode, subtotal);\n' +
@@ -1122,14 +1115,14 @@ describe('replace_in_file', () => {
         pseudoRandomLine(i, 7)
       );
       const filePath = path.join(tmpDir, 'fuzzy-window-budget.txt');
-      fakeFs.files.set(filePath, `${lines.join('\n')}\n`);
+      mockFs.files.set(filePath, `${lines.join('\n')}\n`);
       const oldString = [
         withFirstCharacterChanged(lines[100_000] as string),
         lines[100_001],
         lines[100_002],
         lines[100_003],
       ].join('\n');
-      const before = fakeFs.readFileSync(filePath);
+      const before = mockFs.readFileSync(filePath);
 
       const error = expectError(
         await replaceInFile.handle({
@@ -1141,8 +1134,8 @@ describe('replace_in_file', () => {
       );
 
       expect(error).toContain('was not found');
-      expect(fakeFs.writeFile).not.toHaveBeenCalled();
-      expect(fakeFs.readFileSync(filePath)).toBe(before);
+      expect(mockFs.writeFile).not.toHaveBeenCalled();
+      expect(mockFs.readFileSync(filePath)).toBe(before);
     });
 
     it('refuses a fuzzy search whose comparison count exceeds the budget', async () => {
@@ -1152,14 +1145,14 @@ describe('replace_in_file', () => {
         pseudoRandomLine(i, 400)
       );
       const filePath = path.join(tmpDir, 'fuzzy-comparison-budget.txt');
-      fakeFs.files.set(filePath, `${lines.join('\n')}\n`);
+      mockFs.files.set(filePath, `${lines.join('\n')}\n`);
       const oldString = [
         withFirstCharacterChanged(lines[0] as string),
         lines[1],
         lines[2],
         lines[3],
       ].join('\n');
-      const before = fakeFs.readFileSync(filePath);
+      const before = mockFs.readFileSync(filePath);
 
       const error = expectError(
         await replaceInFile.handle({
@@ -1171,8 +1164,8 @@ describe('replace_in_file', () => {
       );
 
       expect(error).toContain('was not found');
-      expect(fakeFs.writeFile).not.toHaveBeenCalled();
-      expect(fakeFs.readFileSync(filePath)).toBe(before);
+      expect(mockFs.writeFile).not.toHaveBeenCalled();
+      expect(mockFs.readFileSync(filePath)).toBe(before);
     });
   });
 
@@ -1195,13 +1188,13 @@ describe('replace_in_file', () => {
 
     it('writes nothing when the signal aborts between the read and the write', async () => {
       const filePath = await prepareFixture(agent, tmpDir);
-      const before = fakeFs.readFileSync(filePath);
+      const before = mockFs.readFileSync(filePath);
       const controller = new AbortController();
 
       // Aborts inside the read, i.e. after the lock is held and before the
       // write would start.
-      fakeFs.readFile.mockImplementation((readPath: string) => {
-        const content = fakeFs.readFileSync(readPath);
+      mockFs.readFile.mockImplementation((readPath: string) => {
+        const content = mockFs.readFileSync(readPath);
         controller.abort(new Error('cancelled by the user'));
         return Promise.resolve(content);
       });
@@ -1217,8 +1210,8 @@ describe('replace_in_file', () => {
 
       expect(error).toContain('aborted');
       expect(error).toContain('nothing was written');
-      expect(fakeFs.writeFile).not.toHaveBeenCalled();
-      expect(fakeFs.readFileSync(filePath)).toBe(before);
+      expect(mockFs.writeFile).not.toHaveBeenCalled();
+      expect(mockFs.readFileSync(filePath)).toBe(before);
     });
 
     it('classifies an abort while queued for the lock as an abort', async () => {
@@ -1236,8 +1229,8 @@ describe('replace_in_file', () => {
       );
 
       expect(error).toContain('aborted');
-      expect(fakeFs.writeFile).not.toHaveBeenCalled();
-      expect(fakeFs.readFileSync(filePath)).toBe(FIXTURE_CONTENT);
+      expect(mockFs.writeFile).not.toHaveBeenCalled();
+      expect(mockFs.readFileSync(filePath)).toBe(FIXTURE_CONTENT);
     });
 
     it('rethrows a genuine failure even when the signal aborted meanwhile', async () => {
@@ -1248,8 +1241,8 @@ describe('replace_in_file', () => {
       // Fault injection: the signal is already aborted when a real error
       // unwinds the locked section, which is what flag-based classification
       // reports as an abort.
-      fakeFs.readFile.mockImplementation((readPath: string) => {
-        const content = fakeFs.readFileSync(readPath);
+      mockFs.readFile.mockImplementation((readPath: string) => {
+        const content = mockFs.readFileSync(readPath);
         controller.abort(new Error('cancelled by the user'));
         return Promise.resolve(content);
       });
@@ -1317,7 +1310,7 @@ describe('replace_in_file', () => {
       // Tab-indented on disk so only the whole-line fallback can apply; the
       // stable file name keeps the output snapshot from churning.
       const filePath = path.join(tmpDir, 'render-whitespace.txt');
-      fakeFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
+      mockFs.files.set(filePath, 'function f() {\n\treturn 1;\n}\n');
 
       const result = expectOk(
         await replaceInFile.handle({

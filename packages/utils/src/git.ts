@@ -88,8 +88,14 @@ export async function getTrackedFiles(
 ): Promise<Set<string>> {
   if (filePaths.length === 0) return new Set();
 
+  // `:(top)` pins the pathspecs to the repository root and `--full-name`
+  // makes the output repo-relative, so the query behaves identically no
+  // matter which subdirectory of the repo it runs from.
+  const pathspecs = filePaths.map(
+    path => `'${`:(top)${path}`.replaceAll("'", "'\\''")}'`
+  );
   const res = await execute(
-    `git ls-files -- ${filePaths.join(' ')}`,
+    `git ls-files --full-name -- ${pathspecs.join(' ')}`,
     execOpts(cwd, signal)
   );
 
@@ -99,6 +105,19 @@ export async function getTrackedFiles(
       .map(line => line.trim())
       .filter(line => isNonEmptyString(line, true))
   );
+}
+
+/** The absolute path of the repository `cwd` belongs to. */
+export async function getRepoRoot(
+  cwd: string,
+  signal?: AbortSignal
+): Promise<string> {
+  const res = await execute(
+    'git rev-parse --show-toplevel',
+    execOpts(cwd, signal)
+  );
+
+  return res.stdout.trim();
 }
 
 export async function getWorkingTreeDiff(
@@ -123,7 +142,7 @@ export async function getChangedFiles(
       execOpts(cwd, signal, GIT_COMMAND_TIMEOUT_MS)
     ),
     execute(
-      'git ls-files --others --exclude-standard',
+      'git ls-files --others --exclude-standard --full-name',
       execOpts(cwd, signal, GIT_COMMAND_TIMEOUT_MS)
     ),
   ]);

@@ -1,21 +1,9 @@
-import { readFile, writeFile } from 'fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeFs, resetFakeFs } from './__testutils__/fake-fs';
+import { mockFs, resetMockFs } from './__testutils__/mock-fs';
 import { abbreviatePath, FileMutex, getProjectRoot } from './fs';
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } = await import('./__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } = await import('./__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
 
 const filePath = '/fs-gate/notes.txt';
 const otherPath = '/fs-gate/other.txt';
@@ -48,8 +36,8 @@ async function appendViaGate(
 }
 
 beforeEach(() => {
-  resetFakeFs();
-  fakeFs.files.set(filePath, '');
+  resetMockFs();
+  mockFs.files.set(filePath, '');
 });
 
 describe('FileGate', () => {
@@ -62,7 +50,7 @@ describe('FileGate', () => {
     hold.resolve();
     await Promise.all([first, second]);
 
-    expect(await fakeFs.readFile(filePath)).toBe('first\nsecond\n');
+    expect(await mockFs.readFile(filePath)).toBe('first\nsecond\n');
   });
 
   it('releases the lock when the guarded operation fails', async () => {
@@ -76,11 +64,11 @@ describe('FileGate', () => {
     await expect(failing).rejects.toThrow('boom');
     await following;
 
-    expect(await fakeFs.readFile(filePath)).toBe('after\n');
+    expect(await mockFs.readFile(filePath)).toBe('after\n');
   });
 
   it('lets operations on different files run concurrently', async () => {
-    fakeFs.files.set(otherPath, '');
+    mockFs.files.set(otherPath, '');
     const gate = new FileMutex();
     const hold = deferred();
 
@@ -90,7 +78,7 @@ describe('FileGate', () => {
     const independent = appendViaGate(gate, otherPath, 'independent');
 
     await independent;
-    expect(await fakeFs.readFile(otherPath)).toBe('independent\n');
+    expect(await mockFs.readFile(otherPath)).toBe('independent\n');
     hold.resolve();
     await blocked;
   });
@@ -104,7 +92,7 @@ describe('FileGate', () => {
     hold.resolve();
     await Promise.all([absolute, dotted]);
 
-    expect(await fakeFs.readFile(filePath)).toBe('absolute\ndotted\n');
+    expect(await mockFs.readFile(filePath)).toBe('absolute\ndotted\n');
   });
 
   it('completes when the same file is listed twice in one call', async () => {

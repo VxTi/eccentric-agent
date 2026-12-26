@@ -6,6 +6,9 @@ import {
   unsubscribeEvent,
   type UserInputRequest,
 } from '../../events/events';
+// Deep import: this file is part of a vi.mock module graph, so it must not
+// pull the whole __testutils__ barrel in.
+import { mockSession } from '../../__testutils__/session-fixtures';
 import { promptUserOptions } from './prompt-user-options';
 
 const requestUserInputMock = vi.hoisted(() => vi.fn());
@@ -28,7 +31,7 @@ const input = {
 
 const cancelStreaming = vi.fn();
 const handleProps: Omit<HandleInput, 'input'> = {
-  channel: { session: { sessionId: 'test-session' } } as never,
+  channel: { session: mockSession({ sessionId: 'test-session' }) } as never,
   signal: new AbortController().signal,
   agent: { cancelStreaming } as never,
 };

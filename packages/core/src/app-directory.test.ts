@@ -2,9 +2,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 
 import {
   APPLICATION_DIRECTORY_NAME,
@@ -33,9 +33,9 @@ function usePlatform(platform: string): void {
 }
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
   resetApplicationDirectoryCache();
-  fakeFs.mkdirSync.mockClear();
+  mockFs.mkdirSync.mockClear();
   vi.spyOn(os, 'homedir').mockReturnValue(TEST_HOME);
 });
 
@@ -52,14 +52,14 @@ describe('application directory', () => {
     expect(directory).toBe(
       path.join(darwinAppRoot, APPLICATION_DIRECTORY_NAME)
     );
-    expect(fakeFs.directories.has(directory)).toBe(true);
+    expect(mockFs.directories.has(directory)).toBe(true);
   });
 
   it('creates the directory only once across repeated calls', () => {
     getApplicationDirectory();
     getApplicationDirectory();
 
-    expect(fakeFs.mkdirSync).toHaveBeenCalledExactlyOnceWith(
+    expect(mockFs.mkdirSync).toHaveBeenCalledExactlyOnceWith(
       path.join(darwinAppRoot, APPLICATION_DIRECTORY_NAME),
       { recursive: true }
     );
@@ -70,7 +70,7 @@ describe('application directory', () => {
     resetApplicationDirectoryCache();
     getApplicationDirectory();
 
-    expect(fakeFs.mkdirSync).toHaveBeenCalledTimes(2);
+    expect(mockFs.mkdirSync).toHaveBeenCalledTimes(2);
   });
 
   it('places the log file inside the application directory', () => {
@@ -94,7 +94,7 @@ describe('application directory', () => {
     expect(getSessionLogFilePath('session-1')).toBe(
       path.join(sessionDirectory, SESSION_LOG_FILE_NAME)
     );
-    expect(fakeFs.directories.has(sessionDirectory)).toBe(true);
+    expect(mockFs.directories.has(sessionDirectory)).toBe(true);
   });
 
   it('creates the session directory only once across repeated calls', () => {
@@ -110,7 +110,7 @@ describe('application directory', () => {
 
     expect(second).toBe(first);
     expect(
-      fakeFs.mkdirSync.mock.calls.filter(
+      mockFs.mkdirSync.mock.calls.filter(
         ([directory]) => directory === sessionDirectory
       )
     ).toHaveLength(1);

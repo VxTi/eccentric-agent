@@ -1,11 +1,12 @@
+import type { Fn } from '@eccentric-agent/utils';
+import type { McpServerCommandConfig, McpServerUrlConfig } from './models';
 import path from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
-import { stubMessaging } from '../__testutils__/messaging-mock';
-import { type McpServerCommandConfig, type McpServerUrlConfig } from './models';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
+import { EventName, eventOn, type AgentMessagePayload } from '../events';
 
 const testCwd = '/project';
 const mcpFilePath = path.join(testCwd, '.agents', 'mcp.json');
@@ -14,38 +15,41 @@ const missingEnvVar = 'ECA_PROBE_MISSING_SECRET';
 const presentEnvVar = 'ECA_PROBE_PRESENT_SECRET';
 
 const mcpFilePathsRef: { current?: { user?: string; project?: string } } = {};
-const { emitted } = vi.hoisted(() => ({ emitted: [] as unknown[] }));
 
 vi.mock('../config/discovery', () => ({
   getMcpFilePaths: (cwd: string) =>
     cwd === testCwd ? (mcpFilePathsRef.current ?? {}) : {},
 }));
 
-vi.mock('../events/emitters/messaging', () => stubMessaging(emitted));
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
+// Config discovery never announces anything itself; the bus listener keeps
+// that guarantee observable without mocking the messaging module.
+const emitted: AgentMessagePayload[] = [];
 
 import { discoverMcpConfigs, makeErrorMessage } from './discovery';
 
 function writeMcpConfig(servers: Record<string, unknown>): void {
-  fakeFs.files.set(mcpFilePath, JSON.stringify({ mcpServers: servers }));
+  mockFs.files.set(mcpFilePath, JSON.stringify({ mcpServers: servers }));
 }
 
 function writeUserMcpConfig(servers: Record<string, unknown>): void {
-  fakeFs.files.set(userMcpFilePath, JSON.stringify({ mcpServers: servers }));
+  mockFs.files.set(userMcpFilePath, JSON.stringify({ mcpServers: servers }));
 }
 
+let agentMessageCleanupFn: Fn;
 beforeEach(() => {
-  resetFakeFs();
-  delete process.env[missingEnvVar];
-  delete process.env[presentEnvVar];
+  resetMockFs();
+  vi.stubEnv(missingEnvVar, undefined);
+  vi.stubEnv(presentEnvVar, undefined);
   emitted.length = 0;
   mcpFilePathsRef.current = { project: mcpFilePath };
+  agentMessageCleanupFn = eventOn(EventName.AGENT_MESSAGE, event =>
+    emitted.push(event.detail)
+  );
+});
+
+afterEach(() => {
+  agentMessageCleanupFn();
+  vi.unstubAllEnvs();
 });
 
 describe('failureReason', () => {
@@ -184,7 +188,7 @@ describe('discoverMcpConfigs', () => {
   });
 
   it('resolves env placeholders in stdio command, args and env', async () => {
-    process.env[presentEnvVar] = 'probe-secret';
+    vi.stubEnv(presentEnvVar, 'probe-secret');
     writeMcpConfig({
       figma: {
         command: 'npx',
@@ -220,7 +224,7 @@ describe('discoverMcpConfigs', () => {
   });
 
   it('resolves env placeholders in headers and oauth credentials', async () => {
-    process.env[presentEnvVar] = 'probe-secret';
+    vi.stubEnv(presentEnvVar, 'probe-secret');
     writeMcpConfig({
       weather: {
         url: 'https://weather.example.com/mcp',

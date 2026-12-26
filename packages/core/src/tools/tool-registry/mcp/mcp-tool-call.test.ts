@@ -8,11 +8,11 @@ function agentWithConfig(
   config: Record<string, unknown>,
   { autoApprove = false }: { autoApprove?: boolean } = {}
 ): AgentBase {
-  const fakeMcp = {
+  const mockMcp = {
     params: { name: 'github', config },
   } as unknown as MCP;
   return {
-    mcpRegistry: { servers: [fakeMcp] },
+    mcpRegistry: { servers: [mockMcp] },
     getConfigValue: (key: ConfigKey, fallback: unknown) =>
       key === ConfigKey.AUTO_APPROVE ? autoApprove : fallback,
   } as unknown as AgentBase;

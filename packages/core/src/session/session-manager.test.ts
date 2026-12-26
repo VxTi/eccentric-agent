@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Agent } from './agent';
-import { type AgentFactory, SessionManager } from './session-manager';
+import { Agent, type AgentInstanceFactory } from '../agent';
+import { Session } from './session';
+import { SessionManager } from './session-manager';
 
 interface Deferred {
   promise: Promise<void>;
@@ -18,35 +19,44 @@ function deferred(): Deferred {
   return { promise, resolve, reject };
 }
 
-/** Stub agent keyed by the requested cwd, keeping the tests hermetic. */
-function stubAgentFactory(): AgentFactory {
-  return ({ cwd, signal }) =>
-    ({ sessionId: cwd, cwd, signal }) as unknown as Agent;
+/** Stub factory keyed by the requested cwd, keeping the tests hermetic. */
+function stubAgentFactory(): AgentInstanceFactory {
+  return ({ cwd, signal, lifetimeController }) => {
+    const agent = { sessionId: cwd, cwd, signal } as unknown as Agent;
+    // A real session so the turn-chain behaviours below keep exercising it.
+    const session = new Session({
+      sessionId: cwd,
+      lifetimeController,
+    });
+    return { agent, session };
+  };
 }
 
 describe('SessionManager.create', () => {
   it('registers the created session under the agent sessionId it built', () => {
     const manager = new SessionManager(stubAgentFactory());
 
-    const session = manager.create({ cwd: 'first-session' });
+    const { agent, session } = manager.create({ cwd: 'first-session' });
     const lookup = manager.get('first-session');
 
     expect.assert(lookup.hasValue());
-    expect(lookup.value().agent).toBe(session.agent);
+    expect(lookup.value().agent).toBe(agent);
+    expect(lookup.value().session).toBe(session);
   });
 
-  it('passes the requested cwd and the session lifetime signal to the factory', () => {
-    let captured: { cwd: string; signal: AbortSignal } | undefined;
+  it('passes the requested cwd and the session lifetime controller to the factory', () => {
+    let captured: Parameters<AgentInstanceFactory>[0] | undefined;
     const manager = new SessionManager(props => {
       captured = props;
       return stubAgentFactory()(props);
     });
 
-    const session = manager.create({ cwd: 'factory-props' });
+    const { session } = manager.create({ cwd: 'factory-props' });
 
     expect(captured).toEqual({
       cwd: 'factory-props',
       signal: session.lifetimeController.signal,
+      lifetimeController: session.lifetimeController,
     });
   });
 
@@ -64,11 +74,11 @@ describe('SessionManager.create', () => {
   it('builds a core Agent with the default factory', () => {
     const manager = new SessionManager();
 
-    const session = manager.create({ cwd: '/tmp/default-factory' });
+    const instance = manager.create({ cwd: '/tmp/default-factory' });
 
-    expect(session.agent).toBeInstanceOf(Agent);
-    expect(session.lifetimeController.signal.aborted).toBe(false);
-    expect(manager.get(session.agent.sessionId).hasValue()).toBe(true);
+    expect(instance.agent).toBeInstanceOf(Agent);
+    expect(instance.session.lifetimeController.signal.aborted).toBe(false);
+    expect(manager.get(instance.agent.sessionId).hasValue()).toBe(true);
   });
 
   it('rejects a factory that returns an already-registered sessionId', () => {
@@ -79,7 +89,7 @@ describe('SessionManager.create', () => {
       'already registered'
     );
     expect(manager.get('first-session').hasValue()).toBe(true);
-    expect(first.lifetimeController.signal.aborted).toBe(false);
+    expect(first.session.lifetimeController.signal.aborted).toBe(false);
   });
 });
 
@@ -101,7 +111,7 @@ describe('SessionManager.get', () => {
 
 describe('Session.enqueueTurn', () => {
   it('starts the second turn only after the first resolves', async () => {
-    const session = new SessionManager(stubAgentFactory()).create({
+    const { session } = new SessionManager(stubAgentFactory()).create({
       cwd: 'serialized',
     });
     const first = deferred();
@@ -136,7 +146,7 @@ describe('Session.enqueueTurn', () => {
   });
 
   it('runs a turn enqueued after a failed one', async () => {
-    const session = new SessionManager(stubAgentFactory()).create({
+    const { session } = new SessionManager(stubAgentFactory()).create({
       cwd: 'chain-survives',
     });
 
@@ -154,7 +164,7 @@ describe('Session.enqueueTurn', () => {
 
 describe('Session.interruptTurns', () => {
   it('interrupts an in-flight and a queued turn without aborting the session controller', async () => {
-    const session = new SessionManager(stubAgentFactory()).create({
+    const { session } = new SessionManager(stubAgentFactory()).create({
       cwd: 'interrupted',
     });
     const inFlight = deferred();
@@ -220,12 +230,12 @@ describe('SessionManager.teardown', () => {
     const first = manager.create({ cwd: 'first-session' });
     const second = manager.create({ cwd: 'second-session' });
 
-    manager.teardown(first.sessionId);
+    manager.teardown(first.session.id);
 
-    expect(first.lifetimeController.signal.aborted).toBe(true);
-    expect(second.lifetimeController.signal.aborted).toBe(false);
-    expect(manager.get(first.sessionId).hasValue()).toBe(false);
-    expect(manager.get(second.sessionId).hasValue()).toBe(true);
+    expect(first.session.lifetimeController.signal.aborted).toBe(true);
+    expect(second.session.lifetimeController.signal.aborted).toBe(false);
+    expect(manager.get(first.session.id).hasValue()).toBe(false);
+    expect(manager.get(second.session.id).hasValue()).toBe(true);
   });
 
   it('leaves the registry unchanged for an unknown sessionId', () => {
@@ -234,14 +244,14 @@ describe('SessionManager.teardown', () => {
 
     manager.teardown('unknown');
 
-    expect(only.lifetimeController.signal.aborted).toBe(false);
-    expect(manager.get(only.sessionId).hasValue()).toBe(true);
+    expect(only.session.lifetimeController.signal.aborted).toBe(false);
+    expect(manager.get(only.session.id).hasValue()).toBe(true);
   });
 });
 
 describe('Session.hasPendingTurns', () => {
   it('reports whether a turn is queued or running', async () => {
-    const session = new SessionManager(stubAgentFactory()).create({
+    const { session } = new SessionManager(stubAgentFactory()).create({
       cwd: 'pending-turns',
     });
     const gate = deferred();
@@ -268,8 +278,8 @@ describe('SessionManager.teardownAll', () => {
 
     manager.teardownAll();
 
-    expect(first.lifetimeController.signal.aborted).toBe(true);
-    expect(second.lifetimeController.signal.aborted).toBe(true);
+    expect(first.session.lifetimeController.signal.aborted).toBe(true);
+    expect(second.session.lifetimeController.signal.aborted).toBe(true);
     expect(manager.get('first-session').hasValue()).toBe(false);
     expect(manager.get('second-session').hasValue()).toBe(false);
   });

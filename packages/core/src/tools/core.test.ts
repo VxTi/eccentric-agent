@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentBase } from '../agent-base';
 import type { ToolExecutionResult } from './common';
 import { Modality } from '../models/types';
@@ -15,17 +15,28 @@ import {
 import { type ToolSet } from 'ai';
 import { Result } from '@eccentric-agent/utils';
 import { type EmittableMessage, MessageType } from '@eccentric-agent/utils';
+import { EventName, eventOn, type AgentMessagePayload } from '../events';
 import { makeToolSet, supportsRequiredModalities } from './core';
 import { type SomeTool, ToolSelectionOption } from './tool-definition';
 
 const { emitted, requestUserInputMock } = vi.hoisted(() => ({
-  emitted: [] as { sessionId: string; message: EmittableMessage }[],
+  emitted: [] as AgentMessagePayload[],
   requestUserInputMock: vi.fn(),
 }));
 
-vi.mock('../events/emitters/messaging', async importOriginal => {
-  const { recordEmitMessage } = await import('../__testutils__/messaging-mock');
-  return recordEmitMessage(emitted, importOriginal);
+// Tool channels emit on the process-wide bus through the session emitter, so
+// the tests observe them with a bus listener instead of a module mock.
+let detachEmissions: () => void;
+
+beforeEach(() => {
+  emitted.length = 0;
+  detachEmissions = eventOn(EventName.AGENT_MESSAGE, event =>
+    emitted.push(event.detail)
+  );
+});
+
+afterEach(() => {
+  detachEmissions();
 });
 
 vi.mock('../events/emitters/user-input', () => ({
@@ -157,10 +168,6 @@ describe('makeToolSet quiet flag', () => {
 });
 
 describe('makeToolSet message routing', () => {
-  beforeEach(() => {
-    emitted.length = 0;
-  });
-
   it('ordinary input and output notifications emit TOOL_CALL rows stamped with the internal tool name', async () => {
     const notifier = new RecordingNotifier();
     const toolSet = buildToolSet([loudTool], agent, notifier);
@@ -195,7 +202,7 @@ describe('makeToolSet message routing', () => {
   it('emits tool channel messages under the owning agent sessionId', async () => {
     // Production wires the agent's own notifier, whose session id the agent
     // supplied at construction; mirror that wiring here.
-    const notifier = new RecordingNotifier(agent);
+    const notifier = new RecordingNotifier(agent.session);
     const toolSet = buildToolSet([loudTool], agent, notifier);
 
     await executeTool(toolSet, 'loud_tool');

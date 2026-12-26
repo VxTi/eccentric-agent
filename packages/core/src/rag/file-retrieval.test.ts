@@ -1,32 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import {
   extractMentionedPaths,
   resetFileExcerptCache,
   retrieveFileExcerpts,
 } from './file-retrieval';
 
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
 const fixtureDir = '/file-retrieval-test';
 
 function writeContentFile(name: string, content: string): void {
-  fakeFs.files.set(`${fixtureDir}/${name}`, content);
+  mockFs.files.set(`${fixtureDir}/${name}`, content);
 }
 
 function writeLinesFile(
@@ -71,7 +57,7 @@ async function primeFileExcerptCache(
 }
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
   resetFileExcerptCache();
   writeContentFile('real.txt', 'wombat husbandry basics\n');
   writeContentFile('a.txt', 'completely unrelated ordinary words\n');
@@ -433,16 +419,16 @@ describe('retrieveFileExcerpts', () => {
 describe('excerpt cache', () => {
   it('reuses the cached chunks when the file is unchanged between calls', async () => {
     await retrieveFileExcerpts(['guide.txt'], 'gamma', fixtureDir);
-    const readsAfterFirst = fakeFs.readFile.mock.calls.length;
+    const readsAfterFirst = mockFs.readFile.mock.calls.length;
 
     await retrieveFileExcerpts(['guide.txt'], 'gamma', fixtureDir);
 
-    expect(fakeFs.readFile.mock.calls.length).toBe(readsAfterFirst);
+    expect(mockFs.readFile.mock.calls.length).toBe(readsAfterFirst);
   });
 
   it('re-reads a file after it changed on disk', async () => {
     await retrieveFileExcerpts(['guide.txt'], 'gamma', fixtureDir);
-    await fakeFs.writeFile(
+    await mockFs.writeFile(
       `${fixtureDir}/guide.txt`,
       'alpha intro\nbeta details\ngamma summary\ndelta epilogue'
     );
@@ -458,11 +444,11 @@ describe('excerpt cache', () => {
 
   it('re-reads a file that was deleted and recreated', async () => {
     await retrieveFileExcerpts(['guide.txt'], 'gamma', fixtureDir);
-    fakeFs.files.delete(`${fixtureDir}/guide.txt`);
+    mockFs.files.delete(`${fixtureDir}/guide.txt`);
     expect(
       await retrieveFileExcerpts(['guide.txt'], 'gamma', fixtureDir)
     ).toBeUndefined();
-    await fakeFs.writeFile(
+    await mockFs.writeFile(
       `${fixtureDir}/guide.txt`,
       'alpha intro\nbeta details\ngamma summary\nzeta finale'
     );
@@ -483,11 +469,11 @@ describe('excerpt cache', () => {
     );
 
     await primeFileExcerptCache(names, 'eviction marker', fixtureDir);
-    const readsAfterWarmup = fakeFs.readFile.mock.calls.length;
+    const readsAfterWarmup = mockFs.readFile.mock.calls.length;
 
     await retrieveFileExcerpts(['evict-0.txt'], 'eviction marker', fixtureDir);
 
-    expect(fakeFs.readFile.mock.calls.length).toBe(readsAfterWarmup + 1);
+    expect(mockFs.readFile.mock.calls.length).toBe(readsAfterWarmup + 1);
   });
 
   it('keeps a recently used entry over an untouched older one', async () => {
@@ -497,7 +483,7 @@ describe('excerpt cache', () => {
     );
 
     await primeFileExcerptCache(names, 'eviction marker', fixtureDir);
-    const readsAfterWarmup = fakeFs.readFile.mock.calls.length;
+    const readsAfterWarmup = mockFs.readFile.mock.calls.length;
 
     await retrieveFileExcerpts(['evict-0.txt'], 'eviction marker', fixtureDir);
 
@@ -507,9 +493,9 @@ describe('excerpt cache', () => {
       'eviction marker',
       fixtureDir
     );
-    expect(fakeFs.readFile.mock.calls.length).toBe(readsAfterWarmup + 1);
+    expect(mockFs.readFile.mock.calls.length).toBe(readsAfterWarmup + 1);
 
     await retrieveFileExcerpts(['evict-0.txt'], 'eviction marker', fixtureDir);
-    expect(fakeFs.readFile.mock.calls.length).toBe(readsAfterWarmup + 1);
+    expect(mockFs.readFile.mock.calls.length).toBe(readsAfterWarmup + 1);
   });
 });

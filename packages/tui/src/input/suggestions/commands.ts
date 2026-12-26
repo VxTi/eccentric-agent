@@ -11,9 +11,6 @@ import {
   type StatefulAgentSkill,
   getModelCatalog,
   requestAppView,
-  emitMessage,
-  emitResponseTokensEvent,
-  emitContextUsageEvent,
   requestUserInput,
 } from '@eccentric-agent/core';
 import type { Suggestion } from './types';
@@ -65,7 +62,7 @@ export function getCommandSuggestions(agent: Agent): Suggestion[] {
 
 export function openEffortMenu(agent: Agent) {
   void requestUserInput({
-    session: agent,
+    session: agent.session,
     title: 'Reasoning effort',
     description:
       'Select the reasoning effort level to use for subsequent requests.',
@@ -82,7 +79,7 @@ export function openEffortMenu(agent: Agent) {
     }
 
     agent.setConfigValue(ConfigKey.REASONING_EFFORT, result.value);
-    emitMessage(agent, {
+    agent.session.eventEmitter.emitMessage({
       type: MessageType.GENERIC,
       content: `Reasoning effort set to \`${result.value}\``,
     });
@@ -91,7 +88,7 @@ export function openEffortMenu(agent: Agent) {
 
 export function openModelMenu(agent: Agent) {
   void requestUserInput({
-    session: agent,
+    session: agent.session,
     title: 'Model',
     description: 'Select the model to use for subsequent requests.',
     options: getModelCatalog().map(model => ({
@@ -108,7 +105,7 @@ export function openModelMenu(agent: Agent) {
       return;
     }
     agent.model = result.value;
-    emitMessage(agent, {
+    agent.session.eventEmitter.emitMessage({
       type: MessageType.GENERIC,
       // A catalog entry's `id` is a provider model-id string, though the
       // `LanguageModel` union also admits model instances.
@@ -129,8 +126,10 @@ export async function processCommand(command: string, agent: Agent) {
     case Command.CLEAR: {
       agent.clear();
       dispatch(clearMessages());
-      emitResponseTokensEvent(agent, { output: 0, reset: true });
-      emitContextUsageEvent(agent, { input: 0, output: 0 });
+      // Cleared context: the ↓ total resets and the occupancy snapshot drops
+      // to zero.
+      agent.session.eventEmitter.emitResponseTokens({ output: 0, reset: true });
+      agent.session.eventEmitter.emitContextUsage({ input: 0, output: 0 });
       break;
     }
     case Command.COMPACT:
@@ -160,7 +159,7 @@ export async function processCommand(command: string, agent: Agent) {
       break;
     }
     case Command.SYSTEM_PROMPT:
-      emitMessage(agent, {
+      agent.session.eventEmitter.emitMessage({
         type: MessageType.GENERIC,
         content: `Here is the system prompt:\n\n${await agent.getSystemPrompt()}`,
       });
@@ -171,7 +170,7 @@ export async function processCommand(command: string, agent: Agent) {
       );
 
       if (isNil(skill)) {
-        emitMessage(agent, {
+        agent.session.eventEmitter.emitMessage({
           type: MessageType.ASSISTANT,
           content: `Unable to load skill \`${command}\``,
         });
@@ -179,13 +178,13 @@ export async function processCommand(command: string, agent: Agent) {
       }
       if (isActiveSkill(skill)) {
         agent.deactivateSkill(skill.name);
-        emitMessage(agent, {
+        agent.session.eventEmitter.emitMessage({
           type: MessageType.ASSISTANT,
           content: `Deactivated skill \`${command}\``,
         });
         return;
       }
-      emitMessage(agent, {
+      agent.session.eventEmitter.emitMessage({
         type: MessageType.ASSISTANT,
         content: `Using skill \`${command}\``,
       });

@@ -1,21 +1,22 @@
 import type { ToolSet } from 'ai';
 import * as z from 'zod';
+import type { Modality } from '../models/types';
+import type { Session } from '../session/session';
 import { Result } from '@eccentric-agent/utils';
-import { type Modality } from '../models/types';
 import { Notifier, type NotifierChannel } from '../events/notifier';
-import type { SessionRef } from '../session';
 import type { ToolExecutionResult } from '../tools/common';
 import {
   createTool,
   type IToolDefinition,
   type SomeTool,
 } from '../tools/tool-definition';
+import { mockSession } from './session-fixtures';
 
 /** Notifier whose `subscribe` also records every subscribed message. */
 export class RecordingNotifier extends Notifier {
   public readonly messages: unknown[] = [];
 
-  constructor(session: SessionRef = { sessionId: 'test-session' }) {
+  constructor(session: Session = mockSession()) {
     super(session);
   }
 

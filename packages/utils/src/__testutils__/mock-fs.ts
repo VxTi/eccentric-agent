@@ -7,7 +7,7 @@ const directories = new Set<string>();
 const mutationTimestamps = new Map<string, number>();
 let mutationCounter = 0;
 
-interface FakeDirent {
+interface MockDirent {
   name: string;
   parentPath: string;
   isFile(): boolean;
@@ -29,7 +29,7 @@ function parentDirectory(filePath: string): string {
   return parent.length === 0 ? '/' : parent;
 }
 
-function fakeDirent(nodePath: string): FakeDirent {
+function mockDirent(nodePath: string): MockDirent {
   const isFile = files.has(nodePath);
   const lastSlash = nodePath.lastIndexOf('/');
   return {
@@ -85,7 +85,7 @@ function statImpl(filePath: string): Promise<{
 function readdirImpl(
   dirPath: string,
   options?: { withFileTypes?: boolean; recursive?: boolean }
-): string[] | FakeDirent[] {
+): string[] | MockDirent[] {
   const withFileTypes = options?.withFileTypes ?? false;
   const recursive = options?.recursive ?? false;
   const prefix = dirPath.endsWith('/') ? dirPath : `${dirPath}/`;
@@ -106,13 +106,13 @@ function readdirImpl(
       const relative = nodePath.slice(prefix.length);
       return recursive || !relative.includes('/');
     })
-    .map(fakeDirent)
+    .map(mockDirent)
     .sort((a, b) => a.name.localeCompare(b.name));
   return withFileTypes ? entries : entries.map(entry => entry.name);
 }
 
-function readdirSyncImpl(dirPath: string): string[] | FakeDirent[] {
-  return fakeFs.readdir(dirPath);
+function readdirSyncImpl(dirPath: string): string[] | MockDirent[] {
+  return mockFs.readdir(dirPath);
 }
 
 function writeFileSyncImpl(filePath: string, content: string): void {
@@ -162,7 +162,7 @@ function writeFileImpl(filePath: string, content: string): Promise<void> {
   return Promise.resolve();
 }
 
-export const fakeFs = {
+export const mockFs = {
   files,
   directories,
   existsSync: vi.fn(existsSyncImpl),
@@ -180,7 +180,7 @@ export const fakeFs = {
   writeFile: vi.fn(writeFileImpl),
 };
 
-export function resetFakeFs(): void {
+export function resetMockFs(): void {
   files.clear();
   directories.clear();
   mutationTimestamps.clear();
@@ -188,57 +188,62 @@ export function resetFakeFs(): void {
 }
 
 function restoreDefaultImplementations(): void {
-  fakeFs.existsSync.mockImplementation(existsSyncImpl);
-  fakeFs.glob.mockReset().mockReturnValue([]);
-  fakeFs.readFileSync.mockImplementation(readFileSyncImpl);
-  fakeFs.access.mockImplementation(accessImpl);
-  fakeFs.stat.mockImplementation(statImpl);
-  fakeFs.readdir.mockImplementation(readdirImpl);
-  fakeFs.readdirSync.mockImplementation(readdirSyncImpl);
-  fakeFs.writeFileSync.mockImplementation(writeFileSyncImpl);
-  fakeFs.appendFileSync.mockImplementation(appendFileSyncImpl);
-  fakeFs.mkdirSync.mockImplementation(mkdirSyncImpl);
-  fakeFs.mkdir.mockImplementation(mkdirImpl);
-  fakeFs.readFile.mockImplementation(readFileImpl);
-  fakeFs.writeFile.mockImplementation(writeFileImpl);
+  mockFs.existsSync.mockImplementation(existsSyncImpl);
+  mockFs.glob.mockReset().mockReturnValue([]);
+  mockFs.readFileSync.mockImplementation(readFileSyncImpl);
+  mockFs.access.mockImplementation(accessImpl);
+  mockFs.stat.mockImplementation(statImpl);
+  mockFs.readdir.mockImplementation(readdirImpl);
+  mockFs.readdirSync.mockImplementation(readdirSyncImpl);
+  mockFs.writeFileSync.mockImplementation(writeFileSyncImpl);
+  mockFs.appendFileSync.mockImplementation(appendFileSyncImpl);
+  mockFs.mkdirSync.mockImplementation(mkdirSyncImpl);
+  mockFs.mkdir.mockImplementation(mkdirImpl);
+  mockFs.readFile.mockImplementation(readFileImpl);
+  mockFs.writeFile.mockImplementation(writeFileImpl);
 }
 
-export function fakeNodeFsModule(actual: typeof NodeFs): unknown {
+export function mockNodeFsModule(actual: typeof NodeFs): unknown {
+  const promises = {
+    ...mockNodeFsPromisesModule(actual.promises),
+    glob: mockFs.glob,
+  };
   return {
     ...actual,
-    existsSync: fakeFs.existsSync,
-    readFileSync: fakeFs.readFileSync,
-    writeFileSync: fakeFs.writeFileSync,
-    appendFileSync: fakeFs.appendFileSync,
-    mkdirSync: fakeFs.mkdirSync,
-    readdirSync: fakeFs.readdirSync,
+    existsSync: mockFs.existsSync,
+    readFileSync: mockFs.readFileSync,
+    writeFileSync: mockFs.writeFileSync,
+    appendFileSync: mockFs.appendFileSync,
+    mkdirSync: mockFs.mkdirSync,
+    readdirSync: mockFs.readdirSync,
+    promises,
     default: {
       ...actual,
-      existsSync: fakeFs.existsSync,
-      readFileSync: fakeFs.readFileSync,
-      writeFileSync: fakeFs.writeFileSync,
-      appendFileSync: fakeFs.appendFileSync,
-      mkdirSync: fakeFs.mkdirSync,
-      readdirSync: fakeFs.readdirSync,
+      existsSync: mockFs.existsSync,
+      readFileSync: mockFs.readFileSync,
+      writeFileSync: mockFs.writeFileSync,
+      appendFileSync: mockFs.appendFileSync,
+      mkdirSync: mockFs.mkdirSync,
+      readdirSync: mockFs.readdirSync,
       promises: {
         ...actual.promises,
-        glob: fakeFs.glob,
-        readdir: fakeFs.readdir,
+        glob: mockFs.glob,
+        readdir: mockFs.readdir,
       },
     },
   };
 }
 
-export function fakeNodeFsPromisesModule(
+export function mockNodeFsPromisesModule(
   actual: typeof NodeFsPromises
 ): Record<string, unknown> {
   const overrides = {
-    access: fakeFs.access,
-    mkdir: fakeFs.mkdir,
-    readdir: fakeFs.readdir,
-    readFile: fakeFs.readFile,
-    stat: fakeFs.stat,
-    writeFile: fakeFs.writeFile,
+    access: mockFs.access,
+    mkdir: mockFs.mkdir,
+    readdir: mockFs.readdir,
+    readFile: mockFs.readFile,
+    stat: mockFs.stat,
+    writeFile: mockFs.writeFile,
   };
   return { ...actual, ...overrides, default: { ...actual, ...overrides } };
 }

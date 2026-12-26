@@ -1,4 +1,4 @@
-import type { SessionRef } from '../session';
+import type { Session } from '../session/session';
 
 type NotifierFn<T> = (arg: T) => any;
 type InterceptorFn<T> = (args: T) => T;
@@ -7,7 +7,7 @@ export class NotifierChannel<T> {
   constructor(
     public readonly channelId: string,
     /** The session this channel belongs to; emissions through it carry it. */
-    public readonly session: SessionRef,
+    public readonly session: Session,
     private readonly notifier: NotifierFn<T>,
     private readonly interceptors: InterceptorFn<T>[] = []
   ) {
@@ -34,7 +34,7 @@ export class NotifierChannel<T> {
 
 export class Notifier {
   constructor(
-    private readonly session: SessionRef,
+    private readonly session: Session,
     private readonly channels: Map<string, NotifierChannel<any>> = new Map()
   ) {}
 

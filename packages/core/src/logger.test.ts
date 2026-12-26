@@ -10,13 +10,23 @@ import {
 import {
   getApplicationLogFilePath,
   getSessionLogFilePath,
+  resetApplicationDirectoryCache,
 } from '@eccentric-agent/core';
-import { fakeFs } from '@eccentric-agent/utils/__testutils__/fake-fs';
-import { log, logSession } from './logger';
+import {
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
+import { createGlobalLogger, createSessionLogger } from './logger';
 
 let stderr: MockInstance<typeof process.stderr.write>;
 
 beforeEach(() => {
+  // The stderr-fallback tests poison `appendFileSync` with a throwing mock;
+  // the reset restores the default implementations between tests.
+  resetMockFs();
+  // The reset also clears the mock directories, so the cached application
+  // directory must be re-created on next use.
+  resetApplicationDirectoryCache();
   stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2025-06-01T12:34:56.789Z'));
@@ -27,12 +37,13 @@ afterEach(() => {
 });
 
 function logFileContent(): string {
-  return fakeFs.files.get(getApplicationLogFilePath()) ?? '';
+  return mockFs.files.get(getApplicationLogFilePath()) ?? '';
 }
 
-describe('log', () => {
+describe('createGlobalLogger', () => {
   it('appends a single ISO-timestamped line to the application log file', () => {
-    log('initialize');
+    const logger = createGlobalLogger();
+    logger.log('initialize');
 
     expect(logFileContent()).toBe('2025-06-01T12:34:56.789Z initialize\n');
   });
@@ -48,15 +59,17 @@ describe('log', () => {
   `(
     'appends "<timestamp> $rendered" for fields $fields',
     ({ fields, rendered }) => {
-      log('event', ...fields);
+      const logger = createGlobalLogger();
+      logger.log('event', ...fields);
 
       expect(logFileContent()).toBe(`2025-06-01T12:34:56.789Z ${rendered}\n`);
     }
   );
 
   it('appends across calls without truncating earlier lines', () => {
-    log('first');
-    log('second');
+    const logger = createGlobalLogger();
+    logger.log('first');
+    logger.log('second');
 
     expect(logFileContent()).toBe(
       '2025-06-01T12:34:56.789Z first\n2025-06-01T12:34:56.789Z second\n'
@@ -64,11 +77,12 @@ describe('log', () => {
   });
 
   it('falls back to stderr when the log file cannot be written', () => {
-    fakeFs.appendFileSync.mockImplementation(() => {
+    mockFs.appendFileSync.mockImplementation(() => {
       throw new Error('EACCES');
     });
+    const logger = createGlobalLogger();
 
-    log('event', 'a', 1);
+    logger.log('event', 'a', 1);
 
     expect(stderr).toHaveBeenCalledExactlyOnceWith(
       '2025-06-01T12:34:56.789Z event a=1\n'
@@ -76,42 +90,48 @@ describe('log', () => {
   });
 
   it('does not throw when both channels fail', () => {
-    fakeFs.appendFileSync.mockImplementation(() => {
+    mockFs.appendFileSync.mockImplementation(() => {
       throw new Error('EACCES');
     });
     stderr.mockImplementation(() => {
       throw new Error('EPIPE');
     });
+    const logger = createGlobalLogger();
 
-    expect(() => log('event', 'a', 1)).not.toThrow();
+    expect(() => logger.log('event', 'a', 1)).not.toThrow();
   });
 
   it('does not throw on a non-serializable field value', () => {
-    expect(() => log('event', 'n', 1n)).not.toThrow();
+    const logger = createGlobalLogger();
+
+    expect(() => logger.log('event', 'n', 1n)).not.toThrow();
   });
 });
 
-describe('logSession', () => {
+describe('createSessionLogger', () => {
   it('appends to the log file under sessions/<sessionId>', () => {
-    logSession('session-1', 'session/prompt', 'blocks', 1);
+    const logger = createSessionLogger('session-1');
+    logger.log('session/prompt', 'blocks', 1);
 
-    expect(fakeFs.files.get(getSessionLogFilePath('session-1'))).toBe(
+    expect(mockFs.files.get(getSessionLogFilePath('session-1'))).toBe(
       '2025-06-01T12:34:56.789Z session/prompt blocks=1\n'
     );
   });
 
   it('does not write to the application log file', () => {
-    logSession('session-1', 'session/prompt');
+    const logger = createSessionLogger('session-1');
+    logger.log('session/prompt');
 
     expect(logFileContent()).toBe('');
   });
 
   it('falls back to stderr when the session log file cannot be written', () => {
-    fakeFs.appendFileSync.mockImplementation(() => {
+    mockFs.appendFileSync.mockImplementation(() => {
       throw new Error('EACCES');
     });
+    const logger = createSessionLogger('session-1');
 
-    logSession('session-1', 'event', 'a', 1);
+    logger.log('event', 'a', 1);
 
     expect(stderr).toHaveBeenCalledExactlyOnceWith(
       '2025-06-01T12:34:56.789Z event a=1\n'
@@ -119,13 +139,14 @@ describe('logSession', () => {
   });
 
   it('does not throw when both channels fail', () => {
-    fakeFs.appendFileSync.mockImplementation(() => {
+    mockFs.appendFileSync.mockImplementation(() => {
       throw new Error('EACCES');
     });
     stderr.mockImplementation(() => {
       throw new Error('EPIPE');
     });
+    const logger = createSessionLogger('session-1');
 
-    expect(() => logSession('session-1', 'event')).not.toThrow();
+    expect(() => logger.log('event')).not.toThrow();
   });
 });

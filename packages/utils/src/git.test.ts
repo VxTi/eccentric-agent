@@ -3,6 +3,7 @@ import {
   getChangedFiles,
   getCurrentBranch,
   getGitInfo,
+  getRepoRoot,
   getTrackedFiles,
   getWorkingTreeDiff,
 } from './git';
@@ -121,19 +122,36 @@ describe('getGitInfo', () => {
 });
 
 describe('getTrackedFiles', () => {
-  it('returns the set of tracked files listed by git ls-files', async () => {
-    respondWith({
-      'git ls-files -- src/a.ts src/b.ts': 'src/a.ts\nsrc/b.ts\nsrc/b.ts\n\n',
-    });
+  // `:(top)` pins the pathspecs to the repository root and `--full-name`
+  // makes the output repo-relative, so the query behaves identically no
+  // matter which subdirectory of the repo it runs from.
+  const lsFilesCommand =
+    "git ls-files --full-name -- ':(top)src/a.ts' ':(top)src/b.ts'";
 
-    const result = await getTrackedFiles('/repo', ['src/a.ts', 'src/b.ts']);
+  it('matches repo-root-relative paths regardless of the run directory', async () => {
+    respondWith({ [lsFilesCommand]: 'src/a.ts\nsrc/b.ts\nsrc/b.ts\n\n' });
+
+    const result = await getTrackedFiles('/repo/sub', ['src/a.ts', 'src/b.ts']);
 
     expect(result).toEqual(new Set(['src/a.ts', 'src/b.ts']));
     expect(execMock).toHaveBeenCalledWith(
-      'git ls-files -- src/a.ts src/b.ts',
-      expect.objectContaining({ cwd: '/repo', timeout: 2000 }),
+      lsFilesCommand,
+      expect.objectContaining({ cwd: '/repo/sub', timeout: 2000 }),
       expect.any(Function)
     );
+  });
+
+  it('quotes pathspecs so paths with spaces or apostrophes survive the shell', async () => {
+    const quoted =
+      "git ls-files --full-name -- ':(top)src/my file.ts' ':(top)src/it'\\''s.ts'";
+    respondWith({ [quoted]: 'src/my file.ts\n' });
+
+    const result = await getTrackedFiles('/repo', [
+      'src/my file.ts',
+      "src/it's.ts",
+    ]);
+
+    expect(result).toEqual(new Set(['src/my file.ts']));
   });
 
   it('returns an empty set without calling git for an empty file list', async () => {
@@ -147,6 +165,25 @@ describe('getTrackedFiles', () => {
     await expect(getTrackedFiles('/repo', ['src/a.ts'])).rejects.toThrow(
       'not a git repository'
     );
+  });
+});
+
+describe('getRepoRoot', () => {
+  it('returns the trimmed repository root for a subdirectory cwd', async () => {
+    respondWith({ 'git rev-parse --show-toplevel': '/repo\n' });
+
+    await expect(getRepoRoot('/repo/sub')).resolves.toBe('/repo');
+    expect(execMock).toHaveBeenCalledWith(
+      'git rev-parse --show-toplevel',
+      expect.objectContaining({ cwd: '/repo/sub' }),
+      expect.any(Function)
+    );
+  });
+
+  it('rejects when git fails', async () => {
+    respondWithFailure(new Error('not a git repository'));
+
+    await expect(getRepoRoot('/repo')).rejects.toThrow('not a git repository');
   });
 });
 
@@ -178,7 +215,8 @@ describe('getWorkingTreeDiff', () => {
 
 describe('getChangedFiles', () => {
   const diffCommand = 'git diff HEAD --name-only --no-color';
-  const untrackedCommand = 'git ls-files --others --exclude-standard';
+  const untrackedCommand =
+    'git ls-files --others --exclude-standard --full-name';
 
   it('returns tracked-changed files followed by untracked files', async () => {
     respondWith({
@@ -258,7 +296,7 @@ describe('getChangedFiles', () => {
     respondWith({ [diffCommand]: 'src/a.ts\n' });
 
     await expect(getChangedFiles('/repo')).rejects.toThrow(
-      'unexpected command: git ls-files --others --exclude-standard'
+      'unexpected command: git ls-files --others --exclude-standard --full-name'
     );
 
     respondWithFailure(new Error('not a git repository'));

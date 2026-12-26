@@ -2,9 +2,9 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessageType } from '@eccentric-agent/utils';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { Agent } from './agent';
 import { EventName, eventOn, type AgentMessageEvent } from './events';
 
@@ -17,15 +17,15 @@ vi.mock('./config/discovery', () => ({
 }));
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
   // A mismatched skill directory makes `loadSkills` emit on the global bus,
   // which is the emission under test.
   testCwds.forEach(cwd => {
     const skillsRoot = `/skills-for-${cwd}`;
-    fakeFs.directories.add(skillsRoot);
+    mockFs.directories.add(skillsRoot);
     const mismatchedDir = path.join(skillsRoot, 'wrong-dir');
-    fakeFs.directories.add(mismatchedDir);
-    fakeFs.files.set(
+    mockFs.directories.add(mismatchedDir);
+    mockFs.files.set(
       path.join(mismatchedDir, 'SKILL.md'),
       '---\nname: other-name\ndescription: Mismatched\n---\nBody.'
     );

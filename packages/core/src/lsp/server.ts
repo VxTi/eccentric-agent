@@ -119,7 +119,7 @@ interface TrackedDocument {
 }
 
 // The slice of ChildProcess behaviour the server actually uses. Kept structural
-// so a process fake in tests satisfies it without casts.
+// so a process mock in tests satisfies it without casts.
 interface LspServerProcess {
   readonly stdin: {
     write(chunk: Buffer): unknown;

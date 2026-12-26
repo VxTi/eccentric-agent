@@ -2,24 +2,40 @@ import { appendFileSync } from 'node:fs';
 import {
   getApplicationLogFilePath,
   getSessionLogFilePath,
-} from '@eccentric-agent/core';
+} from './app-directory';
 
-/**
- * One-line diagnostics into the application log file. stdout carries the ACP
- * JSON-RPC protocol, so nothing may ever write there; when a log file is
- * unavailable, stderr is the fallback channel.
- */
-export function log(message: string, ...fields: ReadonlyArray<unknown>): void {
-  write(getApplicationLogFilePath, message, fields);
+export interface Logger {
+  log(message: string, ...fields: ReadonlyArray<unknown>): void;
 }
 
-/** Session-scoped diagnostics into `sessions/<sessionId>/session.log`. */
-export function logSession(
-  sessionId: string,
-  message: string,
-  ...fields: ReadonlyArray<unknown>
-): void {
-  write(() => getSessionLogFilePath(sessionId), message, fields);
+export class SessionLogger implements Logger {
+  constructor(private readonly sessionId: string) {}
+
+  public log(message: string, ...fields: ReadonlyArray<unknown>): void {
+    write(() => getSessionLogFilePath(this.sessionId), message, fields);
+  }
+
+  public static logTo(
+    sessionId: string,
+    message: string,
+    ...fields: ReadonlyArray<unknown>
+  ): void {
+    write(() => getSessionLogFilePath(sessionId), message, fields);
+  }
+}
+
+export class GlobalLogger implements Logger {
+  public log(message: string, ...fields: ReadonlyArray<unknown>): void {
+    write(getApplicationLogFilePath, message, fields);
+  }
+}
+
+export function createSessionLogger(sessionId: string): Logger {
+  return new SessionLogger(sessionId);
+}
+
+export function createGlobalLogger(): Logger {
+  return new GlobalLogger();
 }
 
 function write(

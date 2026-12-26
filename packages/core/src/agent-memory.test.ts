@@ -1,8 +1,8 @@
 import { createAgent } from './__testutils__/agent-fixtures';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentMemory } from './agent-memory';
 import { ConfigScope } from './config/types';
@@ -38,19 +38,12 @@ vi.mock('./config/discovery', async () => {
   };
 });
 
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
 const memoryCwd = '/project';
 const memoryDir = '/memory-test';
 const userMemoryDir = '/user-memory-test';
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
 });
 
 describe('AgentMemory', () => {
@@ -96,12 +89,12 @@ describe('AgentMemory', () => {
       summary: 'Use hexagonal design',
     });
 
-    expect(fakeFs.mkdir).toHaveBeenCalledWith(
+    expect(mockFs.mkdir).toHaveBeenCalledWith(
       `${memoryDir}/.agents`,
       expect.objectContaining({ recursive: true })
     );
-    expect(fakeFs.files.get(filePath)).toContain('Architecture');
-    expect(fakeFs.files.get(filePath)).toContain('Use hexagonal design');
+    expect(mockFs.files.get(filePath)).toContain('Architecture');
+    expect(mockFs.files.get(filePath)).toContain('Use hexagonal design');
   });
 
   it('loads previously saved memories when constructed on the same file path', async () => {
@@ -138,30 +131,30 @@ describe('AgentMemory', () => {
 
   it('updates a memory whose summary contains colons instead of duplicating it', async () => {
     const filePath = `${memoryDir}/.agents/MEMORY.md`;
-    fakeFs.files.set(
+    mockFs.files.set(
       filePath,
-      '# Memory\n\n- Fake fs: use it: standing instruction for all tests\n'
+      '# Memory\n\n- Mock fs: use it: standing instruction for all tests\n'
     );
 
     const memory = new AgentMemory(memoryCwd);
     await memory.load(filePath);
     await memory.save({
-      title: 'Fake fs',
+      title: 'Mock fs',
       summary: 'use it: updated instruction',
     });
 
     expect(memory.memories).toEqual([
-      { title: 'Fake fs', summary: 'use it: updated instruction' },
+      { title: 'Mock fs', summary: 'use it: updated instruction' },
     ]);
-    const content = fakeFs.files.get(filePath);
-    expect(content?.match(/^- Fake fs:/gm)).toHaveLength(1);
+    const content = mockFs.files.get(filePath);
+    expect(content?.match(/^- Mock fs:/gm)).toHaveLength(1);
     expect(content).toContain('updated instruction');
     expect(content).not.toContain('standing instruction');
   });
 
   it('skips malformed lines and parses valid memory lines', async () => {
     const filePath = `${memoryDir}/.agents/MEMORY.md`;
-    fakeFs.files.set(
+    mockFs.files.set(
       filePath,
       '# Memory\n\n- A: one\ngarbage line\n- B: two\n'
     );
@@ -184,11 +177,11 @@ describe('AgentMemory across config levels', () => {
   });
 
   it('aggregates user-level and project-level memories', async () => {
-    fakeFs.files.set(
+    mockFs.files.set(
       `${userMemoryDir}/MEMORY.md`,
       '# Memory\n\n- Global: yes\n'
     );
-    fakeFs.files.set(
+    mockFs.files.set(
       `${memoryDir}/MEMORY.md`,
       '# Memory\n\n- Local: also yes\n'
     );
@@ -203,11 +196,11 @@ describe('AgentMemory across config levels', () => {
   });
 
   it('a project memory replaces a user memory with the same title', async () => {
-    fakeFs.files.set(
+    mockFs.files.set(
       `${userMemoryDir}/MEMORY.md`,
       '# Memory\n\n- Dup: user version\n'
     );
-    fakeFs.files.set(
+    mockFs.files.set(
       `${memoryDir}/MEMORY.md`,
       '# Memory\n\n- Dup: project version\n'
     );
@@ -221,7 +214,7 @@ describe('AgentMemory across config levels', () => {
   });
 
   it('a user-scoped save writes only the user file', async () => {
-    fakeFs.files.set(`${memoryDir}/MEMORY.md`, '# Memory\n\n- Local: kept\n');
+    mockFs.files.set(`${memoryDir}/MEMORY.md`, '# Memory\n\n- Local: kept\n');
 
     const memory = new AgentMemory(memoryCwd);
     await memory.load();
@@ -230,14 +223,14 @@ describe('AgentMemory across config levels', () => {
       { scope: ConfigScope.USER }
     );
 
-    expect(fakeFs.files.get(`${userMemoryDir}/MEMORY.md`)).toContain('Global');
-    expect(fakeFs.files.get(`${memoryDir}/MEMORY.md`)).toBe(
+    expect(mockFs.files.get(`${userMemoryDir}/MEMORY.md`)).toContain('Global');
+    expect(mockFs.files.get(`${memoryDir}/MEMORY.md`)).toBe(
       '# Memory\n\n- Local: kept\n'
     );
   });
 
   it('a project-scoped save does not copy user memories into the project file', async () => {
-    fakeFs.files.set(
+    mockFs.files.set(
       `${userMemoryDir}/MEMORY.md`,
       '# Memory\n\n- Global: yes\n'
     );
@@ -246,13 +239,13 @@ describe('AgentMemory across config levels', () => {
     await memory.load();
     await memory.save({ title: 'Local', summary: 'project only' });
 
-    const projectContent = fakeFs.files.get(`${memoryDir}/MEMORY.md`);
+    const projectContent = mockFs.files.get(`${memoryDir}/MEMORY.md`);
     expect(projectContent).toContain('Local');
     expect(projectContent).not.toContain('Global');
   });
 
   it('updating a memory to the user scope removes it from the project file', async () => {
-    fakeFs.files.set(
+    mockFs.files.set(
       `${memoryDir}/MEMORY.md`,
       '# Memory\n\n- Local: stale summary\n- Other: kept\n'
     );
@@ -264,16 +257,16 @@ describe('AgentMemory across config levels', () => {
       { scope: ConfigScope.USER }
     );
 
-    expect(fakeFs.files.get(`${userMemoryDir}/MEMORY.md`)).toContain(
+    expect(mockFs.files.get(`${userMemoryDir}/MEMORY.md`)).toContain(
       'fresh summary'
     );
-    const projectContent = fakeFs.files.get(`${memoryDir}/MEMORY.md`);
+    const projectContent = mockFs.files.get(`${memoryDir}/MEMORY.md`);
     expect(projectContent).not.toContain('Local');
     expect(projectContent).toContain('Other: kept');
   });
 
   it('updating a memory to the project scope removes it from the user file', async () => {
-    fakeFs.files.set(
+    mockFs.files.set(
       `${userMemoryDir}/MEMORY.md`,
       '# Memory\n\n- Global: stale summary\n- Other: kept\n'
     );
@@ -282,10 +275,10 @@ describe('AgentMemory across config levels', () => {
     await memory.load();
     await memory.save({ title: 'Global', summary: 'fresh summary' });
 
-    expect(fakeFs.files.get(`${memoryDir}/MEMORY.md`)).toContain(
+    expect(mockFs.files.get(`${memoryDir}/MEMORY.md`)).toContain(
       'fresh summary'
     );
-    const userContent = fakeFs.files.get(`${userMemoryDir}/MEMORY.md`);
+    const userContent = mockFs.files.get(`${userMemoryDir}/MEMORY.md`);
     expect(userContent).not.toContain('Global');
     expect(userContent).toContain('Other: kept');
   });
@@ -296,7 +289,7 @@ describe('AgentMemory across config levels', () => {
     await memory.save({ title: 'T', summary: 'old' });
     await memory.save({ title: 'T', summary: 'new' });
 
-    const content = fakeFs.files.get(`${memoryDir}/MEMORY.md`);
+    const content = mockFs.files.get(`${memoryDir}/MEMORY.md`);
     expect(content).toContain('T: new');
     expect(content).not.toContain('old');
     expect(content?.match(/^- T:/gm)).toHaveLength(1);
@@ -310,7 +303,7 @@ describe('AgentMemory across config levels', () => {
       { scope: ConfigScope.USER }
     );
 
-    expect(fakeFs.files.get(`${userMemoryDir}/MEMORY.md`)).toContain(
+    expect(mockFs.files.get(`${userMemoryDir}/MEMORY.md`)).toContain(
       'first global memory'
     );
   });
@@ -353,7 +346,7 @@ describe('Agent.memory', () => {
       summary: 'survives restarts',
     });
 
-    const content = fakeFs.files.get(`${configDir}/MEMORY.md`);
+    const content = mockFs.files.get(`${configDir}/MEMORY.md`);
     expect(content).toContain('Persisted');
   });
 });
