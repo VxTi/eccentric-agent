@@ -1,5 +1,5 @@
 import type { ModelDefinition } from './models';
-import type { SessionId } from './session/session';
+import { type SessionId } from './session/common';
 import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
 import type { SkillName } from './skills/model';
 import {

@@ -1,11 +1,10 @@
+import type { SessionId } from './common';
+import { v7 as uuid } from 'uuid';
 import { createSessionLogger, type Logger } from '../logger';
 import {
   createSessionEventEmitter,
   type SessionEventEmitter,
 } from './session-event-emitter';
-import { v7 as uuid } from 'uuid';
-
-export type SessionId = string & { readonly __tag: unique symbol };
 
 interface SessionProps {
   sessionId?: SessionId;
@@ -14,7 +13,7 @@ interface SessionProps {
 }
 
 export function createSessionId(id?: SessionId): SessionId {
-  return id ?? (uuid() as SessionId);
+  return id ?? <SessionId>uuid();
 }
 
 /** One conversation's identity and lifetime: a stable `id` its emissions are

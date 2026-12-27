@@ -1,5 +1,5 @@
 import type { NonEmptyArray } from '@vxti/typed';
-import type { SessionId } from '../session/session';
+import { type SessionId } from '../session/common';
 import type { AppView } from '../types/ui';
 import type { Message } from '@eccentric-agent/utils';
 

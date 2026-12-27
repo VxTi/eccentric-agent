@@ -21,12 +21,9 @@ import {
   type UserInputRequest,
 } from '../events';
 import { requestUserInput } from '../events';
+import { type SessionId } from '../session/common';
 import type { AgentSkill, StatefulAgentSkill } from '../skills/model';
-import {
-  createSessionId,
-  type Session,
-  type SessionId,
-} from '../session/session';
+import { createSessionId, type Session } from '../session/session';
 import type { StreamMessageDelta } from '../stream-blocks';
 import type { ToolSelectionOption } from '../tools';
 // Deep import: this fixture is itself part of vi.mock module graphs, so it

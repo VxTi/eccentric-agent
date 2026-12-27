@@ -7,7 +7,7 @@ import {
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { Agent } from './agent';
 import { EventName, eventOn, type AgentMessageEvent } from './events';
-import { type SessionId } from './session/session';
+import { type SessionId } from './session/common';
 
 const testCwds = ['/project-a', '/project-b'];
 

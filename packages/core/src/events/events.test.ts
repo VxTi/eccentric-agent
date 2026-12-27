@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { MessageType } from '@eccentric-agent/utils';
-import type { SessionId } from '../session/session';
+import { type SessionId } from '../session/common';
 import { AppView } from '../types/ui';
 import {
   type AgentMessageEvent,

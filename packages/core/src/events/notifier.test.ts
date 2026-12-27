@@ -1,5 +1,5 @@
 import { describe, it, vi, expect } from 'vitest';
-import type { SessionId } from '../session/session';
+import { type SessionId } from '../session/common';
 import { Notifier } from './notifier';
 import { mockSession } from '../__testutils__';
 

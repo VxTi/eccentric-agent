@@ -9,7 +9,7 @@ import {
   eventOn,
   type SubagentStateChangeEventDetails,
 } from './events';
-import { type SessionId } from './session/session';
+import { type SessionId } from './session/common';
 import type { ToolChannelParams } from './tools/tool-definition';
 import {
   createAgent,

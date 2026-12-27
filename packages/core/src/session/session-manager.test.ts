@@ -1,7 +1,8 @@
 import { TEST_CWD } from '@eccentric-agent/utils/__testutils__';
 import { describe, expect, it, vi } from 'vitest';
 import { Agent, type AgentInstanceFactory } from '../agent';
-import { createSessionId, Session, type SessionId } from './session';
+import { type SessionId } from './common';
+import { createSessionId, Session } from './session';
 import { SessionManager } from './session-manager';
 
 interface Deferred {

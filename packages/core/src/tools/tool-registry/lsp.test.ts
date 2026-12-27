@@ -4,7 +4,7 @@ import { type AgentBase } from '../../agent-base';
 // this file's module graph.
 import { mockSession } from '../../__testutils__/session-fixtures';
 import { optional } from '@eccentric-agent/utils';
-import type { SessionId } from '../../session/session';
+import { type SessionId } from '../../session/common';
 import { type ToolChannelParams } from '../tool-definition';
 import {
   mockFs,

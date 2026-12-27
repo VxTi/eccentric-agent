@@ -17,7 +17,7 @@ import {
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { createGlobalLogger, createSessionLogger } from './logger';
-import type { SessionId } from './session/session';
+import { type SessionId } from './session/common';
 
 let stderr: MockInstance<typeof process.stderr.write>;
 

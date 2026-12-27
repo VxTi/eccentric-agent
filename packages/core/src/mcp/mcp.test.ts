@@ -46,7 +46,7 @@ vi.mock('./discovery', async importOriginal => ({
 }));
 
 import type { Client, Transport } from '@modelcontextprotocol/client';
-import type { SessionId } from '../session/session';
+import { type SessionId } from '../session/common';
 import { discoverMcpConfigs, type DisabledMcpConfig } from './discovery';
 import { type McpServerConfig, McpUrlTransport } from './models';
 import { connectClient, loadMcpConfig, MCP } from './mcp';

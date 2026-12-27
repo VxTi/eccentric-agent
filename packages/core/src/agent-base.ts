@@ -1,5 +1,6 @@
 import type { ModelMessage, ToolSet } from 'ai';
 import type { ModelDefinition } from './models';
+import { type SessionId } from './session/common';
 import type { StreamMessageDelta } from './stream-blocks';
 import { Notifier } from './events';
 import {
@@ -15,7 +16,7 @@ import {
   isEmptyArray,
   compact,
 } from '@vxti/typed';
-import { Session, type SessionId } from './session/session';
+import { Session } from './session/session';
 import { TaskList } from './tasks';
 import { EventEmitter } from 'node:events';
 import { ContextCompactor } from './context-compaction';

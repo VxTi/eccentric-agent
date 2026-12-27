@@ -1,9 +1,9 @@
+import type { SessionId } from './session/common';
 import { appendFileSync } from 'node:fs';
 import {
   getApplicationLogFilePath,
   getSessionLogFilePath,
 } from './app-directory';
-import { type SessionId } from './session/session';
 
 export interface Logger {
   log(message: string, ...fields: ReadonlyArray<unknown>): void;

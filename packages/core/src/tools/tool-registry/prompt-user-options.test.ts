@@ -9,7 +9,8 @@ import {
 // Deep import: this file is part of a vi.mock module graph, so it must not
 // pull the whole __testutils__ barrel in.
 import { mockSession } from '../../__testutils__/session-fixtures';
-import { createSessionId, type SessionId } from '../../session/session';
+import { type SessionId } from '../../session/common';
+import { createSessionId } from '../../session/session';
 import { promptUserOptions } from './prompt-user-options';
 
 const requestUserInputMock = vi.hoisted(() => vi.fn());

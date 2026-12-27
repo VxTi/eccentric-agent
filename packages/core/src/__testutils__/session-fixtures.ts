@@ -1,4 +1,5 @@
-import { Session, type SessionId } from '../session/session';
+import { type SessionId } from '../session/common';
+import { Session } from '../session/session';
 
 /**
  * A `Session` double built from the real class, so consumers get the full

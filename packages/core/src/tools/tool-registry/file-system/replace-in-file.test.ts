@@ -1,5 +1,5 @@
 import * as stringUtils from '@eccentric-agent/utils';
-import type { SessionId } from '../../../session/session';
+import { type SessionId } from '../../../session/common';
 import type { ToolChannelParams } from '../../tool-definition';
 import {
   type DiffMessagePart,

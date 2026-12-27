@@ -1,6 +1,6 @@
 import { v7 as uuid } from 'uuid';
 import { MessageType } from '@eccentric-agent/utils';
-import { type SessionId } from '../../session/session';
+import { type SessionId } from '../../session/common';
 import { emitEvent, EventName } from '../events';
 
 /**

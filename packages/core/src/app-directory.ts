@@ -1,7 +1,7 @@
 import type { FilePath } from '@eccentric-agent/utils';
-import type { SessionId } from './session/session';
+import { getApplicationDataRoot } from '@eccentric-agent/utils';
+import { type SessionId } from './session/common';
 import { mkdirSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 export const APPLICATION_DIRECTORY_NAME = 'Eccentric Agent';
@@ -22,7 +22,7 @@ const sessionLogFilePaths = new Map<string, FilePath>();
 export function getApplicationDirectory(): FilePath {
   if (applicationDirectory === undefined) {
     const directory = path.join(
-      applicationDataRoot(),
+      getApplicationDataRoot(),
       APPLICATION_DIRECTORY_NAME
     );
     mkdirSync(directory, { recursive: true });
@@ -67,16 +67,4 @@ function assertValidSessionId(sessionId: SessionId): void {
       `Invalid session id "${sessionId}": session ids may only contain letters, digits, dots, underscores and dashes.`
     );
   }
-}
-
-function applicationDataRoot(): string {
-  if (process.platform === 'darwin') {
-    return path.join(os.homedir(), 'Library', 'Application Support');
-  }
-  if (process.platform === 'win32') {
-    return process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming');
-  }
-  return (
-    process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local', 'share')
-  );
 }

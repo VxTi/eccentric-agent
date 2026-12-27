@@ -5,7 +5,7 @@ import {
   type AgentInstanceFactory,
   type AgentInstance,
 } from '../agent';
-import type { SessionId } from './session';
+import { type SessionId } from './common';
 
 /** The registry of live sessions. It stores the `AgentInstance` pair the
  *  agent factory built — the pairing lives where it is created, so consumers
