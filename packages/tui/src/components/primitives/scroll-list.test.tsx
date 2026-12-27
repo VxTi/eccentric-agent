@@ -1,0 +1,101 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Box, render, Text } from 'ink';
+
+const boxMetricsStub = vi.hoisted(() => ({
+  containerRef: { current: null },
+  container: { clientHeight: 10 },
+  content: { clientHeight: 40 },
+}));
+
+// `useBoxMetrics` is keyed by ref identity: the test-owned container ref gets
+// the container metrics, every other ref (ScrollList's internal content ref)
+// gets the content metrics.
+vi.mock('ink', async importOriginal => {
+  const actual = await importOriginal<typeof import('ink')>();
+
+  return {
+    ...actual,
+    useBoxMetrics: (ref: unknown) =>
+      ref === boxMetricsStub.containerRef
+        ? boxMetricsStub.container
+        : boxMetricsStub.content,
+  };
+});
+
+// The hooks barrel reaches the agent graph, whose circular imports crash
+// class evaluation from a unit test; wheel input is irrelevant here.
+vi.mock('../../hooks', () => ({
+  useWheelScroll: () => undefined,
+}));
+
+import { ScrollList } from './scroll-list';
+import type { ScrollOverlayState } from './scroll-list';
+import {
+  captureRenderedScreen,
+  mockFrameCapture,
+  waitForFrame,
+} from '../../__testutils__/frame-capture';
+
+const CONTENT_LINE_COUNT = 40;
+
+function buildContentLines(): string[] {
+  return Array.from(
+    { length: CONTENT_LINE_COUNT },
+    (_, index) => `content line ${index + 1}`
+  );
+}
+
+describe('ScrollList renderOverlay', () => {
+  it('receives the scroll metrics and commits the bottom offset on scrollToBottom', async () => {
+    let overlayState: ScrollOverlayState | undefined;
+    const capture = mockFrameCapture({ rows: 50, columns: 80 });
+
+    const instance = render(
+      <Box height={10} flexDirection="column">
+        <ScrollList
+          containerRef={boxMetricsStub.containerRef}
+          renderOverlay={state => {
+            overlayState = state;
+            return (
+              <Text>{`overlay scrollTop=${state.scrollTop} maxScroll=${state.maxScroll}`}</Text>
+            );
+          }}
+        >
+          {buildContentLines().map(line => (
+            <Text key={line}>{line}</Text>
+          ))}
+        </ScrollList>
+      </Box>,
+      { exitOnCtrlC: false, patchConsole: false }
+    );
+    const screen = captureRenderedScreen(instance, capture);
+
+    try {
+      await waitForFrame(
+        screen,
+        lines => lines.some(line => line.includes('overlay scrollTop=0')),
+        'the overlay at the top offset'
+      );
+
+      expect(overlayState).toEqual({
+        scrollTop: 0,
+        maxScroll: 30,
+        contentHeight: 40,
+        viewportHeight: 10,
+        scrollToBottom: expect.any(Function),
+      });
+
+      overlayState?.scrollToBottom();
+
+      await waitForFrame(
+        screen,
+        lines => lines.some(line => line.includes('overlay scrollTop=30')),
+        'the overlay at the bottom offset'
+      );
+
+      expect(overlayState?.scrollTop).toBe(30);
+    } finally {
+      screen.done();
+    }
+  });
+});

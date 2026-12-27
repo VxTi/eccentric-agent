@@ -1,4 +1,4 @@
-import { isNotNil } from '@vxti/typed';
+import { isNotNil, type Nullable } from '@vxti/typed';
 import { Box, type DOMElement, useBoxMetrics } from 'ink';
 import {
   type ReactNode,
@@ -11,11 +11,20 @@ import { useWheelScroll } from '../../hooks';
 import { ScrollOffsetProvider } from '../../context/scroll-offset-context';
 import { FRAME_INTERVAL_MS } from '../../utils/frame-coalescer';
 import { createGlider } from '../../utils/scroll-glider';
+import type { Fn } from '@eccentric-agent/utils';
 
 // Fraction of the remaining distance closed per frame at ~60fps; snapping
 // inside one line of the target keeps the eased value landing on an integer row.
 const GLIDE_APPROACH_FRACTION = 0.4;
 const GLIDE_SNAP_DISTANCE = 1;
+
+export interface ScrollOverlayState {
+  scrollTop: number;
+  maxScroll: number;
+  contentHeight: number;
+  viewportHeight: number;
+  scrollToBottom: () => void;
+}
 
 interface ScrollListProps {
   containerRef: RefObject<DOMElement | null>;
@@ -23,6 +32,7 @@ interface ScrollListProps {
   followContent?: boolean;
   scrollTop?: number;
   onScrollTopChange?: (scrollTop: number) => void;
+  renderOverlay?: (state: ScrollOverlayState) => ReactNode;
 }
 
 export function ScrollList({
@@ -31,6 +41,7 @@ export function ScrollList({
   followContent = false,
   scrollTop: controlledScrollTop,
   onScrollTopChange,
+  renderOverlay,
 }: ScrollListProps): ReactNode {
   const contentRef = useRef<DOMElement>(null);
   const scrollOffsetRef = useRef(0);
@@ -43,10 +54,8 @@ export function ScrollList({
   );
   const isPinnedToBottom = useRef<boolean>(true);
   const isGlideInProgress = useRef<boolean>(false);
-  const glideIntervalRef = useRef<ReturnType<typeof setInterval> | undefined>(
-    undefined
-  );
-  const scrollToRef = useRef<(next: number) => void>(() => undefined);
+  const glideIntervalRef = useRef<Nullable<NodeJS.Timeout>>(undefined);
+  const scrollToRef = useRef<Fn<[next: number]>>(() => undefined);
   const glideTickRef = useRef<() => void>(() => undefined);
   const externalScrollCommitRef = useRef<(value: number) => void>(
     () => undefined
@@ -152,17 +161,42 @@ export function ScrollList({
 
   useEffect(() => stopGlide, []);
 
+  const overlayState: ScrollOverlayState = {
+    scrollTop,
+    maxScroll,
+    contentHeight: contentMetrics.clientHeight,
+    viewportHeight: containerMetrics.clientHeight,
+    scrollToBottom: () => scrollTo(maxScroll),
+  };
+
   return (
-    <ScrollOffsetProvider offset={scrollOffsetRef}>
-      <Box
-        ref={contentRef}
-        contentOffsetY={scrollTop}
-        flexDirection="column"
-        alignItems="flex-start"
-        flexShrink={0}
-      >
-        {children}
-      </Box>
-    </ScrollOffsetProvider>
+    <>
+      <ScrollOffsetProvider offset={scrollOffsetRef}>
+        <Box
+          ref={contentRef}
+          contentOffsetY={scrollTop}
+          flexDirection="column"
+          alignItems="flex-start"
+          flexShrink={0}
+        >
+          {children}
+        </Box>
+      </ScrollOffsetProvider>
+      {renderOverlay && (
+        // The overlay sits outside the ScrollOffsetProvider on purpose: it is
+        // painted without the content offset, so Button hit-testing must see
+        // an offset of 0 for its fixed viewport position.
+        <Box
+          position="absolute"
+          left={0}
+          right={0}
+          bottom={0}
+          justifyContent="center"
+          flexShrink={0}
+        >
+          {renderOverlay(overlayState)}
+        </Box>
+      )}
+    </>
   );
 }
