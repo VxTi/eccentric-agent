@@ -1,4 +1,4 @@
-import { Session } from '../session/session';
+import { Session, type SessionId } from '../session/session';
 
 /**
  * A `Session` double built from the real class, so consumers get the full
@@ -9,7 +9,7 @@ import { Session } from '../session/session';
  */
 export function mockSession(
   updates: Partial<{
-    sessionId: string;
+    sessionId: SessionId;
     lifetimeController: AbortController;
   }> = {}
 ): Session {

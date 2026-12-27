@@ -18,7 +18,7 @@ vi.mock('fs/promises', async importOriginal => {
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  mockSession({ sessionId: 'test-session' }),
+  mockSession(),
   () => {}
 );
 const signal = new AbortController().signal;

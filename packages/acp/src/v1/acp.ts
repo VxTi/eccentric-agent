@@ -4,6 +4,7 @@ import {
   type AgentInstanceFactory,
   type AgentInstance,
   AgentMetadata,
+  type SessionId,
 } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
 import { AgentEngine } from '../common/agent-engine';
@@ -197,14 +198,15 @@ export class AcpV1 implements AcpClient {
   private setConfigOption(
     ctx: v1.AgentRequestContext<v1.SetSessionConfigOptionRequest>
   ): v1.SetSessionConfigOptionResponse {
+    const sessionId = ctx.params.sessionId as SessionId;
     rejectChildSession(
       this.engine.childSessions,
-      ctx.params.sessionId,
+      sessionId,
       'session/set_config_option'
     );
-    const optSession = this.engine.sessions.get(ctx.params.sessionId);
+    const optSession = this.engine.sessions.get(sessionId);
     if (!optSession.hasValue()) {
-      throw v1.RequestError.sessionNotFound(ctx.params.sessionId);
+      throw v1.RequestError.sessionNotFound(sessionId);
     }
     const { agent, session } = optSession.value();
     applyConfigOption(agent, toNeutralConfigOptionRequest(ctx.params));
@@ -224,14 +226,11 @@ export class AcpV1 implements AcpClient {
   protected async prompt(
     ctx: v1.AgentRequestContext<v1.PromptRequest>
   ): Promise<v1.PromptResponse> {
-    rejectChildSession(
-      this.engine.childSessions,
-      ctx.params.sessionId,
-      'session/prompt'
-    );
-    const lookup = this.engine.sessions.get(ctx.params.sessionId);
+    const sessionId = ctx.params.sessionId as SessionId;
+    rejectChildSession(this.engine.childSessions, sessionId, 'session/prompt');
+    const lookup = this.engine.sessions.get(sessionId);
     if (!lookup.hasValue()) {
-      throw v1.RequestError.sessionNotFound(ctx.params.sessionId);
+      throw v1.RequestError.sessionNotFound(sessionId);
     }
     const instance = lookup.value();
     const { session } = instance;
@@ -282,7 +281,9 @@ export class AcpV1 implements AcpClient {
   protected cancel(
     ctx: v1.AgentNotificationContext<v1.CancelNotification>
   ): void {
-    if (this.engine.childSessions.isChildSession(ctx.params.sessionId)) {
+    const sessionId = ctx.params.sessionId as SessionId;
+
+    if (this.engine.childSessions.isChildSession(sessionId)) {
       // Children advertise no `capabilities.cancel`, so the cancel is ignored
       // rather than disturbing the parent's work.
       this.engine.globalLogger.log(
@@ -290,7 +291,7 @@ export class AcpV1 implements AcpClient {
       );
       return;
     }
-    const lookup = this.engine.sessions.get(ctx.params.sessionId);
+    const lookup = this.engine.sessions.get(sessionId);
     if (!lookup.hasValue()) return;
     const { session } = lookup.value();
     session.logger.log('session/cancel');

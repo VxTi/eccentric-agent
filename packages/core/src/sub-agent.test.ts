@@ -9,6 +9,7 @@ import {
   eventOn,
   type SubagentStateChangeEventDetails,
 } from './events';
+import { type SessionId } from './session/session';
 import type { ToolChannelParams } from './tools/tool-definition';
 import {
   createAgent,
@@ -33,7 +34,7 @@ vi.mock('ai', async importOriginal => {
 
 const channel = mockNotifierChannel<ToolChannelParams>({
   channelId: 'test-channel',
-  session: mockSession({ sessionId: 'parent-session' }),
+  session: mockSession({ sessionId: 'parent-session' as SessionId }),
 });
 
 function buildSubAgent(
@@ -173,7 +174,7 @@ function recordingDelegateChannel(): {
   const forwarded: ToolChannelParams[] = [];
   const channel = mockNotifierChannel<ToolChannelParams>({
     channelId: DELEGATE_CHANNEL_ID,
-    session: mockSession({ sessionId: 'parent-session' }),
+    session: mockSession({ sessionId: 'parent-session' as SessionId }),
     notifier: (message: ToolChannelParams) => forwarded.push(message),
   });
   return { channel, forwarded };

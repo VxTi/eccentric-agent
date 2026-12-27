@@ -15,6 +15,7 @@ import {
   getSessionLogFilePath,
   resetApplicationDirectoryCache,
 } from './app-directory';
+import { type SessionId } from './session/session';
 
 const TEST_HOME = '/home/tester';
 const darwinAppRoot = path.join(TEST_HOME, 'Library', 'Application Support');
@@ -91,7 +92,7 @@ describe('application directory', () => {
       'session-1'
     );
 
-    expect(getSessionLogFilePath('session-1')).toBe(
+    expect(getSessionLogFilePath('session-1' as SessionId)).toBe(
       path.join(sessionDirectory, SESSION_LOG_FILE_NAME)
     );
     expect(mockFs.directories.has(sessionDirectory)).toBe(true);
@@ -105,8 +106,8 @@ describe('application directory', () => {
       'session-1'
     );
 
-    const first = getSessionLogFilePath('session-1');
-    const second = getSessionLogFilePath('session-1');
+    const first = getSessionLogFilePath('session-1' as SessionId);
+    const second = getSessionLogFilePath('session-1' as SessionId);
 
     expect(second).toBe(first);
     expect(

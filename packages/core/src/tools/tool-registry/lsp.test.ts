@@ -4,6 +4,7 @@ import { type AgentBase } from '../../agent-base';
 // this file's module graph.
 import { mockSession } from '../../__testutils__/session-fixtures';
 import { optional } from '@eccentric-agent/utils';
+import type { SessionId } from '../../session/session';
 import { type ToolChannelParams } from '../tool-definition';
 import {
   mockFs,
@@ -33,7 +34,7 @@ const URI = `file://${FILE_PATH}`;
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  mockSession({ sessionId: 'test-session' }),
+  mockSession({ sessionId: 'test-session' as SessionId }),
   () => {}
 );
 const signal = new AbortController().signal;

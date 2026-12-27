@@ -1,4 +1,5 @@
 import type { EmittableMessage } from '@eccentric-agent/utils';
+import type { SessionId } from './session';
 import { v7 as uuid } from 'uuid';
 import {
   emitEvent,
@@ -34,7 +35,7 @@ export interface SessionEventEmitter {
 }
 
 export function createSessionEventEmitter(
-  sessionId: string
+  sessionId: SessionId
 ): SessionEventEmitter {
   return {
     emitMessage(message: EmittableMessage): void {

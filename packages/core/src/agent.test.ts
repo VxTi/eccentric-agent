@@ -7,6 +7,7 @@ import {
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { Agent } from './agent';
 import { EventName, eventOn, type AgentMessageEvent } from './events';
+import { type SessionId } from './session/session';
 
 const testCwds = ['/project-a', '/project-b'];
 
@@ -32,7 +33,7 @@ beforeEach(() => {
   });
 });
 
-function makeAgent(cwd: string, sessionId?: string): Agent {
+function makeAgent(cwd: string, sessionId?: SessionId): Agent {
   return new Agent({ signal: new AbortController().signal, cwd, sessionId });
 }
 
@@ -45,7 +46,7 @@ describe('Agent session identity', () => {
   });
 
   it('honours an explicit sessionId prop', () => {
-    const agent = makeAgent(testCwds[0]!, 'fixed-session');
+    const agent = makeAgent(testCwds[0]!, 'fixed-session' as SessionId);
 
     expect(agent.sessionId).toBe('fixed-session');
   });

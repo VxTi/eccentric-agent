@@ -7,6 +7,8 @@ const directories = new Set<string>();
 const mutationTimestamps = new Map<string, number>();
 let mutationCounter = 0;
 
+export const TEST_CWD = '/tmp/acp-test-cwd';
+
 interface MockDirent {
   name: string;
   parentPath: string;

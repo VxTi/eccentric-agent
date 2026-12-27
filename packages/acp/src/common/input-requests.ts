@@ -9,6 +9,7 @@ import {
   type ToolSelectionOption,
   type UserInputRequest,
   CANCELLED_INPUT_RESULT,
+  type SessionId,
 } from '@eccentric-agent/core';
 import {
   isNil,
@@ -50,7 +51,7 @@ export interface InputRequestClient {
  *  ToolCallUpdate`). The permission options are mapped before the builder
  *  runs — `PermissionOption` is identical in both versions. */
 export type PermissionPayloadBuilder = (
-  sessionId: string,
+  sessionId: SessionId,
   request: UserInputRequest<ToolSelectionOption>,
   permissionOptions: v2.PermissionOption[]
 ) => unknown;

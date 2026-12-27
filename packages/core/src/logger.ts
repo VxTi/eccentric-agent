@@ -3,20 +3,21 @@ import {
   getApplicationLogFilePath,
   getSessionLogFilePath,
 } from './app-directory';
+import { type SessionId } from './session/session';
 
 export interface Logger {
   log(message: string, ...fields: ReadonlyArray<unknown>): void;
 }
 
 export class SessionLogger implements Logger {
-  constructor(private readonly sessionId: string) {}
+  constructor(private readonly sessionId: SessionId) {}
 
   public log(message: string, ...fields: ReadonlyArray<unknown>): void {
     write(() => getSessionLogFilePath(this.sessionId), message, fields);
   }
 
   public static logTo(
-    sessionId: string,
+    sessionId: SessionId,
     message: string,
     ...fields: ReadonlyArray<unknown>
   ): void {
@@ -30,7 +31,7 @@ export class GlobalLogger implements Logger {
   }
 }
 
-export function createSessionLogger(sessionId: string): Logger {
+export function createSessionLogger(sessionId: SessionId): Logger {
   return new SessionLogger(sessionId);
 }
 

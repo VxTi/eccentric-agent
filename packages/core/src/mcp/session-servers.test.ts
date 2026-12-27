@@ -5,6 +5,7 @@ import {
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { Agent } from '../agent';
 import { NotifierChannel } from '../events/notifier';
+import type { SessionId } from '../session/session';
 import { listMcpTools } from '../tools/tool-registry/mcp';
 import { type ToolChannelParams } from '../tools/tool-definition';
 import { mockSession } from '../__testutils__';
@@ -69,7 +70,7 @@ function toolPid(toolName: string): number {
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  mockSession({ sessionId: 'test-session' }),
+  mockSession({ sessionId: 'test-session' as SessionId }),
   () => {}
 );
 const signal = new AbortController().signal;

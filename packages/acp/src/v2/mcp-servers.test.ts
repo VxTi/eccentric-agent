@@ -6,18 +6,17 @@ import {
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
   type AgentInstance,
+  createSessionId,
   type SessionMcpServer,
 } from '@eccentric-agent/core';
 import { mockSession } from '@eccentric-agent/core/__testutils__';
 import { type FilePath } from '@eccentric-agent/utils';
 import { describe, expect, it } from 'vitest';
 import { AcpV2 } from './acp';
-import { connectOverPipe } from '../__testutils__';
-
-const TEST_CWD = '/tmp/acp-mcp-test-cwd';
+import { TEST_CWD, connectOverPipe, initializeV2 } from '../__testutils__';
 
 class RecordingAgent extends EventEmitter {
-  readonly sessionId = crypto.randomUUID();
+  readonly sessionId = createSessionId();
   /** The session half of the pair this agent's factory hands back. */
   readonly session = mockSession({ sessionId: this.sessionId });
   readonly mcpServers?: SessionMcpServer[];
@@ -92,17 +91,10 @@ function makeHarness(): {
   };
 }
 
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-  });
-}
-
 describe('session/new MCP servers', () => {
   it('maps a stdio server into the factory props and loads it for the session', async () => {
     const { agent, recorded } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     await agent.request('session/new', {
       cwd: TEST_CWD,
@@ -143,7 +135,7 @@ describe('session/new MCP servers', () => {
 
   it('maps an http server with headers into the factory props and loads it for the session', async () => {
     const { agent, recorded } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     await agent.request('session/new', {
       cwd: TEST_CWD,
@@ -183,7 +175,7 @@ describe('session/new MCP servers', () => {
 
   it('rejects an sse server with -32602', async () => {
     const { agent, recorded } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     // v2's schema has no `sse` variant, so the wire payload is typed through
     // the server union the way an untyped client would send it. The rejection
@@ -208,7 +200,7 @@ describe('session/new MCP servers', () => {
 
   it('rejects a stdio server with a relative command with -32602', async () => {
     const { agent, recorded } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     await expect(
       agent.request('session/new', {
@@ -228,7 +220,7 @@ describe('session/new MCP servers', () => {
 
   it('rejects a repeated server name with -32602', async () => {
     const { agent, recorded } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     await expect(
       agent.request('session/new', {
@@ -245,7 +237,7 @@ describe('session/new MCP servers', () => {
 
   it('does not load MCP servers when the client passes none', async () => {
     const { agent, recorded } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     await agent.request('session/new', { cwd: TEST_CWD, mcpServers: [] });
 

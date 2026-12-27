@@ -3,6 +3,7 @@ import {
   type ContextUsageProps,
   type AgentInstance,
   SessionLogger,
+  type SessionId,
 } from '@eccentric-agent/core';
 import {
   MessagePartType,
@@ -31,7 +32,7 @@ export class V2UpdateSink implements UpdateSink {
   constructor(private readonly client: v2.AgentContext) {}
 
   public notifyState(
-    sessionId: string,
+    sessionId: SessionId,
     snapshot: SessionStateSnapshot
   ): Promise<void> {
     // The spread is load-bearing: the snapshot type does not assign to the
@@ -44,7 +45,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public async notifyUserMessage(
-    sessionId: string,
+    sessionId: SessionId,
     messageId: string,
     text: string
   ): Promise<void> {
@@ -73,7 +74,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyAgentChunk(
-    sessionId: string,
+    sessionId: SessionId,
     messageId: string,
     text: string
   ): Promise<void> {
@@ -85,7 +86,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyThoughtChunk(
-    sessionId: string,
+    sessionId: SessionId,
     messageId: string,
     text: string
   ): Promise<void> {
@@ -104,7 +105,7 @@ export class V2UpdateSink implements UpdateSink {
    *  `in_progress`, and completion carries the tool's output as text content,
    *  raw output and diff blocks. */
   public async notifyToolCall(
-    sessionId: string,
+    sessionId: SessionId,
     message: ToolCallMessage,
     announced: boolean
   ): Promise<void> {
@@ -139,7 +140,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyNotice(
-    sessionId: string,
+    sessionId: SessionId,
     message: GenericMessage
   ): Promise<void> {
     return this.send(sessionId, {
@@ -150,7 +151,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyPlan(
-    sessionId: string,
+    sessionId: SessionId,
     planId: string,
     entries: PlanEntrySnapshot[]
   ): Promise<void> {
@@ -171,12 +172,15 @@ export class V2UpdateSink implements UpdateSink {
     });
   }
 
-  public notifyPlanRemoved(sessionId: string, planId: string): Promise<void> {
+  public notifyPlanRemoved(
+    sessionId: SessionId,
+    planId: string
+  ): Promise<void> {
     return this.send(sessionId, { sessionUpdate: 'plan_removed', planId });
   }
 
   public notifyCompaction(
-    sessionId: string,
+    sessionId: SessionId,
     report: CompactionReport
   ): Promise<void> {
     return this.send(sessionId, {
@@ -188,7 +192,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifySubagentState(
-    sessionId: string,
+    sessionId: SessionId,
     announcement: SubagentAnnouncement
   ): Promise<void> {
     return this.send(sessionId, {
@@ -201,7 +205,7 @@ export class V2UpdateSink implements UpdateSink {
   }
 
   public notifyDelegateToolCall(
-    sessionId: string,
+    sessionId: SessionId,
     call: DelegateToolCall
   ): Promise<void> {
     const content: v2.ToolCallContent[] = call.childSessionIds.map(
@@ -232,7 +236,7 @@ export class V2UpdateSink implements UpdateSink {
     });
   }
 
-  private send(sessionId: string, update: v2.SessionUpdate): Promise<void> {
+  private send(sessionId: SessionId, update: v2.SessionUpdate): Promise<void> {
     return this.client.notify('session/update', { sessionId, update });
   }
 }

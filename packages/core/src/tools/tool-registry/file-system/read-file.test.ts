@@ -16,7 +16,7 @@ const FIXTURE_LINES = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`);
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  mockSession({ sessionId: 'test-session' }),
+  mockSession(),
   () => {}
 );
 const signal = new AbortController().signal;

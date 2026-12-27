@@ -6,6 +6,7 @@ import { v2 } from '../acp';
 import {
   AgentEvents,
   type AgentInstance,
+  type SessionId,
   type SessionManager,
 } from '@eccentric-agent/core';
 import { isNil } from '@vxti/typed';
@@ -107,7 +108,7 @@ export function watchSessionInfo(
  *  `-32602`. */
 export function rejectChildSession(
   childSessions: ChildSessionRegistry,
-  sessionId: string,
+  sessionId: SessionId,
   method: string
 ): void {
   if (!childSessions.isChildSession(sessionId)) return;
@@ -128,7 +129,7 @@ export interface ListSessionsParams {
  *  it: no `title` (`session/set_title` is not supported) and no `updatedAt`
  *  (no activity timestamp is kept). */
 export interface ListedSession {
-  sessionId: string;
+  sessionId: SessionId;
   cwd: string;
 }
 

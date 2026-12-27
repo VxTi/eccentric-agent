@@ -1,12 +1,13 @@
 import { v7 as uuid } from 'uuid';
 import { MessageType } from '@eccentric-agent/utils';
+import { type SessionId } from '../../session/session';
 import { emitEvent, EventName } from '../events';
 
 /**
  * Session id for process-level diagnostics no agent produces (e.g. the OAuth
  * flow's debug notices). Distinct from every real session id.
  */
-export const PROCESS_SESSION_ID = 'process';
+export const PROCESS_SESSION_ID: SessionId = 'process' as SessionId;
 
 export function debug(message: string, ...args: any[]): void {
   if (process.env.NODE_ENV !== 'debug') return;

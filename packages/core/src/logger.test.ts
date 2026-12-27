@@ -17,6 +17,7 @@ import {
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { createGlobalLogger, createSessionLogger } from './logger';
+import type { SessionId } from './session/session';
 
 let stderr: MockInstance<typeof process.stderr.write>;
 
@@ -110,16 +111,16 @@ describe('createGlobalLogger', () => {
 
 describe('createSessionLogger', () => {
   it('appends to the log file under sessions/<sessionId>', () => {
-    const logger = createSessionLogger('session-1');
+    const logger = createSessionLogger('session-1' as SessionId);
     logger.log('session/prompt', 'blocks', 1);
 
-    expect(mockFs.files.get(getSessionLogFilePath('session-1'))).toBe(
-      '2025-06-01T12:34:56.789Z session/prompt blocks=1\n'
-    );
+    expect(
+      mockFs.files.get(getSessionLogFilePath('session-1' as SessionId))
+    ).toBe('2025-06-01T12:34:56.789Z session/prompt blocks=1\n');
   });
 
   it('does not write to the application log file', () => {
-    const logger = createSessionLogger('session-1');
+    const logger = createSessionLogger('session-1' as SessionId);
     logger.log('session/prompt');
 
     expect(logFileContent()).toBe('');
@@ -129,7 +130,7 @@ describe('createSessionLogger', () => {
     mockFs.appendFileSync.mockImplementation(() => {
       throw new Error('EACCES');
     });
-    const logger = createSessionLogger('session-1');
+    const logger = createSessionLogger('session-1' as SessionId);
 
     logger.log('event', 'a', 1);
 
@@ -145,7 +146,7 @@ describe('createSessionLogger', () => {
     stderr.mockImplementation(() => {
       throw new Error('EPIPE');
     });
-    const logger = createSessionLogger('session-1');
+    const logger = createSessionLogger('session-1' as SessionId);
 
     expect(() => logger.log('event')).not.toThrow();
   });

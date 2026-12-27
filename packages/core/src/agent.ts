@@ -35,8 +35,8 @@ import {
 } from './context-compaction';
 import type { StepUsage } from './events';
 import type { SessionMcpServer } from './mcp/registry';
+import { type Session, type SessionId } from './session/session';
 import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
-import { type Session } from './session/session';
 import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
 import { constructSystemPrompt } from './system-prompt';
 import { makeToolSet } from './tools/core';
@@ -62,7 +62,7 @@ interface AgentProps {
   signal: AbortSignal;
   cwd: string;
   gitIgnore?: Set<string>;
-  sessionId?: string;
+  sessionId?: SessionId;
   lifetimeController?: AbortController;
   mcpServers?: SessionMcpServer[];
 }
@@ -72,17 +72,10 @@ export interface AgentInstance {
   session: Session;
 }
 
-interface AgentFactoryProps {
-  cwd: string;
-  signal: AbortSignal;
-  lifetimeController: AbortController;
-  mcpServers?: SessionMcpServer[];
-}
-
-export type AgentInstanceFactory = (props: AgentFactoryProps) => AgentInstance;
+export type AgentInstanceFactory = (props: AgentProps) => AgentInstance;
 
 /** The default factory: one `Agent` with the session its constructor built. */
-export function createAgentInstance(props: AgentFactoryProps): AgentInstance {
+export function createAgentInstance(props: AgentProps): AgentInstance {
   const agent = new Agent(props);
   return { agent, session: agent.session };
 }

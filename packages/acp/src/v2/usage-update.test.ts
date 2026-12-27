@@ -1,63 +1,26 @@
 import {
   client,
-  type AnyMessage,
-  type ClientApp,
   type ClientContext,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { type AgentInstance } from '@eccentric-agent/core';
+import {
+  type AgentInstance,
+  createSessionId,
+  type SessionId,
+} from '@eccentric-agent/core';
 import {
   MockAgent,
   type MockAgentProps,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
-
-const TEST_CWD = '/tmp/acp-usage-test-cwd';
+import { connectOverPipe, initializeV2, newSession } from '../__testutils__';
 
 interface Harness {
   agent: ClientContext;
   updates: UpdateSessionNotification[];
   mocks: MockAgent[];
   close: () => void;
-}
-
-// Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes, so a dropped client could
-// never be simulated.
-function connectOverPipe(
-  acp: AcpV2,
-  clientApp: ClientApp
-): { agent: ClientContext; close: () => void } {
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => clientInputWriter.write(chunk),
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
-  return {
-    agent: connection.agent,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // The agent may already have torn this pipe down.
-      }
-    },
-  };
 }
 
 function makeHarness(configs: MockAgentProps[]): Harness {
@@ -80,22 +43,7 @@ function makeHarness(configs: MockAgentProps[]): Harness {
   });
 
   const pipe = connectOverPipe(acp, clientApp);
-  return { agent: pipe.agent, updates, mocks, close: pipe.close };
-}
-
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-  });
-}
-
-async function newSession(agent: ClientContext): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd: TEST_CWD,
-    mcpServers: [],
-  });
-  return response.sessionId;
+  return { agent: pipe.connection.agent, updates, mocks, close: pipe.close };
 }
 
 type UsageUpdateNotification = UpdateSessionNotification & {
@@ -121,7 +69,7 @@ type StateUpdateUpdate = Extract<
 
 function stateUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): StateUpdateUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -137,7 +85,7 @@ function stateUpdatesOf(
  *  about the turn's traffic deterministic. */
 async function awaitTurnEnd(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await vi.waitFor(() =>
     expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
@@ -147,7 +95,7 @@ async function awaitTurnEnd(
 async function prompt(
   agent: ClientContext,
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await agent.request('session/prompt', {
     sessionId,
@@ -166,7 +114,7 @@ describe('ACP usage_update mapping', () => {
       },
       { hold: true },
     ]);
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionIdA = await newSession(agent);
     const sessionIdB = await newSession(agent);
 
@@ -194,11 +142,11 @@ describe('ACP usage_update mapping', () => {
         // A sub-agent mints its own session id; its usage never occupies
         // the primary window.
         contextUsages: [
-          { input: 300, output: 120, asSessionId: 'sub-agent-1' },
+          { input: 300, output: 120, asSessionId: createSessionId() },
         ],
       },
     ]);
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionIdA = await newSession(agent);
 
     await prompt(agent, updates, sessionIdA);
@@ -219,7 +167,7 @@ describe('ACP usage_update mapping', () => {
         ],
       },
     ]);
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionIdA = await newSession(agent);
 
     await prompt(agent, updates, sessionIdA);
@@ -242,7 +190,7 @@ describe('ACP usage_update mapping', () => {
         contextUsages: [{ input: 300, output: 120 }],
       },
     ]);
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionIdA = await newSession(agent);
 
     await prompt(agent, updates, sessionIdA);

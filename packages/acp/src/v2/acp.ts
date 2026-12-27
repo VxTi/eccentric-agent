@@ -2,6 +2,7 @@ import type { AcpClient } from '../common/acp-client';
 import {
   type AgentInstanceFactory,
   AgentMetadata,
+  type SessionId,
 } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
 import { v2 } from '../acp';
@@ -145,14 +146,15 @@ export class AcpV2 implements AcpClient {
   private setConfigOption(
     ctx: v2.AgentRequestContext<v2.SetSessionConfigOptionRequest>
   ): v2.SetSessionConfigOptionResponse {
+    const sessionId = ctx.params.sessionId as SessionId;
     rejectChildSession(
       this.engine.childSessions,
-      ctx.params.sessionId,
+      sessionId,
       'session/set_config_option'
     );
-    const lookup = this.engine.sessions.get(ctx.params.sessionId);
+    const lookup = this.engine.sessions.get(sessionId);
     if (!lookup.hasValue()) {
-      throw v2.RequestError.sessionNotFound(ctx.params.sessionId);
+      throw v2.RequestError.sessionNotFound(sessionId);
     }
     const { agent, session } = lookup.value();
     applyConfigOption(agent, ctx.params);
@@ -167,14 +169,11 @@ export class AcpV2 implements AcpClient {
   protected prompt(
     ctx: v2.AgentRequestContext<v2.PromptRequest>
   ): Promise<v2.PromptResponse> {
-    rejectChildSession(
-      this.engine.childSessions,
-      ctx.params.sessionId,
-      'session/prompt'
-    );
-    const lookup = this.engine.sessions.get(ctx.params.sessionId);
+    const sessionId = ctx.params.sessionId as SessionId;
+    rejectChildSession(this.engine.childSessions, sessionId, 'session/prompt');
+    const lookup = this.engine.sessions.get(sessionId);
     if (!lookup.hasValue()) {
-      throw v2.RequestError.sessionNotFound(ctx.params.sessionId);
+      throw v2.RequestError.sessionNotFound(sessionId);
     }
     const instance = lookup.value();
     return runPrompt(
@@ -191,11 +190,12 @@ export class AcpV2 implements AcpClient {
   protected cancel(
     ctx: v2.AgentNotificationContext<v2.CancelSessionNotification>
   ): void {
-    if (this.engine.childSessions.isChildSession(ctx.params.sessionId)) {
+    const sessionId = ctx.params.sessionId as SessionId;
+    if (this.engine.childSessions.isChildSession(sessionId)) {
       return;
     }
 
-    const lookup = this.engine.sessions.get(ctx.params.sessionId);
+    const lookup = this.engine.sessions.get(sessionId);
     if (!lookup.hasValue()) return;
     const { session } = lookup.value();
     session.logger.log('session/cancel', 'sessionId', session.id);
@@ -248,7 +248,7 @@ export class AcpV2 implements AcpClient {
   protected async resumeSession(
     ctx: v2.AgentRequestContext<v2.ResumeSessionRequest>
   ): Promise<v2.ResumeSessionResponse> {
-    const { sessionId } = ctx.params;
+    const sessionId = ctx.params.sessionId as SessionId;
     const options = this.getLifecycleOptions();
     rejectChildSession(options.childSessions, sessionId, 'session/resume');
     const lookup = options.sessions.get(sessionId);
@@ -305,7 +305,8 @@ export class AcpV2 implements AcpClient {
     ctx: v2.AgentRequestContext<v2.CloseSessionRequest>
   ): Promise<void> {
     const { childSessions, prompts, sessions } = this.getLifecycleOptions();
-    const { sessionId } = ctx.params;
+    const sessionId = ctx.params.sessionId as SessionId;
+
     rejectChildSession(childSessions, sessionId, 'session/close');
     const lookup = sessions.get(sessionId);
     // Closing a session that does not exist or is not active succeeds (v2
@@ -318,9 +319,6 @@ export class AcpV2 implements AcpClient {
     // as `session/cancel` answers them; inserted prompts keep resolving with
     // their message id.
     prompts.get(sessionId)?.dropAllPendingAcknowledgments();
-    // Interrupting the turns aborts their cancellation signals, which cancels
-    // every pending permission/elicitation with `$/cancel_request` (v2 §7) and
-    // lets each turn deliver its final updates and its idle snapshot.
     session.interruptTurns();
     // The interrupted work's idle snapshots must precede the close response:
     // this no-op turn joins the live chain behind them.

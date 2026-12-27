@@ -17,6 +17,7 @@ import {
   ToolSelectionOption,
   toolRegistry,
   type StreamMessageDelta,
+  type SessionId,
 } from '@eccentric-agent/core';
 import {
   type AssistantMessage,
@@ -47,7 +48,7 @@ export interface SessionStateSnapshot {
 
 /** A child session's lifecycle mirror on its parent, version-neutrally. */
 export interface SubagentAnnouncement {
-  sessionId: string;
+  sessionId: SessionId;
   title: string;
   description: string;
   state: SessionStateSnapshot;
@@ -87,7 +88,7 @@ export interface PlanEntrySnapshot {
  *  size), and only the turn's own session reports usage, so it takes the
  *  full `AgentInstance` pair. */
 export interface UpdateSession {
-  readonly id: string;
+  readonly id: SessionId;
   readonly logger: Logger;
 }
 
@@ -95,46 +96,52 @@ export interface UpdateSession {
  *  routing maps agent traffic onto these semantic events, and each protocol
  *  version's sink renders them as its own wire updates. */
 export interface UpdateSink {
-  notifyState(sessionId: string, snapshot: SessionStateSnapshot): Promise<void>;
+  notifyState(
+    sessionId: SessionId,
+    snapshot: SessionStateSnapshot
+  ): Promise<void>;
   /** Reports the inserted user message; text beyond one notification's
    *  length continues as chunks under the same message id. */
   notifyUserMessage(
-    sessionId: string,
+    sessionId: SessionId,
     messageId: string,
     text: string
   ): Promise<void>;
   notifyAgentChunk(
-    sessionId: string,
+    sessionId: SessionId,
     messageId: string,
     text: string
   ): Promise<void>;
   notifyThoughtChunk(
-    sessionId: string,
+    sessionId: SessionId,
     messageId: string,
     text: string
   ): Promise<void>;
   notifyToolCall(
-    sessionId: string,
+    sessionId: SessionId,
     message: ToolCallMessage,
     announced: boolean
   ): Promise<void>;
-  notifyNotice(sessionId: string, message: GenericMessage): Promise<void>;
+  notifyNotice(sessionId: SessionId, message: GenericMessage): Promise<void>;
   notifyPlan(
-    sessionId: string,
+    sessionId: SessionId,
     planId: string,
     entries: PlanEntrySnapshot[]
   ): Promise<void>;
-  notifyPlanRemoved(sessionId: string, planId: string): Promise<void>;
+  notifyPlanRemoved(sessionId: SessionId, planId: string): Promise<void>;
   notifyUsage(instance: AgentInstance, usage: ContextUsageProps): Promise<void>;
-  notifyCompaction(sessionId: string, report: CompactionReport): Promise<void>;
+  notifyCompaction(
+    sessionId: SessionId,
+    report: CompactionReport
+  ): Promise<void>;
   /** Mirrors a child session's lifecycle snapshot on its parent. */
   notifySubagentState(
-    sessionId: string,
+    sessionId: SessionId,
     announcement: SubagentAnnouncement
   ): Promise<void>;
   /** Reports the delegating tool call that presents announced children. */
   notifyDelegateToolCall(
-    sessionId: string,
+    sessionId: SessionId,
     call: DelegateToolCall
   ): Promise<void>;
 }
@@ -426,7 +433,7 @@ export function forwardReasoning(
 
 /** Just the surface of `AgentBase` the compaction forwarder needs. */
 interface StatusReportingAgent {
-  readonly sessionId: string;
+  readonly sessionId: SessionId;
   readonly status: BitSet<StatusFlag>;
 }
 

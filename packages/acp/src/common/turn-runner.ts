@@ -10,6 +10,7 @@ import {
   EventName,
   eventOn,
   type UserInputRequestEvent,
+  type SessionId,
 } from '@eccentric-agent/core';
 import { type Message } from '@eccentric-agent/utils';
 import { isNil, isNonEmptyArray } from '@vxti/typed';
@@ -218,7 +219,7 @@ export class TurnRunner {
     const offChildReasoning = eventOn(
       EventName.AGENT_REASONING_DELTA,
       (event: {
-        detail: { sessionId: string; id: string; content: string };
+        detail: { sessionId: SessionId; id: string; content: string };
       }) => {
         subagents.onChildReasoning(event.detail.sessionId, event.detail);
       }

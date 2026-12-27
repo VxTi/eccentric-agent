@@ -9,6 +9,7 @@ import {
 // Deep import: this file is part of a vi.mock module graph, so it must not
 // pull the whole __testutils__ barrel in.
 import { mockSession } from '../../__testutils__/session-fixtures';
+import { createSessionId, type SessionId } from '../../session/session';
 import { promptUserOptions } from './prompt-user-options';
 
 const requestUserInputMock = vi.hoisted(() => vi.fn());
@@ -31,16 +32,18 @@ const input = {
 
 const cancelStreaming = vi.fn();
 const handleProps: Omit<HandleInput, 'input'> = {
-  channel: { session: mockSession({ sessionId: 'test-session' }) } as never,
+  channel: {
+    session: mockSession({ sessionId: 'test-session' as SessionId }),
+  } as never,
   signal: new AbortController().signal,
   agent: { cancelStreaming } as never,
 };
 
 async function runTool(
-  emitResponse: (channelId: string, sessionId: string) => void
+  emitResponse: (channelId: string, sessionId: SessionId) => void
 ) {
   let channelId = '';
-  let sessionId = '';
+  let sessionId: SessionId = createSessionId();
   const capture = (event: CustomEvent<UserInputRequest>) => {
     channelId = event.detail.channelId;
     sessionId = event.detail.sessionId;

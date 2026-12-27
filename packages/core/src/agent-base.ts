@@ -15,7 +15,7 @@ import {
   isEmptyArray,
   compact,
 } from '@vxti/typed';
-import { Session } from './session/session';
+import { Session, type SessionId } from './session/session';
 import { TaskList } from './tasks';
 import { EventEmitter } from 'node:events';
 import { ContextCompactor } from './context-compaction';
@@ -130,7 +130,7 @@ export interface AgentBaseProps {
   signal: AbortSignal;
   cwd: string;
   /** Fixed session id; a fresh uuid is minted when omitted. */
-  sessionId?: string;
+  sessionId?: SessionId;
   lifetimeController?: AbortController;
   systemPrompt?: string;
   toolset?: ToolSet;
@@ -210,7 +210,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   }
 
   /** The session this agent belongs to; its global emissions carry it. */
-  public get sessionId(): string {
+  public get sessionId(): SessionId {
     return this.session.id;
   }
 

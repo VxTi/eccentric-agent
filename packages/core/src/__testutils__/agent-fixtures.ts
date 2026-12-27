@@ -7,6 +7,7 @@ import type {
 import { Agent } from '../agent';
 import { AgentBase } from '../agent-base';
 import { Modality, type ModelDefinition } from '../models/types';
+import { createSessionId } from '../session/session';
 import { type AgentSkill, SkillInclusion } from '../skills/model';
 
 /** A streamText result whose promises resolve immediately and carry nothing. */
@@ -115,7 +116,7 @@ export class FixtureAgent extends AgentBase {
     super({
       signal: new AbortController().signal,
       cwd: '/tmp/eccentric-agent-tests',
-      sessionId: crypto.randomUUID(),
+      sessionId: createSessionId(),
     });
     this.model = mockModelDefinition({ modalities });
   }

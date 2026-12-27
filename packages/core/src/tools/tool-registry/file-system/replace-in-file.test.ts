@@ -1,4 +1,5 @@
 import * as stringUtils from '@eccentric-agent/utils';
+import type { SessionId } from '../../../session/session';
 import type { ToolChannelParams } from '../../tool-definition';
 import {
   type DiffMessagePart,
@@ -31,7 +32,7 @@ vi.mock('fs/promises', async importOriginal => {
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  mockSession({ sessionId: 'test-session' }),
+  mockSession({ sessionId: 'test-session' as SessionId }),
   () => {}
 );
 const signal = new AbortController().signal;

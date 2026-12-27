@@ -46,6 +46,7 @@ vi.mock('./discovery', async importOriginal => ({
 }));
 
 import type { Client, Transport } from '@modelcontextprotocol/client';
+import type { SessionId } from '../session/session';
 import { discoverMcpConfigs, type DisabledMcpConfig } from './discovery';
 import { type McpServerConfig, McpUrlTransport } from './models';
 import { connectClient, loadMcpConfig, MCP } from './mcp';
@@ -102,7 +103,7 @@ describe('loadMcpConfig', () => {
     const { servers, failures } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      mockSession({ sessionId: 'test-session' })
+      mockSession({ sessionId: 'test-session' as SessionId })
     );
 
     expect(servers.map(server => server.params.name)).toEqual(['weather']);
@@ -135,7 +136,7 @@ describe('loadMcpConfig', () => {
     const { servers } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      mockSession({ sessionId: 'test-session' })
+      mockSession({ sessionId: 'test-session' as SessionId })
     );
 
     expect(servers[0]).toBeInstanceOf(MCP);
@@ -162,7 +163,7 @@ describe('loadMcpConfig', () => {
     const { disabled: passed } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      mockSession({ sessionId: 'test-session' })
+      mockSession({ sessionId: 'test-session' as SessionId })
     );
 
     expect(passed).toEqual(disabled);

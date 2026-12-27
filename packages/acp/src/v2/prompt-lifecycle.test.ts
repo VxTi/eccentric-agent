@@ -1,20 +1,21 @@
 import {
   client,
-  type AnyMessage,
-  type ClientApp,
   type ClientContext,
   type RequestPermissionResponse,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { type AgentInstance, ToolSelectionOption } from '@eccentric-agent/core';
+import {
+  type AgentInstance,
+  type SessionId,
+  ToolSelectionOption,
+} from '@eccentric-agent/core';
 import {
   MockAgent,
   type MockAgentProps,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
-
-const TEST_CWD = '/tmp/acp-prompt-lifecycle-test-cwd';
+import { connectOverPipe, initializeV2, newSession } from '../__testutils__';
 
 interface Harness {
   acp: AcpV2;
@@ -24,45 +25,6 @@ interface Harness {
   elicitationRequests: unknown[];
   permissionRequests: unknown[];
   close: () => void;
-}
-
-// Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes, so a dropped client could
-// never be simulated. Ending the agent's incoming stream is what a real
-// transport does when the client disconnects.
-function connectOverPipe(
-  acp: AcpV2,
-  clientApp: ClientApp
-): { agent: ClientContext; close: () => void } {
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => clientInputWriter.write(chunk),
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
-  return {
-    agent: connection.agent,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // The agent may already have torn this pipe down.
-      }
-    },
-  };
 }
 
 function makeHarness(
@@ -102,32 +64,13 @@ function makeHarness(
   const pipe = connectOverPipe(acp, clientApp);
   return {
     acp,
-    agent: pipe.agent,
+    agent: pipe.connection.agent,
     updates,
     mocks,
     elicitationRequests,
     permissionRequests,
     close: pipe.close,
   };
-}
-
-async function initialize(
-  agent: ClientContext,
-  clientCapabilities?: Record<string, unknown>
-): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-    ...(clientCapabilities ? { capabilities: clientCapabilities } : {}),
-  });
-}
-
-async function newSession(agent: ClientContext): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd: TEST_CWD,
-    mcpServers: [],
-  });
-  return response.sessionId;
 }
 
 function requireMock(mocks: MockAgent[]): MockAgent {
@@ -192,7 +135,7 @@ function userMessageChunksOf(
  *  about post-ack traffic deterministic. */
 async function awaitTurnEnd(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await vi.waitFor(() => {
     const states = stateUpdatesOf(
@@ -208,7 +151,7 @@ describe('ACP prompt lifecycle', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     const response = agent.request('session/prompt', {
@@ -225,7 +168,7 @@ describe('ACP prompt lifecycle', () => {
 
   it('reports the inserted prompt as a user_message upsert carrying the response messageId', async () => {
     const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     const response = await agent.request('session/prompt', {
@@ -246,7 +189,7 @@ describe('ACP prompt lifecycle', () => {
 
   it('emits running before the user message and idle after the streamed updates', async () => {
     const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -273,7 +216,7 @@ describe('ACP prompt lifecycle', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -299,7 +242,7 @@ describe('ACP prompt lifecycle', () => {
       ...mock,
       failure: 'model exploded',
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     const response = await agent.request('session/prompt', {
@@ -323,7 +266,7 @@ describe('ACP prompt lifecycle', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -361,7 +304,7 @@ describe('ACP prompt lifecycle', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -389,7 +332,7 @@ describe('ACP prompt lifecycle', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -419,7 +362,7 @@ describe('ACP prompt lifecycle', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -463,7 +406,7 @@ describe('ACP prompt lifecycle', () => {
 
   it('reports the same lifecycle for a locally handled slash command', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -499,7 +442,7 @@ describe('ACP prompt lifecycle', () => {
         ],
       },
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -527,7 +470,7 @@ describe('ACP prompt lifecycle', () => {
         ],
       },
     }));
-    await initialize(agent, { elicitation: { form: {} } });
+    await initializeV2(agent, { elicitation: { form: {} } });
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -556,7 +499,7 @@ describe('ACP prompt lifecycle', () => {
         ],
       },
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -576,7 +519,7 @@ describe('ACP prompt lifecycle', () => {
 describe('ACP prompt idempotency', () => {
   it('answers a retried idempotency key with the original messageId without submitting twice', async () => {
     const { agent, mocks, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -601,7 +544,7 @@ describe('ACP prompt idempotency', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -635,7 +578,7 @@ describe('ACP prompt idempotency', () => {
 
   it('treats prompts without an idempotency key as independent submissions', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -656,7 +599,7 @@ describe('ACP prompt idempotency', () => {
 
   it('leaves the idempotency key unused when the prompt is rejected', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -683,7 +626,7 @@ describe('ACP prompt idempotency', () => {
 describe('ACP user_message chunking', () => {
   it('streams a large prompt as user_message chunks under one messageId', async () => {
     const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const text = 'a'.repeat(10_000);
 

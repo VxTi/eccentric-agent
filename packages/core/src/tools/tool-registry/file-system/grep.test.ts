@@ -1,20 +1,15 @@
 import { beforeEach, describe, expect, it, type Mock } from 'vitest';
-import { NotifierChannel } from '../../../events/notifier';
+import { mockNotifierChannel } from '../../../__testutils__';
 import { type ToolChannelParams } from '../../tool-definition';
 // Deep import: keeps the __testutils__ barrel (agent/emitters chain) out of
 // this file's module graph.
-import { mockSession } from '../../../__testutils__/session-fixtures';
 import { grep } from './grep';
 import {
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  mockSession({ sessionId: 'test-session' }),
-  () => {}
-);
+const channel = mockNotifierChannel<ToolChannelParams>();
 const signal = new AbortController().signal;
 
 const fixtureDir = '/grep-test';
@@ -97,11 +92,7 @@ async function matchLocations(
 ): Promise<string[]> {
   const result = await grep.handle({
     input: { ...input, directoryPath },
-    channel: new NotifierChannel<ToolChannelParams>(
-      'test',
-      mockSession({ sessionId: 'test-session' }),
-      () => {}
-    ),
+    channel,
     signal: new AbortController().signal,
     agent: { cwd: fixtureDir } as never,
   });

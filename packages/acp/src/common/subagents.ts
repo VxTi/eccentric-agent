@@ -4,6 +4,7 @@ import {
   SubagentState,
   type SubagentStateChangeEventDetails,
   SubagentStopReason,
+  type SessionId,
 } from '@eccentric-agent/core';
 import type { Message } from '@eccentric-agent/utils';
 import { isNil, isNotNil } from '@vxti/typed';
@@ -18,8 +19,6 @@ import {
   type UpdateSession,
   type UpdateSink,
 } from './update-sink';
-
-type SessionId = string & {};
 
 /** Connection-lifetime registry of announced child sessions, grouped by the
  *  parent that announced them: the ACP handlers answer requests that name a

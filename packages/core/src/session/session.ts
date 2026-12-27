@@ -5,10 +5,16 @@ import {
 } from './session-event-emitter';
 import { v7 as uuid } from 'uuid';
 
+export type SessionId = string & { readonly __tag: unique symbol };
+
 interface SessionProps {
-  sessionId?: string;
+  sessionId?: SessionId;
   logger?: Logger;
   lifetimeController?: AbortController;
+}
+
+export function createSessionId(id?: SessionId): SessionId {
+  return id ?? (uuid() as SessionId);
 }
 
 /** One conversation's identity and lifetime: a stable `id` its emissions are
@@ -22,13 +28,13 @@ export class Session {
   public readonly logger: Logger;
   public readonly eventEmitter: SessionEventEmitter;
 
-  public readonly id: string;
+  public readonly id: SessionId;
 
   private readonly _pendingTurns = new Set<AbortController>();
   private _turnChain: Promise<unknown> = Promise.resolve();
 
   constructor({ lifetimeController, sessionId, logger }: SessionProps) {
-    this.id = sessionId ?? uuid();
+    this.id = createSessionId(sessionId);
     this.lifetimeController = lifetimeController ?? new AbortController();
     this.logger = logger ?? createSessionLogger(this.id);
     this.eventEmitter = createSessionEventEmitter(this.id);

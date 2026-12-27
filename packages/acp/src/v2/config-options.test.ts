@@ -1,8 +1,6 @@
 import { EventEmitter } from 'node:events';
 import {
   client,
-  type AnyMessage,
-  type ClientApp,
   type ClientContext,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
@@ -14,10 +12,18 @@ import {
   type AgentInstance,
   AgentEvents,
   type Session,
+  type SessionId,
+  createSessionId,
 } from '@eccentric-agent/core';
 import { mockSession } from '@eccentric-agent/core/__testutils__';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
+import {
+  TEST_CWD,
+  connectOverPipe,
+  initializeV2,
+  newSession,
+} from '../__testutils__';
 
 const { streamTextMock } = vi.hoisted(() => ({ streamTextMock: vi.fn() }));
 
@@ -26,12 +32,10 @@ vi.mock('ai', async importOriginal => {
   return { ...actual, streamText: streamTextMock };
 });
 
-const TEST_CWD = '/tmp/acp-test-cwd';
-
 /** Minimal AgentBase surface over an EventEmitter: getters the config-option
  *  mapping reads, `setConfigValue`/`model` the writes go through. */
 class MockAgent extends EventEmitter {
-  readonly sessionId: string;
+  readonly sessionId: SessionId;
   readonly session: Session;
   private readonly _config = new Map<ConfigKey, unknown>();
 
@@ -45,10 +49,10 @@ class MockAgent extends EventEmitter {
     sessionId,
   }: {
     signal: AbortSignal;
-    sessionId?: string;
+    sessionId?: SessionId;
   }) {
     super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
+    this.sessionId = sessionId ?? createSessionId();
     this.session = mockSession({ sessionId: this.sessionId });
     signal.addEventListener('abort', () => {}, { once: true });
   }
@@ -100,44 +104,6 @@ interface Harness {
   close: () => void;
 }
 
-// Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes, so a dropped client could
-// never be simulated.
-function connectOverPipe(
-  acp: AcpV2,
-  clientApp: ClientApp
-): { agent: ClientContext; close: () => void } {
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => clientInputWriter.write(chunk),
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
-  return {
-    agent: connection.agent,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // The agent may already have torn this pipe down.
-      }
-    },
-  };
-}
-
 function makeHarness(): Harness {
   const mocks: MockAgent[] = [];
   const acp = new AcpV2({
@@ -158,26 +124,11 @@ function makeHarness(): Harness {
 
   return {
     acp,
-    agent: pipe.agent,
+    agent: pipe.connection.agent,
     updates,
     mocks,
     close: pipe.close,
   };
-}
-
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-  });
-}
-
-async function newSession(agent: ClientContext): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd: TEST_CWD,
-    mcpServers: [],
-  });
-  return response.sessionId;
 }
 
 function configOptionUpdatesOf(updates: UpdateSessionNotification[]) {
@@ -197,7 +148,7 @@ describe('ACP config options', () => {
   describe('session/new', () => {
     it('returns the model, reasoning effort and auto-approve options to every client', async () => {
       const { agent, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
 
       const response = await agent.request('session/new', {
         cwd: TEST_CWD,
@@ -253,7 +204,8 @@ describe('ACP config options', () => {
   describe('session/set_config_option', () => {
     it('applies a model selection to the agent and echoes it in the response', async () => {
       const { agent, mocks, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
 
       const response = await agent.request('session/set_config_option', {
@@ -274,7 +226,8 @@ describe('ACP config options', () => {
 
     it('applies a reasoning effort selection to the agent and echoes it in the response', async () => {
       const { agent, mocks, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
 
       const response = await agent.request('session/set_config_option', {
@@ -297,7 +250,8 @@ describe('ACP config options', () => {
 
     it('applies the auto-approve toggle to the agent and echoes it in the response', async () => {
       const { agent, mocks, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
 
       const response = await agent.request('session/set_config_option', {
@@ -320,7 +274,8 @@ describe('ACP config options', () => {
 
     it('rejects a boolean payload for a select option with invalid params', async () => {
       const { agent, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
 
       await expect(
@@ -337,7 +292,8 @@ describe('ACP config options', () => {
 
     it('rejects a value-id payload for the boolean option with invalid params', async () => {
       const { agent, mocks, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
 
       await expect(
@@ -355,7 +311,8 @@ describe('ACP config options', () => {
 
     it('rejects an unknown option id with invalid params', async () => {
       const { agent, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
 
       await expect(
@@ -372,7 +329,8 @@ describe('ACP config options', () => {
 
     it('rejects an unknown select value with invalid params', async () => {
       const { agent, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
 
       await expect(
@@ -398,7 +356,8 @@ describe('ACP config options', () => {
 
     it('emits a config_option_update carrying the new full option set', async () => {
       const { agent, updates, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
 
       await agent.request('session/set_config_option', {
@@ -427,7 +386,8 @@ describe('ACP config options', () => {
   describe('config change forwarding', () => {
     it('forwards a MODEL_CHANGE raised outside a request as config_option_update', async () => {
       const { agent, mocks, updates, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
 
       const model = getModelCatalog().find(
@@ -473,7 +433,7 @@ describe('ACP config options', () => {
       const acp = new AcpV2({});
       const clientApp = client({ name: 'test-client' });
       const pipe = connectOverPipe(acp, clientApp);
-      return { agent: pipe.agent, close: pipe.close };
+      return { agent: pipe.connection.agent, close: pipe.close };
     }
 
     beforeEach(() => {
@@ -483,7 +443,8 @@ describe('ACP config options', () => {
 
     it('changes the model used by the next turn', async () => {
       const { agent, close } = realAgentHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
       await agent.request('session/prompt', {
         sessionId,
@@ -510,7 +471,8 @@ describe('ACP config options', () => {
 
     it('changes the streamText reasoning effort of the next turn', async () => {
       const { agent, close } = realAgentHarness();
-      await initialize(agent);
+      await initializeV2(agent);
+
       const sessionId = await newSession(agent);
       await agent.request('session/prompt', {
         sessionId,

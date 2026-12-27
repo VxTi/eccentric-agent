@@ -1,3 +1,4 @@
+import type { SessionId } from '../../session/session';
 import type { ToolChannelParams } from '../tool-definition';
 import type { Result, SuccessResult } from '@eccentric-agent/utils';
 import type { AgentBase } from '../../agent-base';
@@ -53,7 +54,7 @@ vi.mock('uuid', () => ({ v7: () => MOCK_UUID }));
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',
-  mockSession({ sessionId: 'test-session' }),
+  mockSession({ sessionId: 'test-session' as SessionId }),
   () => {}
 );
 const signal = new AbortController().signal;

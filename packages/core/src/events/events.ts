@@ -1,4 +1,5 @@
 import type { NonEmptyArray } from '@vxti/typed';
+import type { SessionId } from '../session/session';
 import type { AppView } from '../types/ui';
 import type { Message } from '@eccentric-agent/utils';
 
@@ -61,7 +62,7 @@ export interface UserInputRequest<T = string> {
   search?: boolean;
   channelId: string;
   /** The session that issued the request; responses must carry it back. */
-  sessionId: string;
+  sessionId: SessionId;
   /** Set when the request gates a tool call: the id its messages carry. */
   toolCallId?: string;
   options: InputOption<T>[];
@@ -81,14 +82,14 @@ export class UserInputResponseEvent<T = string> extends CustomEvent<{
     | NonEmptyArray<SelectedInputOptionResult<T>>
     | [CancelledOptionResult];
   channelId: string;
-  sessionId: string;
+  sessionId: SessionId;
 }> {
   constructor(
     options:
       | NonEmptyArray<SelectedInputOptionResult<T>>
       | [CancelledOptionResult],
     channelId: string,
-    sessionId: string
+    sessionId: SessionId
   ) {
     super(EventName.INPUT_RESPONSE, {
       detail: { options, channelId, sessionId },
@@ -112,11 +113,11 @@ export function requestAppView(view: AppView) {
  */
 export interface AgentMessagePayload {
   message: Message;
-  sessionId: string;
+  sessionId: SessionId;
 }
 
 export class AgentMessageEvent extends CustomEvent<AgentMessagePayload> {
-  constructor(sessionId: string, message: Message) {
+  constructor(sessionId: SessionId, message: Message) {
     super(EventName.AGENT_MESSAGE, { detail: { message, sessionId } });
   }
 }
@@ -130,9 +131,9 @@ export interface ReasoningState {
 }
 
 export class AgentReasoningEvent extends CustomEvent<
-  ReasoningState & { sessionId: string }
+  ReasoningState & { sessionId: SessionId }
 > {
-  constructor(sessionId: string, detail: ReasoningState) {
+  constructor(sessionId: SessionId, detail: ReasoningState) {
     super(EventName.AGENT_REASONING, { detail: { ...detail, sessionId } });
   }
 }
@@ -147,9 +148,9 @@ export interface ReasoningText {
 }
 
 export class AgentReasoningDeltaEvent extends CustomEvent<
-  ReasoningText & { sessionId: string }
+  ReasoningText & { sessionId: SessionId }
 > {
-  constructor(sessionId: string, detail: ReasoningText) {
+  constructor(sessionId: SessionId, detail: ReasoningText) {
     super(EventName.AGENT_REASONING_DELTA, {
       detail: { ...detail, sessionId },
     });
@@ -172,9 +173,9 @@ export const enum SubagentStopReason {
  *  parent. */
 export interface SubagentStateChangeEventDetails {
   /** The child session the record describes. */
-  sessionId: string;
+  sessionId: SessionId;
   /** The session whose delegated task spawned the child. */
-  parentSessionId: string;
+  parentSessionId: SessionId;
   /** The delegating tool execution's id (its per-call channel id). */
   toolCallId: string;
   title: string;
@@ -205,9 +206,9 @@ export interface ResponseTokensProps {
   reset?: boolean;
 }
 export class ResponseTokensEvent extends CustomEvent<
-  ResponseTokensProps & { sessionId: string }
+  ResponseTokensProps & { sessionId: SessionId }
 > {
-  constructor(sessionId: string, detail: ResponseTokensProps) {
+  constructor(sessionId: SessionId, detail: ResponseTokensProps) {
     super(EventName.RESPONSE_TOKENS, { detail: { ...detail, sessionId } });
   }
 }
@@ -225,9 +226,9 @@ export interface ContextUsageProps {
   output: number;
 }
 export class ContextUsageEvent extends CustomEvent<
-  ContextUsageProps & { sessionId: string }
+  ContextUsageProps & { sessionId: SessionId }
 > {
-  constructor(sessionId: string, detail: ContextUsageProps) {
+  constructor(sessionId: SessionId, detail: ContextUsageProps) {
     super(EventName.CONTEXT_USAGE, { detail: { ...detail, sessionId } });
   }
 }

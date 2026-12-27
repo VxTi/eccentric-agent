@@ -1,4 +1,5 @@
 import type { FilePath } from '@eccentric-agent/utils';
+import type { SessionId } from './session/session';
 import { mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,7 +37,7 @@ export function getApplicationLogFilePath(): FilePath {
 
 /** The per-session log file inside `sessions/<sessionId>`, creating the
  *  session directory on first use. */
-export function getSessionLogFilePath(sessionId: string): FilePath {
+export function getSessionLogFilePath(sessionId: SessionId): FilePath {
   assertValidSessionId(sessionId);
   const cached = sessionLogFilePaths.get(sessionId);
   if (cached !== undefined) {
@@ -60,7 +61,7 @@ export function resetApplicationDirectoryCache(): void {
   sessionLogFilePaths.clear();
 }
 
-function assertValidSessionId(sessionId: string): void {
+function assertValidSessionId(sessionId: SessionId): void {
   if (!SESSION_ID_PATTERN.test(sessionId)) {
     throw new Error(
       `Invalid session id "${sessionId}": session ids may only contain letters, digits, dots, underscores and dashes.`
