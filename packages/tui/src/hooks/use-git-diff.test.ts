@@ -20,14 +20,6 @@ vi.mock('@eccentric-agent/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...gitMocks,
 }));
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { mockNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/mock-fs');
-  return mockNodeFsPromisesModule(actual);
-});
-
 const MODIFIED_FILE_DIFF = [
   'diff --git a/sample.ts b/sample.ts',
   'index 1a2b3c4..5d6e7f8 100644',

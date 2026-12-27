@@ -1,12 +1,10 @@
-import type { SessionId } from '../../session/session';
+import { mockNotifierChannel } from '../../__testutils__';
 import type { ToolChannelParams } from '../tool-definition';
 import type { Result, SuccessResult } from '@eccentric-agent/utils';
 import type { AgentBase } from '../../agent-base';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as path from 'node:path';
-import { NotifierChannel } from '../../events/notifier';
 import { createAgent } from '../../__testutils__/agent-fixtures';
-import { mockSession } from '../../__testutils__/session-fixtures';
 import {
   mockFs,
   resetMockFs,
@@ -23,25 +21,15 @@ import {
 import { WindowsScreenCapturer } from '../../screen-capture/windows-screen-capturer';
 import { screenCapture } from './screen-capture';
 
-const { execFileMock, unlinkMock, MOCK_TMP_DIR, MOCK_UUID } = vi.hoisted(
-  () => ({
-    execFileMock: vi.fn(),
-    unlinkMock: vi.fn(),
-    MOCK_TMP_DIR: '/screen-capture-test',
-    MOCK_UUID: '0123abcd-7',
-  })
-);
+const { execFileMock, MOCK_TMP_DIR, MOCK_UUID } = vi.hoisted(() => ({
+  execFileMock: vi.fn(),
+  MOCK_TMP_DIR: '/screen-capture-test',
+  MOCK_UUID: '0123abcd-7',
+}));
 
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return { ...actual, execFile: execFileMock };
-});
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { mockNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/mock-fs');
-  return { ...mockNodeFsPromisesModule(actual), unlink: unlinkMock };
 });
 
 vi.mock('node:os', async importOriginal => {
@@ -52,11 +40,7 @@ vi.mock('node:os', async importOriginal => {
 
 vi.mock('uuid', () => ({ v7: () => MOCK_UUID }));
 
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  mockSession({ sessionId: 'test-session' as SessionId }),
-  () => {}
-);
+const channel = mockNotifierChannel<ToolChannelParams>();
 const signal = new AbortController().signal;
 const agent: AgentBase = createAgent('/screen-capture-test');
 
@@ -133,10 +117,6 @@ function expectError<T, E = string>(result: Result<T, E>): E {
 beforeEach(() => {
   resetMockFs();
   execFileMock.mockReset();
-  unlinkMock.mockReset();
-  unlinkMock.mockImplementation((filePath: string) => {
-    mockFs.files.delete(filePath);
-  });
 });
 
 const REAL_PLATFORM = process.platform;
@@ -534,7 +514,7 @@ describe('screen_capture', () => {
     expect(error).toContain('gnome-screenshot');
     expect(error).toContain('scrot');
     expect(error).toContain('import');
-    expect(unlinkMock).toHaveBeenCalledWith(TEMP_PATH);
+    expect(mockFs.unlink).toHaveBeenCalledWith(TEMP_PATH);
   });
 
   it('errors on an unsupported platform', async () => {
@@ -557,7 +537,7 @@ describe('screen_capture', () => {
     );
 
     expect(error).toContain('could not be read');
-    expect(unlinkMock).toHaveBeenCalledWith(TEMP_PATH);
+    expect(mockFs.unlink).toHaveBeenCalledWith(TEMP_PATH);
   });
 
   it('reports the underlying failure when the whole-screen capture fails', async () => {
@@ -572,7 +552,7 @@ describe('screen_capture', () => {
 
     expect(error).toContain('screencapture');
     expect(error).toContain('operation not permitted');
-    expect(unlinkMock).toHaveBeenCalledWith(TEMP_PATH);
+    expect(mockFs.unlink).toHaveBeenCalledWith(TEMP_PATH);
   });
 
   it('always requires approval', () => {

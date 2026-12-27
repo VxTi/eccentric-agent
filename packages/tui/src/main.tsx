@@ -1,4 +1,4 @@
-import { Agent } from '@eccentric-agent/core';
+import { Agent, createSessionId, type SessionId } from '@eccentric-agent/core';
 import { loadEnv, getGitInfo, getProjectRoot } from '@eccentric-agent/utils';
 import { marked } from 'marked';
 import { stdin, stdout } from 'node:process';
@@ -12,7 +12,6 @@ import { EventWrapperProvider } from './context/input-event-context';
 import { App } from './components/app';
 import { terminalRenderer } from './terminal-markdown-renderer/markdown-renderer';
 import { createInkStdin } from './utils/mouse-input';
-import { v7 as uuid } from 'uuid';
 import chalk from 'chalk';
 
 const workingDirectory = getProjectRoot();
@@ -34,17 +33,18 @@ async function main(): Promise<void> {
     throw new Error('stdin not a TTY. CLI need interactive terminal.\n');
   }
 
-  const sessionId = process.env.ECA_SESSION_ID ?? uuid();
+  // TODO: Add session resuming if ECA_SESSION_ID was set, or if
+  //       CLI flag `--session=<id>` was set.
+  const sessionId = (process.env.ECA_SESSION_ID ??
+    createSessionId()) as SessionId;
 
-  // `getGitInfo` never rejects (each inner promise has a `.catch`), so the
-  // ignore set is always available before the agent is constructed.
-  const { ignored } = await getGitInfo(workingDirectory);
+  const { ignored: gitIgnore } = await getGitInfo(workingDirectory);
 
   const agent = new Agent({
     signal: defaultController.signal,
     cwd: workingDirectory,
     sessionId,
-    gitIgnore: ignored,
+    gitIgnore,
   });
 
   defaultController.signal.addEventListener('abort', () => {
