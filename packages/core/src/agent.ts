@@ -34,6 +34,7 @@ import {
   generateConversationSummary,
 } from './context-compaction';
 import type { StepUsage } from './events';
+import { Logger } from './logger';
 import type { SessionMcpServer } from './mcp/registry';
 import { type SessionId } from './session/common';
 import { type Session } from './session/session';
@@ -69,8 +70,9 @@ interface AgentProps {
 }
 
 export interface AgentInstance {
-  agent: AgentBase;
+  agent: Agent;
   session: Session;
+  logger: Logger;
 }
 
 export type AgentInstanceFactory = (props: AgentProps) => AgentInstance;
@@ -78,7 +80,11 @@ export type AgentInstanceFactory = (props: AgentProps) => AgentInstance;
 /** The default factory: one `Agent` with the session its constructor built. */
 export function createAgentInstance(props: AgentProps): AgentInstance {
   const agent = new Agent(props);
-  return { agent, session: agent.session };
+  return {
+    agent,
+    session: agent.session,
+    logger: Logger.fromSession(agent.session.id),
+  };
 }
 
 export class Agent extends AgentBase {

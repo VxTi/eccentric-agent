@@ -5,38 +5,22 @@ import {
   getSessionLogFilePath,
 } from './app-directory';
 
-export interface Logger {
+export interface ILogger {
   log(message: string, ...fields: ReadonlyArray<unknown>): void;
 }
 
-export class SessionLogger implements Logger {
-  constructor(private readonly sessionId: SessionId) {}
+export class Logger implements ILogger {
+  private constructor(private readonly pathResolver: () => string) {}
 
-  public log(message: string, ...fields: ReadonlyArray<unknown>): void {
-    write(() => getSessionLogFilePath(this.sessionId), message, fields);
+  public static global: ILogger = new Logger(getApplicationLogFilePath);
+
+  public static fromSession(sessionId: SessionId): Logger {
+    return new Logger(() => getSessionLogFilePath(sessionId));
   }
 
-  public static logTo(
-    sessionId: SessionId,
-    message: string,
-    ...fields: ReadonlyArray<unknown>
-  ): void {
-    write(() => getSessionLogFilePath(sessionId), message, fields);
+  public log(message: string, ...fields: ReadonlyArray<unknown>) {
+    write(this.pathResolver, message, fields);
   }
-}
-
-export class GlobalLogger implements Logger {
-  public log(message: string, ...fields: ReadonlyArray<unknown>): void {
-    write(getApplicationLogFilePath, message, fields);
-  }
-}
-
-export function createSessionLogger(sessionId: SessionId): Logger {
-  return new SessionLogger(sessionId);
-}
-
-export function createGlobalLogger(): Logger {
-  return new GlobalLogger();
 }
 
 function write(

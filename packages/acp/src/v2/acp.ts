@@ -2,6 +2,7 @@ import type { AcpClient } from '../common/acp-client';
 import {
   type AgentInstanceFactory,
   AgentMetadata,
+  Logger,
   type SessionId,
 } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
@@ -66,7 +67,7 @@ export class AcpV2 implements AcpClient {
     const clientName = ctx.params.info.name;
     const elicitationCapability =
       ctx.params.capabilities?.elicitation ?? undefined;
-    this.engine.globalLogger.log(
+    Logger.global.log(
       'initialize',
       'client',
       clientName,
@@ -104,8 +105,8 @@ export class AcpV2 implements AcpClient {
       cwd: ctx.params.cwd,
       mcpServers: toSessionMcpServers(mcpServers),
     });
-    const { agent, session } = instance;
-    session.logger.log(
+    const { agent, session, logger } = instance;
+    logger.log(
       'session/new',
       'cwd',
       ctx.params.cwd,
@@ -156,13 +157,9 @@ export class AcpV2 implements AcpClient {
     if (!lookup.hasValue()) {
       throw v2.RequestError.sessionNotFound(sessionId);
     }
-    const { agent, session } = lookup.value();
+    const { agent, logger } = lookup.value();
     applyConfigOption(agent, ctx.params);
-    session.logger.log(
-      'session/set_config_option',
-      'configId',
-      ctx.params.configId
-    );
+    logger.log('session/set_config_option', 'configId', ctx.params.configId);
     return { configOptions: buildConfigOptions(agent) };
   }
 
@@ -197,16 +194,14 @@ export class AcpV2 implements AcpClient {
 
     const lookup = this.engine.sessions.get(sessionId);
     if (!lookup.hasValue()) return;
-    const { session } = lookup.value();
-    session.logger.log('session/cancel', 'sessionId', session.id);
+    const { logger, session } = lookup.value();
+    logger.log('session/cancel', 'sessionId', session.id);
     // Prompts received before the cancel but not yet inserted are answered
     // with `-32800` — the v2 `session/prompt` contract. A prompt arriving
     // after the cancel is not rejected: it is held until the cancelled work
     // has reported idle, which `Session.enqueueTurn` already guarantees by
     // serializing turns.
     this.engine.prompts.get(session.id)?.dropAllPendingAcknowledgments();
-    // Every live turn is interrupted, queued ones included; a prompt sent
-    // after the cancel ran is untouched and starts a fresh turn.
     session.interruptTurns();
   }
 
@@ -228,7 +223,7 @@ export class AcpV2 implements AcpClient {
     this.app.onRequest('session/prompt', ctx => this.prompt(ctx));
     this.app.onNotification('session/cancel', ctx => this.cancel(ctx));
     this.app.onRequest('session/list', ctx =>
-      listSessions(this.engine, this.getLifecycleOptions(), ctx.params)
+      listSessions(this.getLifecycleOptions(), ctx.params)
     );
     this.app.onRequest('session/resume', ctx => this.resumeSession(ctx));
     this.app.onRequest('session/close', ctx => this.closeSession(ctx));
@@ -261,7 +256,7 @@ export class AcpV2 implements AcpClient {
       throw v2.RequestError.sessionNotFound(sessionId);
     }
 
-    const { agent, session } = lookup.value();
+    const { agent, session, logger } = lookup.value();
     const replayFrom = ctx.params.replayFrom;
     if (isNotNil(replayFrom) && replayFrom.type !== 'start') {
       // Unsupported cursors are rejected without replaying anything (v2
@@ -281,12 +276,12 @@ export class AcpV2 implements AcpClient {
       // new session. Announced child sessions are held as ids only, so the
       // resume mirrors nothing for them: live children keep streaming through
       // their delegating turn, settled ones are gone.
-      session.logger.log('session/resume replay unsupported');
+      logger.log('session/resume replay unsupported');
     } else {
       // The resumed session keeps what it was created with: the request's
       // `mcpServers`/`additionalDirectories` are not re-applied to a live agent,
       // and `systemPrompt` is not advertised (clients MUST NOT send it).
-      session.logger.log('session/resume');
+      logger.log('session/resume');
     }
     // The snapshot reports the foreground state the client resumes into: a
     // pending turn keeps streaming its own updates and its final idle, so the
@@ -312,9 +307,9 @@ export class AcpV2 implements AcpClient {
     // Closing a session that does not exist or is not active succeeds (v2
     // `session/close`; clients treat `-32002` as a successful close).
     if (!lookup.hasValue()) return;
-    const { session } = lookup.value();
+    const { session, logger } = lookup.value();
 
-    session.logger.log('session/close');
+    logger.log('session/close');
     // Prompts received but never inserted are answered with `-32800`, exactly
     // as `session/cancel` answers them; inserted prompts keep resolving with
     // their message id.

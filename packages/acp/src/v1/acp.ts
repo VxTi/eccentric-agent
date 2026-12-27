@@ -5,6 +5,7 @@ import {
   type AgentInstance,
   AgentMetadata,
   type SessionId,
+  Logger,
 } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
 import { AgentEngine } from '../common/agent-engine';
@@ -78,7 +79,7 @@ export class AcpV1 implements AcpClient {
     // the raw declaration is logged for live debugging instead of being
     // taken at face value beyond the normal gating.
     const { clientInfo, protocolVersion, clientCapabilities } = ctx.params;
-    this.engine.globalLogger.log(
+    Logger.global.log(
       'initialize',
       'client',
       clientInfo,
@@ -132,7 +133,7 @@ export class AcpV1 implements AcpClient {
     this.app.onRequest('session/prompt', ctx => this.prompt(ctx));
     this.app.onNotification('session/cancel', ctx => this.cancel(ctx));
     this.app.onRequest('session/list', ctx =>
-      listSessions(this.engine, { sessions: this.engine.sessions }, ctx.params)
+      listSessions({ sessions: this.engine.sessions }, ctx.params)
     );
   }
 
@@ -143,8 +144,8 @@ export class AcpV1 implements AcpClient {
       cwd: ctx.params.cwd,
       mcpServers: toSessionMcpServers(ctx.params.mcpServers),
     });
-    const { agent, session } = instance;
-    session.logger.log(
+    const { agent, session, logger } = instance;
+    logger.log(
       'session/new',
       'cwd',
       ctx.params.cwd,
@@ -204,17 +205,13 @@ export class AcpV1 implements AcpClient {
       sessionId,
       'session/set_config_option'
     );
-    const optSession = this.engine.sessions.get(sessionId);
-    if (!optSession.hasValue()) {
+    const optInstance = this.engine.sessions.get(sessionId);
+    if (!optInstance.hasValue()) {
       throw v1.RequestError.sessionNotFound(sessionId);
     }
-    const { agent, session } = optSession.value();
+    const { agent, logger } = optInstance.value();
     applyConfigOption(agent, toNeutralConfigOptionRequest(ctx.params));
-    session.logger.log(
-      'session/set_config_option',
-      'configId',
-      ctx.params.configId
-    );
+    logger.log('session/set_config_option', 'configId', ctx.params.configId);
     return {
       configOptions: toV1ConfigOptions(
         toConfigOptions(agent),
@@ -233,11 +230,11 @@ export class AcpV1 implements AcpClient {
       throw v1.RequestError.sessionNotFound(sessionId);
     }
     const instance = lookup.value();
-    const { session } = instance;
+    const { session, logger } = instance;
     // Validation happens before the turn is queued, so a rejected prompt
     // leaves no half-initialised turn behind.
     const prompt = joinContentBlockText(ctx.params.prompt);
-    session.logger.log('session/prompt', 'blocks', ctx.params.prompt.length);
+    logger.log('session/prompt', 'blocks', ctx.params.prompt.length);
     const outcome = await session.enqueueTurn(turn =>
       this.runTurn(instance, ctx, turn, prompt)
     );
@@ -286,15 +283,13 @@ export class AcpV1 implements AcpClient {
     if (this.engine.childSessions.isChildSession(sessionId)) {
       // Children advertise no `capabilities.cancel`, so the cancel is ignored
       // rather than disturbing the parent's work.
-      this.engine.globalLogger.log(
-        'session/cancel ignored for a child session'
-      );
+      Logger.global.log('session/cancel ignored for a child session');
       return;
     }
     const lookup = this.engine.sessions.get(sessionId);
     if (!lookup.hasValue()) return;
-    const { session } = lookup.value();
-    session.logger.log('session/cancel');
+    const { session, logger } = lookup.value();
+    logger.log('session/cancel');
     // v1 has no held-prompt sweep: prompts resolve at completion, so a cancel
     // only interrupts the live and queued turns, each of which resolves with
     // `stopReason: "cancelled"`.

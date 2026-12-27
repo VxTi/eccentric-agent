@@ -2,8 +2,8 @@ import {
   delegateTask,
   type ContextUsageProps,
   type AgentInstance,
-  SessionLogger,
   type SessionId,
+  Logger,
 } from '@eccentric-agent/core';
 import {
   MessagePartType,
@@ -128,8 +128,7 @@ export class V2UpdateSink implements UpdateSink {
           ...(isNonEmptyArray(locations) ? { locations } : {}),
           ...(isNotNil(message.input) ? { rawInput: message.input } : {}),
         };
-    SessionLogger.logTo(
-      sessionId,
+    Logger.fromSession(sessionId).log(
       'session/update',
       'toolCallId',
       message.id,

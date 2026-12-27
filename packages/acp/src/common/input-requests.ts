@@ -10,6 +10,7 @@ import {
   type UserInputRequest,
   CANCELLED_INPUT_RESULT,
   type SessionId,
+  Logger,
 } from '@eccentric-agent/core';
 import {
   isNil,
@@ -17,7 +18,7 @@ import {
   isNotNil,
   type NonEmptyArray,
 } from '@vxti/typed';
-import { type UpdateSession, toPermissionOption } from './update-sink';
+import { toPermissionOption } from './update-sink';
 
 export type InputResponseOptions =
   | NonEmptyArray<SelectedInputOptionResult>
@@ -82,32 +83,34 @@ function isToolCallInputRequest(
  *  so the turn always continues either way. */
 export async function answerInputRequest(
   client: InputRequestClient,
-  session: UpdateSession,
+  sessionId: SessionId,
   request: UserInputRequest,
   options: AnswerInputRequestOptions
 ): Promise<InputResponseOptions> {
   const { elicitation, cancellationSignal } = options;
   if (isToolCallInputRequest(request)) {
-    return requestPermissionFromClient(client, session, request, options);
+    return requestPermissionFromClient(client, sessionId, request, options);
   }
 
+  const logger = Logger.fromSession(sessionId);
+
   if (isNil(elicitation?.form)) {
-    session.logger.log('input request not supported over ACP');
+    logger.log('input request not supported over ACP');
     return CANCELLED_INPUT_RESULT;
   }
   try {
     const reply = await client.request<v2.CreateElicitationResponse>(
       'elicitation/create',
-      toElicitationRequest(session, request),
+      toElicitationRequest(sessionId, request),
       // `stopWaitingOnCancel` turns the abort into an immediate `-32800`
       // rejection instead of leaving the turn waiting on a user who will
       // never answer cancelled work.
       { cancellationSignal, stopWaitingOnCancel: true }
     );
-    session.logger.log('elicitation/create', 'action', reply.action);
+    logger.log('elicitation/create', 'action', reply.action);
     return toInputResponse(request, reply);
   } catch (error) {
-    session.logger.log('elicitation/create failed', 'error', error);
+    logger.log('elicitation/create failed', 'error', error);
     return CANCELLED_INPUT_RESULT;
   }
 }
@@ -117,13 +120,16 @@ export async function answerInputRequest(
  *  denial, so the turn always continues. */
 export async function requestPermissionFromClient(
   client: InputRequestClient,
-  session: UpdateSession,
+  sessionId: SessionId,
   request: UserInputRequest<ToolSelectionOption>,
   options: AnswerInputRequestOptions
 ): Promise<InputResponseOptions> {
   const { toolCallId, options: requestOptions } = request;
+
+  const logger = Logger.fromSession(sessionId);
+
   if (isNil(toolCallId)) {
-    session.logger.log('input request not supported over ACP');
+    logger.log('input request not supported over ACP');
     return CANCELLED_INPUT_RESULT;
   }
 
@@ -132,14 +138,14 @@ export async function requestPermissionFromClient(
     const { outcome } = await client.request<v2.RequestPermissionResponse>(
       'session/request_permission',
       options.toPermissionPayload(
-        session.id,
+        sessionId,
         request,
         requestOptions.map(toPermissionOption)
       ),
       { cancellationSignal, stopWaitingOnCancel: true }
     );
     if (outcome.outcome !== 'selected') {
-      session.logger.log(
+      logger.log(
         'session/request_permission',
         'toolCallId',
         toolCallId,
@@ -148,7 +154,7 @@ export async function requestPermissionFromClient(
       );
       return CANCELLED_INPUT_RESULT;
     }
-    session.logger.log(
+    logger.log(
       'session/request_permission',
       'toolCallId',
       toolCallId,
@@ -160,7 +166,7 @@ export async function requestPermissionFromClient(
     );
     return isNil(selected) ? CANCELLED_INPUT_RESULT : [selected];
   } catch (error) {
-    session.logger.log(
+    logger.log(
       'session/request_permission failed',
       'toolCallId',
       toolCallId,
@@ -175,7 +181,7 @@ export async function requestPermissionFromClient(
  *  single-choice request becomes a select property, `allowMultiple` a
  *  multi-select, and `allowTextInput` an additional free-text property. */
 function toElicitationRequest(
-  session: UpdateSession,
+  sessionId: SessionId,
   request: UserInputRequest
 ): v2.CreateElicitationRequest {
   const properties: Record<string, v2.ElicitationPropertySchema> = {};
@@ -208,7 +214,7 @@ function toElicitationRequest(
   if (required.length > 0) requestedSchema.required = required;
   return {
     mode: 'form',
-    sessionId: session.id,
+    sessionId,
     message: request.description ?? request.title ?? 'Input is required.',
     requestedSchema,
   };

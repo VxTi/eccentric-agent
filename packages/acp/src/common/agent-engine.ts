@@ -6,8 +6,7 @@ import {
   SessionManager,
   type Session,
   type AgentInstanceFactory,
-  type Logger,
-  createGlobalLogger,
+  Logger,
   type SessionId,
 } from '@eccentric-agent/core';
 import { isNotNil, type Nullable } from '@vxti/typed';
@@ -45,13 +44,11 @@ export class AgentEngine {
   private activeConnection?: Nullable<AcpConnection>;
   private onConnectionAbort?: Nullable<Fn>;
   private _elicitationCapability?: ElicitationCapability;
-  public readonly globalLogger: Logger;
 
   constructor(params: AgentEngineParams = {}) {
     this.sessions = new SessionManager(
       params.agentInstanceFactory ?? createAgentInstance
     );
-    this.globalLogger = createGlobalLogger();
   }
 
   public get elicitationCapability(): ElicitationCapability | undefined {
@@ -78,7 +75,7 @@ export class AgentEngine {
   }
 
   private refuseConnection(connection: EngineConnection): void {
-    this.globalLogger.log(
+    Logger.global.log(
       'connection refused: this agent serves a single client connection'
     );
     connection.close(

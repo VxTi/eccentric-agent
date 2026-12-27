@@ -1,6 +1,5 @@
 import type { SessionId } from './common';
 import { v7 as uuid } from 'uuid';
-import { createSessionLogger, type Logger } from '../logger';
 import {
   createSessionEventEmitter,
   type SessionEventEmitter,
@@ -8,7 +7,6 @@ import {
 
 interface SessionProps {
   sessionId?: SessionId;
-  logger?: Logger;
   lifetimeController?: AbortController;
 }
 
@@ -24,18 +22,15 @@ export function createSessionId(id?: SessionId): SessionId {
 export class Session {
   /** Aborted only on teardown, never by a turn cancel. */
   public readonly lifetimeController: AbortController;
-  public readonly logger: Logger;
   public readonly eventEmitter: SessionEventEmitter;
-
   public readonly id: SessionId;
 
   private readonly _pendingTurns = new Set<AbortController>();
   private _turnChain: Promise<unknown> = Promise.resolve();
 
-  constructor({ lifetimeController, sessionId, logger }: SessionProps) {
+  constructor({ lifetimeController, sessionId }: SessionProps) {
     this.id = createSessionId(sessionId);
     this.lifetimeController = lifetimeController ?? new AbortController();
-    this.logger = logger ?? createSessionLogger(this.id);
     this.eventEmitter = createSessionEventEmitter(this.id);
   }
 

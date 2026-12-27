@@ -11,15 +11,15 @@ import {
   eventOn,
   type UserInputRequestEvent,
   type SessionId,
+  Logger,
 } from '@eccentric-agent/core';
 import { type Message } from '@eccentric-agent/utils';
-import { isNil, isNonEmptyArray } from '@vxti/typed';
+import { isNil, isNonEmptyArray, isNotNil } from '@vxti/typed';
 import { type PromptContent } from './content-blocks';
 import {
   executeAgentCommand,
   isAdvertisedCommand,
   parseSlashCommand,
-  type TurnAgent,
 } from './commands';
 import {
   answerInputRequest,
@@ -116,10 +116,10 @@ export class TurnRunner {
       toPermissionPayload,
     } = this.options;
     const session = this.instance.session;
-    // The session's agent drives the turn. Core types the agent half as
-    // `AgentBase`, so the turn controls are named here: the runtime agent —
-    // core's `Agent`, or the tests' double — always satisfies them.
-    const agent = this.instance.agent as TurnAgent;
+    const sessionId = session.id;
+    const logger = Logger.fromSession(sessionId);
+    const agent = this.instance.agent;
+
     // Core's agent discards the interrupted turn and returns to idle, so the
     // session accepts prompts again after a cancel.
     const onTurnAborted = (): void => agent.cancelStreaming();
@@ -136,13 +136,13 @@ export class TurnRunner {
     const track = (notification: Promise<void>): Promise<void> => {
       pendingNotifications.add(notification);
       void notification
-        .catch(error =>
-          session.logger.log(
+        .catch(error => {
+          logger.log(
             'failed to deliver session/update to client',
             'error',
             error
-          )
-        )
+          );
+        })
         .finally(() => pendingNotifications.delete(notification));
       return notification;
     };
@@ -155,7 +155,7 @@ export class TurnRunner {
     let leadState: 'running' | 'requires_action' | undefined;
     let leadWrite: Promise<unknown> = Promise.resolve();
     const leadWith = (state: 'running' | 'requires_action'): void => {
-      if (leadState !== undefined) return;
+      if (isNotNil(leadState)) return;
       leadState = state;
       leadWrite = Promise.all([
         track(sink.notifyState(session.id, { state })),
@@ -166,7 +166,7 @@ export class TurnRunner {
     const forwardState: ForwardMessageState = {
       sink,
       track,
-      session,
+      sessionId,
       forwarded,
       announcedToolCalls,
       openPlans: new Set<string>(),
@@ -191,7 +191,7 @@ export class TurnRunner {
     // snapshot precedes the first thought chunk too.
     const detachReasoning = forwardReasoning(agent, {
       sink,
-      session,
+      sessionId,
       onActivity: () => leadWith('running'),
     });
     // Tool channels and sub-agents emit on the process-wide bus with the
@@ -261,15 +261,12 @@ export class TurnRunner {
           // parent instead. The child has no `Session` object, so its updates
           // are addressed by id and borrow this turn's logger.
           isChild && childSessionsAdvertised !== false
-            ? { id: request.sessionId, logger: session.logger }
-            : session,
+            ? request.sessionId
+            : sessionId,
           request,
           {
             elicitation: elicitationCapability,
             toPermissionPayload,
-            // `session/cancel` aborts every live turn, and the abort makes
-            // the SDK send `$/cancel_request` (v2 §7) — the turn chain is the
-            // in-flight request registry.
             cancellationSignal: turn.signal,
           }
         )
@@ -285,7 +282,7 @@ export class TurnRunner {
             );
           })
           .catch(error =>
-            session.logger.log(
+            logger.log(
               'failed to emit INPUT_RESPONSE for an input request',
               'error',
               error
@@ -303,7 +300,7 @@ export class TurnRunner {
     );
     const offCompaction = forwardCompactionStatus(agent, {
       sink,
-      session,
+      sessionId,
       track,
       compactionId: crypto.randomUUID(),
       isCancelled: () => turn.signal.aborted,
@@ -318,7 +315,7 @@ export class TurnRunner {
         isAdvertisedCommand(agent, command.value().name)
       ) {
         const slash = command.value();
-        session.logger.log('slash command', 'name', slash.name);
+        logger.log('slash command', 'name', slash.name);
         await executeAgentCommand(agent, slash);
       } else {
         await agent.submitMessage(
@@ -331,7 +328,7 @@ export class TurnRunner {
     } catch (error) {
       stopReason = AcpStopReason.ERROR;
       turnError = toTurnError(error);
-      session.logger.log('turn failed', 'error', turnError.message);
+      logger.log('turn failed', 'error', turnError.message);
     } finally {
       // A turn with no forwarded activity never triggered the lead; a failed
       // lead write was already logged by `track`.
@@ -361,13 +358,13 @@ export class TurnRunner {
     removeOpenPlans(forwardState).forEach(removal => track(removal));
 
     // The idle snapshot ends the turn, before any queued prompt starts its own turn.
-    session.logger.log('session/prompt', 'stopReason', stopReason);
+    logger.log('session/prompt', 'stopReason', stopReason);
     const snapshot: SessionStateSnapshot = {
       state: 'idle',
       stopReason,
       ...(isNil(turnError) ? {} : { error: turnError }),
     };
-    await track(sink.notifyState(session.id, snapshot));
+    await track(sink.notifyState(sessionId, snapshot));
     return isNil(turnError) ? { stopReason } : { stopReason, error: turnError };
   }
 }

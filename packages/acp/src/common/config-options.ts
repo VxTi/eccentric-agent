@@ -203,10 +203,10 @@ export function watchConfigOptions(
   instance: AgentInstance,
   send: (options: ConfigOption[]) => Promise<void> | void
 ): EventCleanupFn {
-  const { session, agent } = instance;
+  const { agent, logger } = instance;
   const notify = (): void => {
     void Promise.resolve(send(toConfigOptions(agent))).catch(error =>
-      session.logger.log(
+      logger.log(
         'failed to deliver config_option_update to client',
         'error',
         error

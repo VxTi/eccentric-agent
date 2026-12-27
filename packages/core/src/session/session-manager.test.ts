@@ -1,6 +1,7 @@
 import { TEST_CWD } from '@eccentric-agent/utils/__testutils__';
 import { describe, expect, it, vi } from 'vitest';
 import { Agent, type AgentInstanceFactory } from '../agent';
+import { Logger } from '../logger';
 import { type SessionId } from './common';
 import { createSessionId, Session } from './session';
 import { SessionManager } from './session-manager';
@@ -30,7 +31,7 @@ function stubAgentFactory(): AgentInstanceFactory {
       sessionId,
       lifetimeController,
     });
-    return { agent, session };
+    return { agent, session, logger: Logger.fromSession(session.id) };
   };
 }
 
