@@ -11,7 +11,6 @@ import {
   AgentMetadata,
   getApplicationLogFilePath,
   SkillInclusion,
-  type AgentInstance,
   ToolSelectionOption,
   type SessionId,
 } from '@eccentric-agent/core';
@@ -22,6 +21,7 @@ import {
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
 import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
   MockAgent,
   type MockAgentProps,
@@ -69,7 +69,7 @@ function makeHarness(
         ...configureMock(factoryProps),
       });
       mocks.push(mock);
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 

@@ -9,13 +9,13 @@ import {
   DEFAULT_MODEL,
   getModelCatalog,
   ReasoningEffort,
-  type AgentInstance,
   AgentEvents,
   type Session,
   type SessionId,
   createSessionId,
 } from '@eccentric-agent/core';
 import { mockSession } from '@eccentric-agent/core/__testutils__';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 import {
@@ -110,7 +110,7 @@ function makeHarness(): Harness {
     agentFactory: factoryProps => {
       const mock = new MockAgent(factoryProps);
       mocks.push(mock);
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 

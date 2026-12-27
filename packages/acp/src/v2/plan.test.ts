@@ -5,8 +5,9 @@ import {
   type PlanUpdate,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import type { AgentInstance, SessionId } from '@eccentric-agent/core';
+import type { SessionId } from '@eccentric-agent/core';
 import { DeferredTaskStatus } from '@eccentric-agent/utils';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
   MockAgent,
   type MockAgentProps,
@@ -33,7 +34,7 @@ function makeHarness(
     agentFactory: factoryProps => {
       const mock = new MockAgent(configureMock(factoryProps));
       mocks.push(mock);
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 

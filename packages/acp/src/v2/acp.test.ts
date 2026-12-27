@@ -8,7 +8,6 @@ import {
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
-  type AgentInstance,
   AgentEvents,
   getApplicationLogFilePath,
   getSessionLogFilePath,
@@ -23,6 +22,7 @@ import {
   DeferredTaskStatus,
 } from '@eccentric-agent/utils';
 import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
   MockAgent,
   type MockAgentProps,
@@ -68,7 +68,7 @@ function makeHarness(
       const mock = new MockAgent(configureMock(factoryProps));
       mocks.push(mock);
       props.push({ cwd: factoryProps.cwd, signal: factoryProps.signal });
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 

@@ -1,12 +1,9 @@
-import {
-  type AgentInstance,
-  createSessionId,
-  type SessionMcpServer,
-} from '@eccentric-agent/core';
+import { createSessionId, type SessionMcpServer } from '@eccentric-agent/core';
 import type { FilePath } from '@eccentric-agent/utils';
 import { client, type ClientContext } from '@agentclientprotocol/sdk';
 import { EventEmitter } from 'node:events';
 import { mockSession } from '@eccentric-agent/core/__testutils__';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import { describe, expect, it } from 'vitest';
 import { AcpV1 } from './acp';
 import { TEST_CWD, connectOverPipe, initializeV1 } from '../__testutils__';
@@ -71,7 +68,7 @@ function makeHarness(): {
     agentFactory: props => {
       const mock = new RecordingAgent(props);
       recorded.push(mock);
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 

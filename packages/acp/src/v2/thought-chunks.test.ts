@@ -3,7 +3,8 @@ import {
   type ClientContext,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import type { AgentInstance, SessionId } from '@eccentric-agent/core';
+import type { SessionId } from '@eccentric-agent/core';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
   MockAgent,
   type MockAgentProps,
@@ -28,7 +29,7 @@ function makeHarness(configs: MockAgentProps[]): Harness {
         ...configs[mocks.length],
       });
       mocks.push(mock);
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 
