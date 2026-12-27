@@ -40,7 +40,9 @@ describe('Agent conversation summary', () => {
     const titles: string[] = [];
     agent.on(AgentEvents.CONVERSATION_SUMMARY, title => titles.push(title));
 
-    await agent.submitMessage('fix the flaky login test');
+    await agent.submitMessage(
+      'Please fix the flaky login test in the auth suite before the release'
+    );
 
     await vi.waitFor(() =>
       expect(titles).toEqual(['Fix the flaky login test'])
@@ -53,13 +55,19 @@ describe('Agent conversation summary', () => {
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
 
-    await agent.submitMessage('first turn');
+    await agent.submitMessage(
+      'Please investigate the parser regression and document the fix in the changelog'
+    );
     await vi.waitFor(() =>
       expect(agent.conversationSummary).toBe('Refactor the parser')
     );
 
-    await agent.submitMessage('second turn');
-    await agent.submitMessage('third turn');
+    await agent.submitMessage(
+      'Now continue cleaning up the remaining failing parser edge cases'
+    );
+    await agent.submitMessage(
+      'Finally double check the changelog entry covers every fixed regression'
+    );
 
     expect(generateTextMock).toHaveBeenCalledTimes(1);
   });
@@ -71,7 +79,9 @@ describe('Agent conversation summary', () => {
     const titles: string[] = [];
     agent.on(AgentEvents.CONVERSATION_SUMMARY, title => titles.push(title));
 
-    await agent.submitMessage('hello');
+    await agent.submitMessage(
+      'Explain how the retry backoff works in the networking layer please'
+    );
     await vi.waitFor(() => expect(generateTextMock).toHaveBeenCalled());
 
     expect(agent.conversationSummary).toBeUndefined();
@@ -83,7 +93,9 @@ describe('Agent conversation summary', () => {
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
 
-    await agent.submitMessage('first turn');
+    await agent.submitMessage(
+      'Please help me review the pull request and summarize the changes today'
+    );
     await vi.waitFor(() =>
       expect(agent.conversationSummary).toBe('Initial title')
     );
@@ -91,11 +103,38 @@ describe('Agent conversation summary', () => {
     agent.clear();
 
     generateTextMock.mockResolvedValue({ title: 'Fresh title' });
-    await agent.submitMessage('second turn');
+    await agent.submitMessage(
+      'Now please take another careful look at the failing integration test suite'
+    );
     await vi.waitFor(() =>
       expect(agent.conversationSummary).toBe('Fresh title')
     );
 
     expect(generateTextMock).toHaveBeenCalledTimes(2);
   });
+
+  it.each`
+    message                                                                       | title
+    ${'hello'}                                                                    | ${'hello'}
+    ${'  hello  '}                                                                | ${'hello'}
+    ${'wonderfully extraordinary mesmerizing fantastical unbelievable adventure'} | ${'wonderfully extraordinary mesmerizing fantastical unbelievable adventure'}
+    ${'fix the flaky login test'}                                                 | ${'fix the flaky login test'}
+  `(
+    'uses the short prompt "$title" as the title without a model call',
+    async ({ message, title }) => {
+      generateTextMock.mockResolvedValue({
+        title: 'Should never be generated',
+      });
+      streamTextMock.mockImplementation(() => mockSuccessfulStream());
+      const agent = createAgent();
+      const titles: string[] = [];
+      agent.on(AgentEvents.CONVERSATION_SUMMARY, t => titles.push(t));
+
+      await agent.submitMessage(message);
+
+      expect(titles).toEqual([title]);
+      expect(agent.conversationSummary).toBe(title);
+      expect(generateTextMock).not.toHaveBeenCalled();
+    }
+  );
 });

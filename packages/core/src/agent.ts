@@ -32,6 +32,7 @@ import {
 import {
   contextCompactionNotice,
   generateConversationSummary,
+  shouldGenerateConversationSummary,
 } from './context-compaction';
 import type { StepUsage } from './events';
 import { Logger } from './logger';
@@ -318,7 +319,7 @@ export class Agent extends AgentBase {
       await this.compactContextIfOverloaded(finalStep.usage, controller.signal);
 
       if (isNil(this._conversationSummary)) {
-        this.generateConversationSummaryDeferred();
+        this.generateConversationSummaryDeferred(message);
       }
     } catch (err: unknown) {
       this.status.update({
@@ -343,7 +344,17 @@ export class Agent extends AgentBase {
     }
   }
 
-  private generateConversationSummaryDeferred(): void {
+  private generateConversationSummaryDeferred(prompt: string): void {
+    // A tiny prompt describes the conversation better than a model call would.
+    if (
+      isNonEmptyString(prompt, true) &&
+      !shouldGenerateConversationSummary(prompt)
+    ) {
+      this._conversationSummary = prompt.trim();
+      this.emit(AgentEvents.CONVERSATION_SUMMARY, this._conversationSummary);
+      return;
+    }
+
     void generateConversationSummary(
       this._context.messages,
       this._conversationSummaryController.signal
