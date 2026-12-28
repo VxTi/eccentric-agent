@@ -22,11 +22,7 @@ import { createSessionId } from './session';
 let stderr: MockInstance<typeof process.stderr.write>;
 
 beforeEach(() => {
-  // The stderr-fallback tests poison `appendFileSync` with a throwing mock;
-  // the reset restores the default implementations between tests.
   resetMockFs();
-  // The reset also clears the mock directories, so the cached application
-  // directory must be re-created on next use.
   resetApplicationDirectoryCache();
   stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   vi.useFakeTimers();
@@ -41,7 +37,7 @@ function logFileContent(): string {
   return mockFs.files.get(getApplicationLogFilePath()) ?? '';
 }
 
-describe('createGlobalLogger', () => {
+describe('Global Logger', () => {
   it('appends a single ISO-timestamped line to the application log file', () => {
     Logger.global.log('initialize');
 
@@ -101,7 +97,7 @@ describe('createGlobalLogger', () => {
   });
 });
 
-describe('createSessionLogger', () => {
+describe('Session Logger', () => {
   it('appends to the log file under sessions/<sessionId>', () => {
     const sessionId = createSessionId();
     Logger.fromSession(sessionId).log('session/prompt', 'blocks', 1);

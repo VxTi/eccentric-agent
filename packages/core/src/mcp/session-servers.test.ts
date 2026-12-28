@@ -4,11 +4,9 @@ import {
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { Agent } from '../agent';
-import { NotifierChannel } from '../events/notifier';
-import { type SessionId } from '../session/common';
 import { listMcpTools } from '../tools/tool-registry/mcp';
 import { type ToolChannelParams } from '../tools/tool-definition';
-import { mockSession } from '../__testutils__';
+import { mockNotifierChannel } from '../__testutils__';
 import { getMCPServer } from './mcp';
 import { type SessionMcpServer } from './registry';
 
@@ -68,11 +66,7 @@ function toolPid(toolName: string): number {
   return pid;
 }
 
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  mockSession({ sessionId: 'test-session' as SessionId }),
-  () => {}
-);
+const channel = mockNotifierChannel<ToolChannelParams>();
 const signal = new AbortController().signal;
 
 async function listFixtureTools(agent: Agent): Promise<{

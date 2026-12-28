@@ -60,7 +60,12 @@ export const delegateTask = createTool({
     ' chain them with `dependsOn` so they run in order. INPUT SHAPE: pass a single object' +
     ' `{ tasks: [...] }` whose `tasks` value is an array of task objects — never the bare array,' +
     ' never bare task objects at the top level. Each task object carries the required `name` and' +
-    ' `goal` strings plus optional `dependsOn`, `skills`, and `complexity`.',
+    ' `goal` strings plus optional `dependsOn`, `skills`, and `complexity`.' +
+    ' Goals must carry verified facts: a value you would pass into a task goal' +
+    ' (an API, a specification, a version) that came from memory rather than a' +
+    ' source is a guess — verify it with `web_search` first, because a task' +
+    ' agent has no access to your context and cannot detect that it is acting' +
+    ' on one.',
 
   get inputSchema() {
     return inputSchema;

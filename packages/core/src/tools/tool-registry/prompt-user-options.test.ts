@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mockNotifierChannel } from '../../__testutils__';
 import {
   emitEvent,
   EventName,
@@ -8,7 +9,6 @@ import {
 } from '../../events/events';
 // Deep import: this file is part of a vi.mock module graph, so it must not
 // pull the whole __testutils__ barrel in.
-import { mockSession } from '../../__testutils__/session-fixtures';
 import { type SessionId } from '../../session/common';
 import { createSessionId } from '../../session/session';
 import { promptUserOptions } from './prompt-user-options';
@@ -33,9 +33,7 @@ const input = {
 
 const cancelStreaming = vi.fn();
 const handleProps: Omit<HandleInput, 'input'> = {
-  channel: {
-    session: mockSession({ sessionId: 'test-session' as SessionId }),
-  } as never,
+  channel: mockNotifierChannel(),
   signal: new AbortController().signal,
   agent: { cancelStreaming } as never,
 };

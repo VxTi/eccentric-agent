@@ -1,10 +1,8 @@
-import { NotifierChannel } from '../../events/notifier';
+import { mockNotifierChannel } from '../../__testutils__';
 import { type AgentBase } from '../../agent-base';
 // Deep import: keeps the __testutils__ barrel (agent/emitters chain) out of
 // this file's module graph.
-import { mockSession } from '../../__testutils__/session-fixtures';
 import { optional } from '@eccentric-agent/utils';
-import { type SessionId } from '../../session/common';
 import { type ToolChannelParams } from '../tool-definition';
 import {
   mockFs,
@@ -32,11 +30,7 @@ const FILE_PATH = `${FIXTURE_DIR}/src/sample.ts`;
 const SOURCE = 'const alpha = 1;\nconst beta = alpha;\n';
 const URI = `file://${FILE_PATH}`;
 
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  mockSession({ sessionId: 'test-session' as SessionId }),
-  () => {}
-);
+const channel = mockNotifierChannel<ToolChannelParams>();
 const signal = new AbortController().signal;
 
 interface MockServer {

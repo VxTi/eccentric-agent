@@ -6,23 +6,6 @@ import { type SessionId } from './common';
 import { createSessionId, Session } from './session';
 import { SessionManager } from './session-manager';
 
-interface Deferred {
-  promise: Promise<void>;
-  resolve: () => void;
-  reject: (error: unknown) => void;
-}
-
-function deferred(): Deferred {
-  let resolve!: Deferred['resolve'];
-  let reject!: Deferred['reject'];
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
-/** Stub factory keyed by the requested cwd, keeping the tests hermetic. */
 function stubAgentFactory(): AgentInstanceFactory {
   return ({ sessionId, cwd, signal, lifetimeController }) => {
     const agent = { sessionId, cwd, signal } as unknown as Agent;
@@ -123,8 +106,8 @@ describe('Session.enqueueTurn', () => {
     const { session } = new SessionManager(stubAgentFactory()).create({
       cwd: 'serialized',
     });
-    const first = deferred();
-    const second = deferred();
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
     const order: string[] = [];
     const firstRun = session.enqueueTurn(async () => {
       order.push('first-start');
@@ -138,11 +121,11 @@ describe('Session.enqueueTurn', () => {
     });
 
     await vi.waitFor(() => expect(order).toEqual(['first-start']));
-    first.resolve();
+    first.resolve(void 0);
     await vi.waitFor(() =>
       expect(order).toEqual(['first-start', 'first-end', 'second-start'])
     );
-    second.resolve();
+    second.resolve(void 0);
 
     await expect(firstRun).resolves.toBeUndefined();
     await expect(secondRun).resolves.toBeUndefined();
@@ -176,7 +159,7 @@ describe('Session.interruptTurns', () => {
     const { session } = new SessionManager(stubAgentFactory()).create({
       cwd: 'interrupted',
     });
-    const inFlight = deferred();
+    const inFlight = Promise.withResolvers();
     let inFlightTurn!: AbortController;
     let queuedTurn!: AbortController;
     const inFlightRun = session.enqueueTurn(async turn => {
@@ -194,7 +177,7 @@ describe('Session.interruptTurns', () => {
     expect(inFlightTurn.signal.aborted).toBe(true);
     expect(session.lifetimeController.signal.aborted).toBe(false);
 
-    inFlight.resolve();
+    inFlight.resolve(void 0);
     await inFlightRun;
     await queuedRun;
 
@@ -263,7 +246,7 @@ describe('Session.hasPendingTurns', () => {
     const { session } = new SessionManager(stubAgentFactory()).create({
       cwd: 'pending-turns',
     });
-    const gate = deferred();
+    const gate = Promise.withResolvers();
 
     expect(session.hasPendingTurns).toBe(false);
 
@@ -272,7 +255,7 @@ describe('Session.hasPendingTurns', () => {
     });
     await vi.waitFor(() => expect(session.hasPendingTurns).toBe(true));
 
-    gate.resolve();
+    gate.resolve(void 0);
     await run;
 
     expect(session.hasPendingTurns).toBe(false);
@@ -281,15 +264,24 @@ describe('Session.hasPendingTurns', () => {
 
 describe('SessionManager.teardownAll', () => {
   it('aborts every session lifetime controller and empties the registry', () => {
+    const firstSessionId = createSessionId();
+    const secondSessionId = createSessionId();
+
     const manager = new SessionManager(stubAgentFactory());
-    const first = manager.create({ cwd: 'first-session' });
-    const second = manager.create({ cwd: 'second-session' });
+    const first = manager.create({
+      sessionId: firstSessionId,
+      cwd: TEST_CWD,
+    });
+    const second = manager.create({
+      sessionId: secondSessionId,
+      cwd: TEST_CWD,
+    });
 
     manager.teardownAll();
 
     expect(first.session.lifetimeController.signal.aborted).toBe(true);
     expect(second.session.lifetimeController.signal.aborted).toBe(true);
-    expect(manager.get('first-session' as SessionId).hasValue()).toBe(false);
-    expect(manager.get('second-session' as SessionId).hasValue()).toBe(false);
+    expect(manager.get(firstSessionId).hasValue()).toBe(false);
+    expect(manager.get(secondSessionId).hasValue()).toBe(false);
   });
 });

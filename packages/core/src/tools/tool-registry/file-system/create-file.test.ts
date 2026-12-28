@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { NotifierChannel } from '../../../events';
 import { type ToolChannelParams } from '../../tool-definition';
 import { ConfigKey, type AgentBase } from '../../../agent-base';
@@ -8,13 +8,6 @@ import {
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { createFile } from './create-file';
-
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { mockNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/mock-fs');
-  return mockNodeFsPromisesModule(actual);
-});
 
 const channel = new NotifierChannel<ToolChannelParams>(
   'test',

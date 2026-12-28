@@ -15,7 +15,7 @@ import {
   getSessionLogFilePath,
   resetApplicationDirectoryCache,
 } from './app-directory';
-import { type SessionId } from './session/common';
+import { createSessionId } from './session';
 
 const TEST_HOME = '/home/tester';
 const darwinAppRoot = path.join(TEST_HOME, 'Library', 'Application Support');
@@ -85,29 +85,32 @@ describe('application directory', () => {
   });
 
   it('places the session log file under sessions/<sessionId> and creates the directory', () => {
+    const sessionId = createSessionId();
     const sessionDirectory = path.join(
       darwinAppRoot,
       APPLICATION_DIRECTORY_NAME,
       SESSION_DIRECTORY_NAME,
-      'session-1'
+      sessionId
     );
 
-    expect(getSessionLogFilePath('session-1' as SessionId)).toBe(
+    expect(getSessionLogFilePath(sessionId)).toBe(
       path.join(sessionDirectory, SESSION_LOG_FILE_NAME)
     );
     expect(mockFs.directories.has(sessionDirectory)).toBe(true);
   });
 
   it('creates the session directory only once across repeated calls', () => {
+    const sessionId = createSessionId();
+
     const sessionDirectory = path.join(
       darwinAppRoot,
       APPLICATION_DIRECTORY_NAME,
       SESSION_DIRECTORY_NAME,
-      'session-1'
+      sessionId
     );
 
-    const first = getSessionLogFilePath('session-1' as SessionId);
-    const second = getSessionLogFilePath('session-1' as SessionId);
+    const first = getSessionLogFilePath(sessionId);
+    const second = getSessionLogFilePath(sessionId);
 
     expect(second).toBe(first);
     expect(

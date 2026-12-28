@@ -8,6 +8,7 @@ import {
   getLinesChanged,
   type GitDiffEntry,
 } from './use-git-diff';
+import { scheduler } from 'node:timers/promises';
 
 const gitMocks = vi.hoisted(() => ({
   getChangedFiles: vi.fn(),
@@ -50,10 +51,6 @@ async function collect(cwd: string): Promise<GitDiffEntry[]> {
   const result = await buildDiffEntries(cwd, SIGNAL);
   if (!result.hasValue()) throw new Error('expected git diff success');
   return result.value();
-}
-
-function flushTasks(): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, 0));
 }
 
 beforeEach(() => {
@@ -112,7 +109,7 @@ describe('buildDiffEntries', () => {
     const pending = buildDiffEntries('/repo', SIGNAL);
 
     try {
-      await flushTasks();
+      await scheduler.yield();
       expect(gitMocks.getTrackedFiles).toHaveBeenCalled();
       expect(gitMocks.getWorkingTreeDiff).toHaveBeenCalled();
     } finally {
@@ -137,7 +134,7 @@ describe('buildDiffEntries', () => {
     const pending = buildDiffEntries('/repo', SIGNAL);
 
     try {
-      await flushTasks();
+      await scheduler.yield();
       expect(mockFs.readFile).toHaveBeenCalledWith('/repo/two.txt', 'utf8');
     } finally {
       resolveFirstRead?.('one');

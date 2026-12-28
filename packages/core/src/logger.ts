@@ -7,6 +7,8 @@ import {
 
 export interface ILogger {
   log(message: string, ...fields: ReadonlyArray<unknown>): void;
+
+  debug(message: string, ...fields: ReadonlyArray<unknown>): void;
 }
 
 export class Logger implements ILogger {
@@ -19,6 +21,11 @@ export class Logger implements ILogger {
   }
 
   public log(message: string, ...fields: ReadonlyArray<unknown>) {
+    write(this.pathResolver, message, fields);
+  }
+
+  public debug(message: string, ...fields: ReadonlyArray<unknown>) {
+    if (process.env.NODE_ENV !== 'debug') return;
     write(this.pathResolver, message, fields);
   }
 }

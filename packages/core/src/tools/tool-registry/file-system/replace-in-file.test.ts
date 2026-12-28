@@ -1,5 +1,4 @@
 import * as stringUtils from '@eccentric-agent/utils';
-import { type SessionId } from '../../../session/common';
 import type { ToolChannelParams } from '../../tool-definition';
 import {
   type DiffMessagePart,
@@ -14,8 +13,7 @@ import { withoutFormatting } from '@eccentric-agent/utils/__testutils__/chalk-le
 import { numberedFile } from '@eccentric-agent/utils/__testutils__/numbered-text';
 import { listenerCount } from 'node:events';
 import * as path from 'node:path';
-import { NotifierChannel } from '../../../events';
-import { createAgent, mockSession } from '../../../__testutils__';
+import { createAgent, mockNotifierChannel } from '../../../__testutils__';
 import { readFile } from './read-file';
 import { replaceInFile } from './replace-in-file';
 import {
@@ -23,18 +21,7 @@ import {
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { mockNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/mock-fs');
-  return mockNodeFsPromisesModule(actual);
-});
-
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  mockSession({ sessionId: 'test-session' as SessionId }),
-  () => {}
-);
+const channel = mockNotifierChannel<ToolChannelParams>();
 const signal = new AbortController().signal;
 
 /**
