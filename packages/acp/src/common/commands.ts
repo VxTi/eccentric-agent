@@ -8,9 +8,9 @@ import {
   isActiveSkill,
   ReasoningEffort,
   type AgentBase,
-  type SubmitMessageOptions,
   Command,
   type AgentInstance,
+  type Agent,
 } from '@eccentric-agent/core';
 import {
   type EventCleanupFn,
@@ -45,7 +45,7 @@ export function watchSkillCommands(
   instance: AgentInstance,
   send: () => Promise<void>
 ): EventCleanupFn {
-  const { session, agent } = instance;
+  const { agent, logger } = instance;
   const events = [
     AgentEvents.SKILL_LOADED,
     AgentEvents.SKILL_ACTIVATED,
@@ -53,7 +53,7 @@ export function watchSkillCommands(
   ];
   const onSkillChange = (): void => {
     void send().catch(error =>
-      session.logger.log(
+      logger.log(
         'failed to deliver available_commands_update to client',
         'error',
         error
@@ -69,16 +69,6 @@ export function watchSkillCommands(
 export interface SlashCommand {
   name: string;
   args: string;
-}
-
-/** The surface a protocol turn drives on a session's agent: `AgentBase`
- *  carries the config and skill API, while the turn controls live on the
- *  concrete agent — core's `Agent` implements them, and so do the test
- *  doubles that stand in for one. */
-export interface TurnAgent extends AgentBase {
-  submitMessage(message: string, options?: SubmitMessageOptions): Promise<void>;
-  clear(): void;
-  compact(): Promise<void>;
 }
 
 /** Parses a prompt beginning with `/<command>`; a prompt without the slash
@@ -107,13 +97,12 @@ export function isAdvertisedCommand(agent: AgentBase, name: string): boolean {
 /** Runs an advertised command's agent-level operation; feedback reaches the
  *  client through the messages the agent emits during the turn. */
 export async function executeAgentCommand(
-  agent: TurnAgent,
+  agent: Agent,
   command: SlashCommand
 ): Promise<void> {
   switch (command.name) {
     case Command.CLEAR:
       agent.clear();
-      // Cleared context: the occupancy snapshot resets to zero.
       agent.session.eventEmitter.emitContextUsage({ input: 0, output: 0 });
       return;
     case Command.COMPACT:

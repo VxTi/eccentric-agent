@@ -1,4 +1,5 @@
 import type { ModelDefinition } from './models';
+import { type SessionId } from './session/common';
 import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
 import type { SkillName } from './skills/model';
 import {
@@ -98,7 +99,7 @@ export class SubAgent extends AgentBase {
   private readonly signal: AbortSignal;
   private readonly channel: NotifierChannel<ToolChannelParams>;
   /** The delegating agent's session id; the child's state events carry it. */
-  public readonly parentSessionId: string;
+  public readonly parentSessionId: SessionId;
   private readonly complexity: TaskComplexity | undefined;
   private readonly tools: SomeTool[];
   private readonly primaryAgent: AgentBase;

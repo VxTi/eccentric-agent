@@ -1,22 +1,20 @@
 import {
   client,
-  type AnyMessage,
-  type ClientApp,
   type ClientContext,
   type PlanEntry,
   type PlanUpdate,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { type AgentInstance } from '@eccentric-agent/core';
+import type { SessionId } from '@eccentric-agent/core';
 import { DeferredTaskStatus } from '@eccentric-agent/utils';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
   MockAgent,
   type MockAgentProps,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
-
-const TEST_CWD = '/tmp/acp-plan-test-cwd';
+import { connectOverPipe, initializeV2, newSession } from '../__testutils__';
 
 /** The plan updates this agent sends are always `items` plans. */
 type ItemsPlanUpdate = Extract<PlanUpdate['plan'], { type: 'items' }>;
@@ -28,43 +26,6 @@ interface Harness {
   close: () => void;
 }
 
-// Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes.
-function connectOverPipe(
-  acp: AcpV2,
-  clientApp: ClientApp
-): { agent: ClientContext; close: () => void } {
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => clientInputWriter.write(chunk),
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
-  return {
-    agent: connection.agent,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // The agent may already have torn this pipe down.
-      }
-    },
-  };
-}
-
 function makeHarness(
   configureMock: (props: MockAgentProps) => MockAgentProps = mock => mock
 ): Harness {
@@ -73,7 +34,7 @@ function makeHarness(
     agentFactory: factoryProps => {
       const mock = new MockAgent(configureMock(factoryProps));
       mocks.push(mock);
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 
@@ -84,22 +45,7 @@ function makeHarness(
   });
 
   const pipe = connectOverPipe(acp, clientApp);
-  return { agent: pipe.agent, updates, mocks, close: pipe.close };
-}
-
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-  });
-}
-
-async function newSession(agent: ClientContext): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd: TEST_CWD,
-    mcpServers: [],
-  });
-  return response.sessionId;
+  return { agent: pipe.connection.agent, updates, mocks, close: pipe.close };
 }
 
 type StateUpdateUpdate = Extract<
@@ -109,7 +55,7 @@ type StateUpdateUpdate = Extract<
 
 function stateUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): StateUpdateUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -125,7 +71,7 @@ function stateUpdatesOf(
  *  about the turn's traffic deterministic. */
 async function awaitTurnEnd(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await vi.waitFor(() =>
     expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
@@ -135,7 +81,7 @@ async function awaitTurnEnd(
 async function prompt(
   agent: ClientContext,
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await agent.request('session/prompt', {
     sessionId,
@@ -199,7 +145,7 @@ describe('ACP plan updates', () => {
       ],
     }));
 
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, updates, sessionId);
 
@@ -241,7 +187,7 @@ describe('ACP plan updates', () => {
       hold: true,
     }));
 
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     await agent.request('session/prompt', {
       sessionId,
@@ -273,7 +219,7 @@ describe('ACP plan updates', () => {
       ],
     }));
 
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, updates, sessionId);
 

@@ -2,7 +2,6 @@ import {
   client,
   type ClientCapabilities,
   type ClientContext,
-  type InitializeResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
   type SessionNotification,
@@ -12,8 +11,8 @@ import {
   AgentMetadata,
   getApplicationLogFilePath,
   SkillInclusion,
-  type AgentInstance,
   ToolSelectionOption,
+  type SessionId,
 } from '@eccentric-agent/core';
 import {
   DeferredTaskStatus,
@@ -22,6 +21,7 @@ import {
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
 import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
   MockAgent,
   type MockAgentProps,
@@ -31,18 +31,12 @@ import { mockFs } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { describe, expect, it, vi } from 'vitest';
 import packageManifest from '../../package.json';
 import { AcpV1 } from './acp';
-import { connectOverPipe } from '../__testutils__';
-
-const TEST_CWD = '/tmp/acp-v1-test-cwd';
-
-/** Every capability a v1 client can advertise; the gating tests drop entries
- *  from it. */
-const ALL_CAPABILITIES: ClientCapabilities = {
-  session: { configOptions: { boolean: {} }, notices: {}, compaction: {} },
-  plan: {},
-  subagents: {},
-  elicitation: { form: {} },
-};
+import {
+  TEST_CWD,
+  connectOverPipe,
+  initializeV1,
+  newSession,
+} from '../__testutils__';
 
 const NO_CAPABILITIES: ClientCapabilities = {};
 
@@ -75,7 +69,7 @@ function makeHarness(
         ...configureMock(factoryProps),
       });
       mocks.push(mock);
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 
@@ -101,26 +95,10 @@ function makeHarness(
   };
 }
 
-async function initialize(
+async function prompt(
   agent: ClientContext,
-  clientCapabilities: ClientCapabilities = ALL_CAPABILITIES
-): Promise<InitializeResponse> {
-  return agent.request('initialize', {
-    protocolVersion: 1,
-    clientInfo: { name: 'test-client', version: '1.0.0' },
-    clientCapabilities,
-  });
-}
-
-async function newSession(agent: ClientContext): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd: TEST_CWD,
-    mcpServers: [],
-  });
-  return response.sessionId;
-}
-
-async function prompt(agent: ClientContext, sessionId: string): Promise<void> {
+  sessionId: SessionId
+): Promise<void> {
   await agent.request('session/prompt', {
     sessionId,
     prompt: [{ type: 'text', text: 'hi' }],
@@ -189,7 +167,7 @@ describe('ACP v1 initialize', () => {
   it('echoes protocol version 1 with the v1 capability shapes', async () => {
     const { agent, close } = makeHarness();
 
-    const response = await initialize(agent);
+    const response = await initializeV1(agent);
 
     expect(response).toEqual({
       protocolVersion: 1,
@@ -210,7 +188,7 @@ describe('ACP v1 initialize', () => {
   it('logs the raw client info and capabilities for live debugging', async () => {
     const { agent, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
 
     const logOutput = mockFs.files.get(getApplicationLogFilePath()) ?? '';
     expect(logOutput).toContain('client={"name":"test-client"');
@@ -223,7 +201,7 @@ describe('ACP v1 session/new', () => {
   it('keys the config options by id', async () => {
     const { agent, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
     const response = await agent.request('session/new', {
       cwd: TEST_CWD,
       mcpServers: [],
@@ -246,7 +224,7 @@ describe('ACP v1 session/new', () => {
       ],
     }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     updates.length = 0;
     await newSession(agent);
 
@@ -275,7 +253,7 @@ describe('ACP v1 session/new', () => {
   it('lists live sessions', async () => {
     const { agent, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     const response = await agent.request('session/list', {});
 
@@ -288,7 +266,7 @@ describe('ACP v1 session info', () => {
   it('delivers the agent conversation summary as a session_info_update', async () => {
     const { agent, updates, mocks, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
     await newSession(agent);
     updates.length = 0;
     requireMock(mocks).emit(
@@ -310,7 +288,7 @@ describe('ACP v1 session info', () => {
   it('sends no session_info_update before the summary exists', async () => {
     const { agent, updates, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
     await newSession(agent);
 
     expect(updatesOfKind(updates, 'session_info_update')).toEqual([]);
@@ -322,7 +300,7 @@ describe('ACP v1 config options', () => {
   it('advertises auto_approve as a boolean for a boolean-capable client', async () => {
     const { agent, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
     const response = await agent.request('session/new', {
       cwd: TEST_CWD,
       mcpServers: [],
@@ -344,7 +322,7 @@ describe('ACP v1 config options', () => {
       session: { configOptions: {} },
     };
 
-    await initialize(agent, capabilities);
+    await initializeV1(agent, capabilities);
     const response = await agent.request('session/new', {
       cwd: TEST_CWD,
       mcpServers: [],
@@ -367,7 +345,7 @@ describe('ACP v1 config options', () => {
   it('applies a boolean set from a boolean-capable client', async () => {
     const { agent, mocks, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     const response = await agent.request('session/set_config_option', {
       sessionId,
@@ -393,7 +371,7 @@ describe('ACP v1 config options', () => {
       session: { configOptions: {} },
     };
 
-    await initialize(agent, capabilities);
+    await initializeV1(agent, capabilities);
     const sessionId = await newSession(agent);
     const response = await agent.request('session/set_config_option', {
       sessionId,
@@ -422,7 +400,7 @@ describe('ACP v1 config options', () => {
       session: { configOptions: {} },
     };
 
-    await initialize(agent, capabilities);
+    await initializeV1(agent, capabilities);
     const sessionId = await newSession(agent);
 
     await expect(
@@ -438,7 +416,7 @@ describe('ACP v1 config options', () => {
   it('sends config_option_update with id-keyed options when the capability is advertised', async () => {
     const { agent, updates, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     updates.length = 0;
     await agent.request('session/set_config_option', {
@@ -464,7 +442,7 @@ describe('ACP v1 config options', () => {
   it('sends no config_option_update when the capability is not advertised', async () => {
     const { agent, updates, close } = makeHarness();
 
-    await initialize(agent, NO_CAPABILITIES);
+    await initializeV1(agent, NO_CAPABILITIES);
     const sessionId = await newSession(agent);
     updates.length = 0;
     await agent.request('session/set_config_option', {
@@ -482,7 +460,7 @@ describe('ACP v1 session/prompt', () => {
   it('resolves with the stop reason at turn completion', async () => {
     const { agent, updates, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
 
     const response = await agent.request('session/prompt', {
@@ -506,7 +484,7 @@ describe('ACP v1 session/prompt', () => {
       failure: 'boom',
     }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
 
     await expect(
@@ -521,7 +499,7 @@ describe('ACP v1 session/prompt', () => {
   it('rejects unsupported prompt content blocks', async () => {
     const { agent, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
 
     await expect(
@@ -536,7 +514,7 @@ describe('ACP v1 session/prompt', () => {
   it('resolves a cancelled running turn with stopReason cancelled', async () => {
     const { agent, mocks, close } = makeHarness(() => ({ hold: true }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
 
     const pending = agent.request('session/prompt', {
@@ -553,7 +531,7 @@ describe('ACP v1 session/prompt', () => {
   it('resolves prompts queued behind a cancelled turn as cancelled', async () => {
     const { agent, mocks, close } = makeHarness(() => ({ hold: true }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
 
     const first = agent.request('session/prompt', {
@@ -575,7 +553,7 @@ describe('ACP v1 session/prompt', () => {
   it('rejects a prompt for an unknown session', async () => {
     const { agent, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV1(agent);
 
     await expect(
       agent.request('session/prompt', {
@@ -606,7 +584,7 @@ describe('ACP v1 tool calls', () => {
       ],
     }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -653,7 +631,7 @@ describe('ACP v1 tool calls', () => {
       ],
     }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -694,7 +672,7 @@ describe('ACP v1 capability gating', () => {
       compaction: 'failed',
     }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -715,7 +693,7 @@ describe('ACP v1 capability gating', () => {
       compaction: 'failed',
     }));
 
-    await initialize(agent, NO_CAPABILITIES);
+    await initializeV1(agent, NO_CAPABILITIES);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -730,7 +708,7 @@ describe('ACP v1 capability gating', () => {
       compaction: 'succeeded',
     }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -747,7 +725,7 @@ describe('ACP v1 capability gating', () => {
       compaction: 'succeeded',
     }));
 
-    await initialize(agent, NO_CAPABILITIES);
+    await initializeV1(agent, NO_CAPABILITIES);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -769,7 +747,7 @@ describe('ACP v1 capability gating', () => {
       ],
     }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -810,7 +788,7 @@ describe('ACP v1 capability gating', () => {
       ],
     }));
 
-    await initialize(agent, NO_CAPABILITIES);
+    await initializeV1(agent, NO_CAPABILITIES);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -835,14 +813,14 @@ describe('ACP v1 capability gating', () => {
 
 describe('ACP v1 subagents gating', () => {
   it('announces the child and presents the delegating call with session content', async () => {
-    const child = mockChild({ sessionId: 'child-1' });
+    const child = mockChild({ sessionId: 'child-1' as SessionId });
     const { agent, updates, close } = makeHarness(mock => ({
       ...mock,
       script: [],
       subagents: [child],
     }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -878,7 +856,7 @@ describe('ACP v1 subagents gating', () => {
 
   it('routes a child permission request to the child session', async () => {
     const child = mockChild({
-      sessionId: 'child-1',
+      sessionId: 'child-1' as SessionId,
       request: {
         title: 'Approval required',
         toolCallId: 'child-call-1',
@@ -893,7 +871,7 @@ describe('ACP v1 subagents gating', () => {
       () => ({ outcome: { outcome: 'selected', optionId: 'allow' } })
     );
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -907,14 +885,14 @@ describe('ACP v1 subagents gating', () => {
   });
 
   it('suppresses child announcements and session content for a client without subagents', async () => {
-    const child = mockChild({ sessionId: 'child-1' });
+    const child = mockChild({ sessionId: 'child-1' as SessionId });
     const { agent, updates, close } = makeHarness(mock => ({
       ...mock,
       script: [],
       subagents: [child],
     }));
 
-    await initialize(agent, NO_CAPABILITIES);
+    await initializeV1(agent, NO_CAPABILITIES);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -925,7 +903,7 @@ describe('ACP v1 subagents gating', () => {
 
   it('presents a child permission request on the parent session for a client without subagents', async () => {
     const child = mockChild({
-      sessionId: 'child-1',
+      sessionId: 'child-1' as SessionId,
       request: {
         title: 'Approval required',
         toolCallId: 'child-call-1',
@@ -941,7 +919,7 @@ describe('ACP v1 subagents gating', () => {
       subagents: [child],
     }));
 
-    await initialize(agent, NO_CAPABILITIES);
+    await initializeV1(agent, NO_CAPABILITIES);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -959,7 +937,7 @@ describe('ACP v1 permission payload', () => {
       inputRequest: approvalRequest('call-1'),
     }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 
@@ -994,7 +972,7 @@ describe('ACP v1 permission payload', () => {
       inputRequestAtStart: approvalRequest('call-1'),
     }));
 
-    await initialize(agent);
+    await initializeV1(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, sessionId);
 

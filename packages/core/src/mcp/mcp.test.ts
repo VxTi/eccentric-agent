@@ -51,6 +51,7 @@ import { type McpServerConfig, McpUrlTransport } from './models';
 import { connectClient, loadMcpConfig, MCP } from './mcp';
 
 const testCwd = '/project';
+const session = mockSession();
 
 function mockDiscoveredServers(
   servers: Record<string, McpServerConfig>,
@@ -102,7 +103,7 @@ describe('loadMcpConfig', () => {
     const { servers, failures } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      mockSession({ sessionId: 'test-session' })
+      session
     );
 
     expect(servers.map(server => server.params.name)).toEqual(['weather']);
@@ -135,7 +136,7 @@ describe('loadMcpConfig', () => {
     const { servers } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      mockSession({ sessionId: 'test-session' })
+      session
     );
 
     expect(servers[0]).toBeInstanceOf(MCP);
@@ -162,7 +163,7 @@ describe('loadMcpConfig', () => {
     const { disabled: passed } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      mockSession({ sessionId: 'test-session' })
+      session
     );
 
     expect(passed).toEqual(disabled);

@@ -16,16 +16,13 @@ import {
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
-import { createGlobalLogger, createSessionLogger } from './logger';
+import { Logger } from './logger';
+import { createSessionId } from './session';
 
 let stderr: MockInstance<typeof process.stderr.write>;
 
 beforeEach(() => {
-  // The stderr-fallback tests poison `appendFileSync` with a throwing mock;
-  // the reset restores the default implementations between tests.
   resetMockFs();
-  // The reset also clears the mock directories, so the cached application
-  // directory must be re-created on next use.
   resetApplicationDirectoryCache();
   stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   vi.useFakeTimers();
@@ -40,10 +37,9 @@ function logFileContent(): string {
   return mockFs.files.get(getApplicationLogFilePath()) ?? '';
 }
 
-describe('createGlobalLogger', () => {
+describe('Global Logger', () => {
   it('appends a single ISO-timestamped line to the application log file', () => {
-    const logger = createGlobalLogger();
-    logger.log('initialize');
+    Logger.global.log('initialize');
 
     expect(logFileContent()).toBe('2025-06-01T12:34:56.789Z initialize\n');
   });
@@ -59,17 +55,15 @@ describe('createGlobalLogger', () => {
   `(
     'appends "<timestamp> $rendered" for fields $fields',
     ({ fields, rendered }) => {
-      const logger = createGlobalLogger();
-      logger.log('event', ...fields);
+      Logger.global.log('event', ...fields);
 
       expect(logFileContent()).toBe(`2025-06-01T12:34:56.789Z ${rendered}\n`);
     }
   );
 
   it('appends across calls without truncating earlier lines', () => {
-    const logger = createGlobalLogger();
-    logger.log('first');
-    logger.log('second');
+    Logger.global.log('first');
+    Logger.global.log('second');
 
     expect(logFileContent()).toBe(
       '2025-06-01T12:34:56.789Z first\n2025-06-01T12:34:56.789Z second\n'
@@ -80,9 +74,7 @@ describe('createGlobalLogger', () => {
     mockFs.appendFileSync.mockImplementation(() => {
       throw new Error('EACCES');
     });
-    const logger = createGlobalLogger();
-
-    logger.log('event', 'a', 1);
+    Logger.global.log('event', 'a', 1);
 
     expect(stderr).toHaveBeenCalledExactlyOnceWith(
       '2025-06-01T12:34:56.789Z event a=1\n'
@@ -96,31 +88,28 @@ describe('createGlobalLogger', () => {
     stderr.mockImplementation(() => {
       throw new Error('EPIPE');
     });
-    const logger = createGlobalLogger();
 
-    expect(() => logger.log('event', 'a', 1)).not.toThrow();
+    expect(() => Logger.global.log('event', 'a', 1)).not.toThrow();
   });
 
   it('does not throw on a non-serializable field value', () => {
-    const logger = createGlobalLogger();
-
-    expect(() => logger.log('event', 'n', 1n)).not.toThrow();
+    expect(() => Logger.global.log('event', 'n', 1n)).not.toThrow();
   });
 });
 
-describe('createSessionLogger', () => {
+describe('Session Logger', () => {
   it('appends to the log file under sessions/<sessionId>', () => {
-    const logger = createSessionLogger('session-1');
-    logger.log('session/prompt', 'blocks', 1);
+    const sessionId = createSessionId();
+    Logger.fromSession(sessionId).log('session/prompt', 'blocks', 1);
 
-    expect(mockFs.files.get(getSessionLogFilePath('session-1'))).toBe(
+    expect(mockFs.files.get(getSessionLogFilePath(sessionId))).toBe(
       '2025-06-01T12:34:56.789Z session/prompt blocks=1\n'
     );
   });
 
   it('does not write to the application log file', () => {
-    const logger = createSessionLogger('session-1');
-    logger.log('session/prompt');
+    const sessionId = createSessionId();
+    Logger.fromSession(sessionId).log('session/prompt');
 
     expect(logFileContent()).toBe('');
   });
@@ -129,9 +118,8 @@ describe('createSessionLogger', () => {
     mockFs.appendFileSync.mockImplementation(() => {
       throw new Error('EACCES');
     });
-    const logger = createSessionLogger('session-1');
-
-    logger.log('event', 'a', 1);
+    const sessionId = createSessionId();
+    Logger.fromSession(sessionId).log('event', 'a', 1);
 
     expect(stderr).toHaveBeenCalledExactlyOnceWith(
       '2025-06-01T12:34:56.789Z event a=1\n'
@@ -145,8 +133,8 @@ describe('createSessionLogger', () => {
     stderr.mockImplementation(() => {
       throw new Error('EPIPE');
     });
-    const logger = createSessionLogger('session-1');
+    const sessionId = createSessionId();
 
-    expect(() => logger.log('event')).not.toThrow();
+    expect(() => Logger.fromSession(sessionId).log('event')).not.toThrow();
   });
 });

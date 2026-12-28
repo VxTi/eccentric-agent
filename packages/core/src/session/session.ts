@@ -1,14 +1,17 @@
-import { createSessionLogger, type Logger } from '../logger';
+import type { SessionId } from './common';
+import { v7 as uuid } from 'uuid';
 import {
   createSessionEventEmitter,
   type SessionEventEmitter,
 } from './session-event-emitter';
-import { v7 as uuid } from 'uuid';
 
 interface SessionProps {
-  sessionId?: string;
-  logger?: Logger;
+  sessionId?: SessionId;
   lifetimeController?: AbortController;
+}
+
+export function createSessionId(id?: SessionId): SessionId {
+  return id ?? <SessionId>uuid();
 }
 
 /** One conversation's identity and lifetime: a stable `id` its emissions are
@@ -19,18 +22,15 @@ interface SessionProps {
 export class Session {
   /** Aborted only on teardown, never by a turn cancel. */
   public readonly lifetimeController: AbortController;
-  public readonly logger: Logger;
   public readonly eventEmitter: SessionEventEmitter;
-
-  public readonly id: string;
+  public readonly id: SessionId;
 
   private readonly _pendingTurns = new Set<AbortController>();
   private _turnChain: Promise<unknown> = Promise.resolve();
 
-  constructor({ lifetimeController, sessionId, logger }: SessionProps) {
-    this.id = sessionId ?? uuid();
+  constructor({ lifetimeController, sessionId }: SessionProps) {
+    this.id = createSessionId(sessionId);
     this.lifetimeController = lifetimeController ?? new AbortController();
-    this.logger = logger ?? createSessionLogger(this.id);
     this.eventEmitter = createSessionEventEmitter(this.id);
   }
 

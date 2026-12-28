@@ -7,6 +7,8 @@ const directories = new Set<string>();
 const mutationTimestamps = new Map<string, number>();
 let mutationCounter = 0;
 
+export const TEST_CWD = '/tmp/acp-test-cwd';
+
 interface MockDirent {
   name: string;
   parentPath: string;
@@ -162,6 +164,11 @@ function writeFileImpl(filePath: string, content: string): Promise<void> {
   return Promise.resolve();
 }
 
+function unlinkImpl(filePath: string): Promise<void> {
+  files.delete(filePath);
+  return Promise.resolve();
+}
+
 export const mockFs = {
   files,
   directories,
@@ -178,13 +185,15 @@ export const mockFs = {
   mkdir: vi.fn(mkdirImpl),
   readFile: vi.fn(readFileImpl),
   writeFile: vi.fn(writeFileImpl),
+  unlink: vi.fn(unlinkImpl),
 };
 
-export function resetMockFs(): void {
+export function resetMockFs(init?: (fs: typeof mockFs) => void): void {
   files.clear();
   directories.clear();
   mutationTimestamps.clear();
   restoreDefaultImplementations();
+  init?.(mockFs);
 }
 
 function restoreDefaultImplementations(): void {
@@ -201,6 +210,7 @@ function restoreDefaultImplementations(): void {
   mockFs.mkdir.mockImplementation(mkdirImpl);
   mockFs.readFile.mockImplementation(readFileImpl);
   mockFs.writeFile.mockImplementation(writeFileImpl);
+  mockFs.unlink.mockImplementation(unlinkImpl);
 }
 
 export function mockNodeFsModule(actual: typeof NodeFs): unknown {
@@ -244,6 +254,7 @@ export function mockNodeFsPromisesModule(
     readFile: mockFs.readFile,
     stat: mockFs.stat,
     writeFile: mockFs.writeFile,
+    unlink: mockFs.unlink,
   };
   return { ...actual, ...overrides, default: { ...actual, ...overrides } };
 }

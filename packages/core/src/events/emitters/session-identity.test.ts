@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MessageType } from '@eccentric-agent/utils';
+import { createSessionId } from '../../session';
+import { type SessionId } from '../../session/common';
 import {
   emitEvent,
   EventName,
@@ -11,6 +13,7 @@ import {
 } from '../events';
 import { mockSession } from '../../__testutils__';
 import { requestUserInput } from './user-input';
+import { scheduler } from 'node:timers/promises';
 
 const cleanups: Array<() => void> = [];
 
@@ -24,11 +27,11 @@ afterEach(() => {
  */
 function collectForSession<TDetail>(
   name: EventName,
-  sessionId: string
+  sessionId: SessionId
 ): { received: TDetail[]; handler: ReturnType<typeof vi.fn> } {
   const received: TDetail[] = [];
   const handler = vi.fn(
-    (event: { detail: TDetail & { sessionId: string } }) => {
+    (event: { detail: TDetail & { sessionId: SessionId } }) => {
       if (event.detail.sessionId === sessionId) received.push(event.detail);
     }
   );
@@ -38,15 +41,18 @@ function collectForSession<TDetail>(
 
 describe('SessionEventEmitter.emitMessage', () => {
   it('stamps the session id and a message id onto the AGENT_MESSAGE payload', () => {
-    const session = mockSession({ sessionId: 'session-a' });
-    const mine = collectForSession<{ message: unknown; sessionId: string }>(
+    const sessionId = createSessionId();
+    const session = mockSession({ sessionId });
+    const mine = collectForSession<{ message: unknown; sessionId: SessionId }>(
       EventName.AGENT_MESSAGE,
-      'session-a'
+      sessionId
     );
-    const foreign = collectForSession<{ message: unknown; sessionId: string }>(
-      EventName.AGENT_MESSAGE,
-      'session-b'
-    );
+
+    const foreignSessionId = createSessionId();
+    const foreign = collectForSession<{
+      message: unknown;
+      sessionId: SessionId;
+    }>(EventName.AGENT_MESSAGE, foreignSessionId);
 
     session.eventEmitter.emitMessage({
       type: MessageType.GENERIC,
@@ -56,7 +62,7 @@ describe('SessionEventEmitter.emitMessage', () => {
     expect(mine.handler).toHaveBeenCalledTimes(1);
     expect(mine.received).toEqual([
       {
-        sessionId: 'session-a',
+        sessionId,
         message: {
           type: MessageType.GENERIC,
           content: 'hello',
@@ -71,15 +77,18 @@ describe('SessionEventEmitter.emitMessage', () => {
 
 describe('SessionEventEmitter.emitRequestInput', () => {
   it('stamps the session id onto the REQUEST_INPUT payload', () => {
-    const session = mockSession({ sessionId: 'session-a' });
+    const sessionId = createSessionId();
+    const foreignSessionId = createSessionId();
+
+    const session = mockSession({ sessionId });
     const mine = collectForSession<{
-      sessionId: string;
+      sessionId: SessionId;
       channelId: string;
-    }>(EventName.REQUEST_INPUT, 'session-a');
+    }>(EventName.REQUEST_INPUT, sessionId);
     const foreign = collectForSession<{
-      sessionId: string;
+      sessionId: SessionId;
       channelId: string;
-    }>(EventName.REQUEST_INPUT, 'session-b');
+    }>(EventName.REQUEST_INPUT, foreignSessionId);
 
     session.eventEmitter.emitRequestInput({
       channelId: 'channel-1',
@@ -90,7 +99,7 @@ describe('SessionEventEmitter.emitRequestInput', () => {
     expect(mine.handler).toHaveBeenCalledTimes(1);
     expect(mine.received).toEqual([
       {
-        sessionId: 'session-a',
+        sessionId,
         channelId: 'channel-1',
         title: 'Pick one',
         options: [{ label: 'Option A', value: 'a' }],
@@ -103,41 +112,47 @@ describe('SessionEventEmitter.emitRequestInput', () => {
 
 describe('SessionEventEmitter.emitReasoningState', () => {
   it('stamps the session id onto the AGENT_REASONING payload', () => {
-    const session = mockSession({ sessionId: 'session-a' });
-    const mine = collectForSession<{ sessionId: string; active: boolean }>(
+    const sessionId = createSessionId();
+    const foreignSessionId = createSessionId();
+
+    const session = mockSession({ sessionId });
+    const mine = collectForSession<{ sessionId: SessionId; active: boolean }>(
       EventName.AGENT_REASONING,
-      'session-a'
+      sessionId
     );
-    const foreign = collectForSession<{ sessionId: string; active: boolean }>(
-      EventName.AGENT_REASONING,
-      'session-b'
-    );
+    const foreign = collectForSession<{
+      sessionId: SessionId;
+      active: boolean;
+    }>(EventName.AGENT_REASONING, foreignSessionId);
 
     session.eventEmitter.emitReasoningState({ active: true });
 
-    expect(mine.received).toEqual([{ sessionId: 'session-a', active: true }]);
+    expect(mine.received).toEqual([{ sessionId, active: true }]);
     expect(foreign.received).toEqual([]);
   });
 });
 
 describe('SessionEventEmitter.emitReasoningDelta', () => {
   it('stamps the session id onto the AGENT_REASONING_DELTA payload', () => {
-    const session = mockSession({ sessionId: 'session-a' });
+    const sessionId = createSessionId();
+    const foreignSessionId = createSessionId();
+
+    const session = mockSession({ sessionId });
     const mine = collectForSession<{
-      sessionId: string;
+      sessionId: SessionId;
       id: string;
       content: string;
-    }>(EventName.AGENT_REASONING_DELTA, 'session-a');
+    }>(EventName.AGENT_REASONING_DELTA, sessionId);
     const foreign = collectForSession<{
-      sessionId: string;
+      sessionId: SessionId;
       id: string;
       content: string;
-    }>(EventName.AGENT_REASONING_DELTA, 'session-b');
+    }>(EventName.AGENT_REASONING_DELTA, foreignSessionId);
 
     session.eventEmitter.emitReasoningDelta({ id: 'r1', content: 'thinking' });
 
     expect(mine.received).toEqual([
-      { sessionId: 'session-a', id: 'r1', content: 'thinking' },
+      { sessionId, id: 'r1', content: 'thinking' },
     ]);
     expect(foreign.received).toEqual([]);
   });
@@ -145,62 +160,70 @@ describe('SessionEventEmitter.emitReasoningDelta', () => {
 
 describe('SessionEventEmitter.emitResponseTokens', () => {
   it('stamps the session id onto the RESPONSE_TOKENS payload', () => {
-    const session = mockSession({ sessionId: 'session-a' });
-    const mine = collectForSession<{ sessionId: string; output: number }>(
+    const sessionId = createSessionId();
+    const foreignSessionId = createSessionId();
+
+    const session = mockSession({ sessionId });
+    const mine = collectForSession<{ sessionId: SessionId; output: number }>(
       EventName.RESPONSE_TOKENS,
-      'session-a'
+      sessionId
     );
-    const foreign = collectForSession<{ sessionId: string; output: number }>(
+    const foreign = collectForSession<{ sessionId: SessionId; output: number }>(
       EventName.RESPONSE_TOKENS,
-      'session-b'
+      foreignSessionId
     );
 
     session.eventEmitter.emitResponseTokens({ output: 5 });
 
-    expect(mine.received).toEqual([{ sessionId: 'session-a', output: 5 }]);
+    expect(mine.received).toEqual([{ sessionId, output: 5 }]);
     expect(foreign.received).toEqual([]);
   });
 });
 
 describe('SessionEventEmitter.emitContextUsage', () => {
   it('stamps the session id onto the CONTEXT_USAGE payload', () => {
-    const session = mockSession({ sessionId: 'session-a' });
+    const sessionId = createSessionId();
+    const foreignSessionId = createSessionId();
+
+    const session = mockSession({ sessionId });
     const mine = collectForSession<{
-      sessionId: string;
+      sessionId: SessionId;
       input: number;
       output: number;
-    }>(EventName.CONTEXT_USAGE, 'session-a');
+    }>(EventName.CONTEXT_USAGE, sessionId);
     const foreign = collectForSession<{
-      sessionId: string;
+      sessionId: SessionId;
       input: number;
       output: number;
-    }>(EventName.CONTEXT_USAGE, 'session-b');
+    }>(EventName.CONTEXT_USAGE, foreignSessionId);
 
     session.eventEmitter.emitContextUsage({ input: 10, output: 4 });
 
-    expect(mine.received).toEqual([
-      { sessionId: 'session-a', input: 10, output: 4 },
-    ]);
+    expect(mine.received).toEqual([{ sessionId, input: 10, output: 4 }]);
     expect(foreign.received).toEqual([]);
   });
 });
 
 describe('SessionEventEmitter.emitSubagentState', () => {
   it('stamps the child session id onto the SUBAGENT payload and keeps the caller-supplied parentSessionId', () => {
-    const session = mockSession({ sessionId: 'session-a' });
+    const sessionId = createSessionId();
+    const foreignSessionId = createSessionId();
+    const parentSessionId = createSessionId();
+
+    const session = mockSession({ sessionId });
     const mine = collectForSession<{
-      sessionId: string;
-      parentSessionId: string;
+      sessionId: SessionId;
+      parentSessionId: SessionId;
       state: SubagentState;
-    }>(EventName.SUBAGENT, 'session-a');
+    }>(EventName.SUBAGENT, sessionId);
     const foreign = collectForSession<{
-      sessionId: string;
-      parentSessionId: string;
+      sessionId: SessionId;
+      parentSessionId: SessionId;
       state: SubagentState;
-    }>(EventName.SUBAGENT, 'session-b');
+    }>(EventName.SUBAGENT, foreignSessionId);
 
     session.eventEmitter.emitSubagentState({
-      parentSessionId: 'session-parent',
+      parentSessionId,
       toolCallId: 'call-1',
       title: 'Task',
       description: 'goal',
@@ -209,8 +232,8 @@ describe('SessionEventEmitter.emitSubagentState', () => {
 
     expect(mine.received).toEqual([
       {
-        sessionId: 'session-a',
-        parentSessionId: 'session-parent',
+        sessionId,
+        parentSessionId,
         toolCallId: 'call-1',
         title: 'Task',
         description: 'goal',
@@ -236,16 +259,17 @@ describe('requestUserInput', () => {
 
   it('carries the sessionId on the REQUEST_INPUT payload', () => {
     const requests = captureRequests();
+    const sessionId = createSessionId();
 
     void requestUserInput({
-      session: mockSession({ sessionId: 'session-a' }),
+      session: mockSession({ sessionId }),
       title: 'Pick one',
       options,
     });
 
     expect(requests).toEqual([
       {
-        sessionId: 'session-a',
+        sessionId,
         title: 'Pick one',
         channelId: expect.any(String),
         options,
@@ -255,8 +279,9 @@ describe('requestUserInput', () => {
 
   it('resolves a response that matches both channelId and sessionId', async () => {
     const requests = captureRequests();
+    const sessionId = createSessionId();
     const pending = requestUserInput({
-      session: mockSession({ sessionId: 'session-a' }),
+      session: mockSession({ sessionId }),
       title: 'Pick one',
       options,
     });
@@ -265,7 +290,7 @@ describe('requestUserInput', () => {
       EventName.INPUT_RESPONSE,
       [{ label: 'Option A', value: 'a' }],
       requests[0]!.channelId,
-      'session-a'
+      sessionId
     );
 
     expect(await pending).toEqual([{ label: 'Option A', value: 'a' }]);
@@ -273,8 +298,10 @@ describe('requestUserInput', () => {
 
   it('rejects a response carrying another session id', async () => {
     const requests = captureRequests();
+    const sessionId = createSessionId();
+    const foreignSessionId = createSessionId();
     const pending = requestUserInput({
-      session: mockSession({ sessionId: 'session-a' }),
+      session: mockSession({ sessionId }),
       title: 'Pick one',
       options,
       timeoutMs: 25,
@@ -284,7 +311,7 @@ describe('requestUserInput', () => {
       EventName.INPUT_RESPONSE,
       [{ label: 'Option A', value: 'a' }],
       requests[0]!.channelId,
-      'session-b'
+      foreignSessionId
     );
 
     await expect(pending).rejects.toThrow(/timed out/);
@@ -293,14 +320,18 @@ describe('requestUserInput', () => {
   it('does not let a response for session A resolve a request owned by session B', async () => {
     const requests = captureRequests();
     const option = { label: 'Option A', value: 'a' };
+
+    const sessionAId = createSessionId();
+    const sessionBId = createSessionId();
+
     const pendingA = requestUserInput({
-      session: mockSession({ sessionId: 'session-a' }),
+      session: mockSession({ sessionId: sessionAId }),
       title: 'Pick one',
       options,
       timeoutMs: 100,
     });
     const pendingB = requestUserInput({
-      session: mockSession({ sessionId: 'session-b' }),
+      session: mockSession({ sessionId: sessionBId }),
       title: 'Pick one',
       options,
       timeoutMs: 100,
@@ -318,9 +349,10 @@ describe('requestUserInput', () => {
       EventName.INPUT_RESPONSE,
       [option],
       requests[1]!.channelId,
-      'session-a'
+      sessionAId
     );
-    await new Promise(resolve => setTimeout(resolve, 0));
+
+    await scheduler.yield();
 
     expect(aSettled).toBe(false);
     expect(bSettled).toBe(false);
@@ -329,13 +361,13 @@ describe('requestUserInput', () => {
       EventName.INPUT_RESPONSE,
       [option],
       requests[0]!.channelId,
-      'session-a'
+      sessionAId
     );
     emitEvent(
       EventName.INPUT_RESPONSE,
       [option],
       requests[1]!.channelId,
-      'session-b'
+      sessionBId
     );
 
     expect(await pendingA).toEqual([option]);

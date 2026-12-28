@@ -9,6 +9,8 @@ import {
   eventOn,
   type SubagentStateChangeEventDetails,
 } from './events';
+import { type SessionId } from './session/common';
+import { createSessionId } from './session';
 import type { ToolChannelParams } from './tools/tool-definition';
 import {
   createAgent,
@@ -31,9 +33,11 @@ vi.mock('ai', async importOriginal => {
   return { ...actual, streamText: streamTextMock };
 });
 
+const parentSessionId = createSessionId();
+
 const channel = mockNotifierChannel<ToolChannelParams>({
   channelId: 'test-channel',
-  session: mockSession({ sessionId: 'parent-session' }),
+  session: mockSession({ sessionId: parentSessionId }),
 });
 
 function buildSubAgent(
@@ -111,9 +115,9 @@ describe('SubAgent session identity', () => {
     const primary = createAgent('/virtual/cwd');
     const sub = buildSubAgent(primary);
 
-    expect(sub.sessionId).not.toBe('parent-session');
     expect(sub.sessionId).not.toBe(primary.sessionId);
-    expect(sub.parentSessionId).toBe('parent-session');
+    expect(sub.sessionId).not.toBe(parentSessionId);
+    expect(sub.parentSessionId).toBe(parentSessionId);
   });
 });
 
@@ -173,7 +177,7 @@ function recordingDelegateChannel(): {
   const forwarded: ToolChannelParams[] = [];
   const channel = mockNotifierChannel<ToolChannelParams>({
     channelId: DELEGATE_CHANNEL_ID,
-    session: mockSession({ sessionId: 'parent-session' }),
+    session: mockSession({ sessionId: 'parent-session' as SessionId }),
     notifier: (message: ToolChannelParams) => forwarded.push(message),
   });
   return { channel, forwarded };

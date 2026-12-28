@@ -1,4 +1,4 @@
-import type { AgentBase } from '@eccentric-agent/core';
+import type { AgentBase, SessionId } from '@eccentric-agent/core';
 import type { v2 } from '../acp';
 import { toAgentCommands } from '../common/commands';
 
@@ -17,7 +17,7 @@ export function toAvailableCommands(agent: AgentBase): v2.AvailableCommand[] {
 export async function notifyAvailableCommands(
   client: v2.AgentContext,
   agent: AgentBase,
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await client.notify('session/update', {
     sessionId,

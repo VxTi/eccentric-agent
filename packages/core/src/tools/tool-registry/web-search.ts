@@ -16,7 +16,11 @@ export const webSearch = createTool({
     ' example to look up current events, library documentation, error messages, or' +
     ' external references. Invoke the tool multiple times in parallel when several' +
     ' independent searches are needed. Pair this with a follow-up fetch of a' +
-    ' specific URL when deeper inspection of a result is needed. ONLY invoke this' +
+    ' specific URL when deeper inspection of a result is needed. When a request' +
+    ' depends on external, version-specific, or time-sensitive facts — library' +
+    ' APIs, model specifications, system behavior, current events — search' +
+    ' instead of answering from memory: an unverified recollection is a guess,' +
+    ' and a confident-looking guess is the worst failure mode. ONLY invoke this' +
     ' tool when the current context is insufficient and the answer genuinely' +
     ' requires up-to-date or external information.',
 

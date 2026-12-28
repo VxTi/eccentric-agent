@@ -13,6 +13,10 @@ const COMPACTION_THRESHOLD = 0.8;
 /** Long tool results are truncated in the transcript; exact file bodies are re-readable from disk. */
 const MAX_TOOL_RESULT_CHARS = 2_000;
 
+/** Below either bound the prompt itself is a good enough conversation title. */
+const MIN_SUMMARY_PROMPT_CHARS = 50;
+const MIN_SUMMARY_PROMPT_WORDS = 10;
+
 const SUMMARY_SCHEMA = z.object({
   summary: z
     .string()
@@ -76,6 +80,14 @@ export class ContextCompactor {
 
     return summary;
   }
+}
+
+export function shouldGenerateConversationSummary(prompt: string): boolean {
+  const trimmed = prompt.trim();
+  return (
+    trimmed.length >= MIN_SUMMARY_PROMPT_CHARS &&
+    trimmed.split(/\s+/).length >= MIN_SUMMARY_PROMPT_WORDS
+  );
 }
 
 /**

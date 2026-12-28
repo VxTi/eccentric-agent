@@ -1,4 +1,3 @@
-import type { AgentInstance } from '@eccentric-agent/core';
 import type { PermissionPayloadBuilder } from '../common/input-requests';
 import type {
   SessionPromptAcknowledgment,
@@ -7,6 +6,7 @@ import type {
 import type { ChildSessionRegistry } from '../common/subagents';
 import type { ElicitationCapability } from '../common/types';
 import type { v2 } from '../acp';
+import { type AgentInstance } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
 import {
   joinContentBlockText,
@@ -46,8 +46,9 @@ export async function runPrompt(
   options: RunPromptOptions
 ): Promise<v2.PromptResponse> {
   const { elicitationCapability, childSessions } = options;
-  const session = instance.session;
-  session.logger.log('session/prompt', 'blocks', ctx.params.prompt.length);
+  const { logger, session } = instance;
+
+  logger.log('session/prompt', 'blocks', ctx.params.prompt.length);
   // Validation happens before a submission is recorded, so a rejected prompt
   // leaves no half-initialised turn behind and leaves its idempotency key
   // unused for a corrected retry.
@@ -81,7 +82,7 @@ export async function runPrompt(
       })
     )
     .catch(error =>
-      session.logger.log(
+      logger.log(
         'prompt turn failed before settling its acknowledgment',
         'error',
         error
@@ -115,10 +116,10 @@ async function runV2Turn(
     prompt,
     prompts,
   } = options;
-  const session = instance.session;
+  const { logger } = instance;
   if (turn.signal.aborted) {
     prompts.dropPendingAcknowledgment(acknowledgment);
-    session.logger.log('session/prompt dropped before insertion');
+    logger.log('session/prompt dropped before insertion');
     return;
   }
   await new TurnRunner(instance, {

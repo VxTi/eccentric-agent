@@ -1,5 +1,6 @@
 import type { ModelMessage, ToolSet } from 'ai';
 import type { ModelDefinition } from './models';
+import { type SessionId } from './session/common';
 import type { StreamMessageDelta } from './stream-blocks';
 import { Notifier } from './events';
 import {
@@ -130,7 +131,7 @@ export interface AgentBaseProps {
   signal: AbortSignal;
   cwd: string;
   /** Fixed session id; a fresh uuid is minted when omitted. */
-  sessionId?: string;
+  sessionId?: SessionId;
   lifetimeController?: AbortController;
   systemPrompt?: string;
   toolset?: ToolSet;
@@ -210,7 +211,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
   }
 
   /** The session this agent belongs to; its global emissions carry it. */
-  public get sessionId(): string {
+  public get sessionId(): SessionId {
     return this.session.id;
   }
 

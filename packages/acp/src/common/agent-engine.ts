@@ -6,8 +6,8 @@ import {
   SessionManager,
   type Session,
   type AgentInstanceFactory,
-  type Logger,
-  createGlobalLogger,
+  Logger,
+  type SessionId,
 } from '@eccentric-agent/core';
 import { isNotNil, type Nullable } from '@vxti/typed';
 import { SessionPromptRegistry } from './prompt-registry';
@@ -32,7 +32,7 @@ export interface AgentEngineParams {
  *  neutral update stream through their `UpdateSink`. */
 export class AgentEngine {
   public readonly sessions: SessionManager;
-  public readonly prompts = new Map<string, SessionPromptRegistry>();
+  public readonly prompts = new Map<SessionId, SessionPromptRegistry>();
   /** Child sessions announced on this connection, grouped by the parent that
    *  announced them. The handlers consult it because v2 answers every
    *  non-cancel request that names a child with `-32602` — also after the
@@ -44,13 +44,11 @@ export class AgentEngine {
   private activeConnection?: Nullable<AcpConnection>;
   private onConnectionAbort?: Nullable<Fn>;
   private _elicitationCapability?: ElicitationCapability;
-  public readonly globalLogger: Logger;
 
   constructor(params: AgentEngineParams = {}) {
     this.sessions = new SessionManager(
       params.agentInstanceFactory ?? createAgentInstance
     );
-    this.globalLogger = createGlobalLogger();
   }
 
   public get elicitationCapability(): ElicitationCapability | undefined {
@@ -77,7 +75,7 @@ export class AgentEngine {
   }
 
   private refuseConnection(connection: EngineConnection): void {
-    this.globalLogger.log(
+    Logger.global.log(
       'connection refused: this agent serves a single client connection'
     );
     connection.close(

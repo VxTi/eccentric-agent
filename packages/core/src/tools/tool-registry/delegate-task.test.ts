@@ -99,7 +99,7 @@ type HandleResult = Awaited<ReturnType<typeof delegateTask.handle>>;
 
 const channel = mockNotifierChannel<ToolChannelParams>({
   channelId: 'test-channel',
-  session: mockSession({ sessionId: 'test-session' }),
+  session: mockSession(),
 });
 
 /** Yields to the macrotask queue so pending agent promises can settle. */

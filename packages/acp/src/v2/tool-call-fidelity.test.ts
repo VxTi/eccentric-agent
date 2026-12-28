@@ -9,7 +9,7 @@ import {
 import { mockSession } from '@eccentric-agent/core/__testutils__';
 import { V2UpdateSink } from './updates';
 
-const SESSION = mockSession({ sessionId: 'session-1' });
+const SESSION = mockSession();
 
 function makeClient(): { client: AgentContext; updates: unknown[] } {
   const updates: unknown[] = [];

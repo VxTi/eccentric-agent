@@ -1,11 +1,12 @@
 import type { EventCleanupFn } from '@eccentric-agent/utils';
-import { type AgentEngine } from './agent-engine';
 import type { SessionPromptRegistry } from './prompt-registry';
 import type { ChildSessionRegistry } from './subagents';
 import { v2 } from '../acp';
 import {
   AgentEvents,
   type AgentInstance,
+  Logger,
+  type SessionId,
   type SessionManager,
 } from '@eccentric-agent/core';
 import { isNil } from '@vxti/typed';
@@ -42,20 +43,18 @@ export async function setupSession(
   mcpServerCount: number,
   sends: SessionSetupSends
 ): Promise<void> {
-  const { session, agent } = instance;
+  const { session, agent, logger } = instance;
+
   const { notifyCommands, notifyConfigOptions, notifySessionInfo } = sends;
   if (mcpServerCount > 0) {
     const loaded = await agent.loadMcpServers();
     if (!loaded) {
-      session.logger.log(
-        'session/new',
-        'one or more mcp servers failed to start'
-      );
+      logger.log('session/new', 'one or more mcp servers failed to start');
     }
   }
   const skillsLoaded = await agent.loadSkills();
   if (!skillsLoaded) {
-    session.logger.log('session/new', 'skill discovery failed');
+    logger.log('session/new', 'skill discovery failed');
   }
   // The advertised slash commands follow the skills: re-sent on every skill
   // change, and sent once here, after the agent is fully set up.
@@ -85,12 +84,12 @@ export async function setupSession(
  *  summary, so the client sees the `session_info_update` without polling.
  *  Returns the detach function. */
 export function watchSessionInfo(
-  { session, agent }: AgentInstance,
+  { agent, logger }: AgentInstance,
   send: (title: string) => Promise<void>
 ): EventCleanupFn {
   const onSummary = (title: string): void => {
     void send(title).catch(error =>
-      session.logger.log(
+      logger.log(
         'failed to deliver session_info_update to client',
         'error',
         error
@@ -107,7 +106,7 @@ export function watchSessionInfo(
  *  `-32602`. */
 export function rejectChildSession(
   childSessions: ChildSessionRegistry,
-  sessionId: string,
+  sessionId: SessionId,
   method: string
 ): void {
   if (!childSessions.isChildSession(sessionId)) return;
@@ -128,7 +127,7 @@ export interface ListSessionsParams {
  *  it: no `title` (`session/set_title` is not supported) and no `updatedAt`
  *  (no activity timestamp is kept). */
 export interface ListedSession {
-  sessionId: string;
+  sessionId: SessionId;
   cwd: string;
 }
 
@@ -141,7 +140,6 @@ export interface ListSessionsResult {
  *  process run — or from a dropped connection, whose teardown tears its
  *  sessions down — does not exist and is never listed. */
 export function listSessions(
-  engine: AgentEngine,
   options: Pick<LifecycleOptions, 'sessions'>,
   params: ListSessionsParams
 ): ListSessionsResult {
@@ -152,7 +150,7 @@ export function listSessions(
     .list()
     .filter(({ agent }) => isNil(cwd) || agent.cwd === cwd)
     .map(toSessionInfo);
-  engine.globalLogger.log('session/list', 'sessions', sessions.length);
+  Logger.global.log('session/list', 'sessions', sessions.length);
   return { sessions };
 }
 

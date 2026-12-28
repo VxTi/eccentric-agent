@@ -16,6 +16,7 @@ import {
   type AgentInstance,
   type ToolSelectionOption,
   type UserInputRequest,
+  type SessionId,
 } from '@eccentric-agent/core';
 import {
   MessagePartType,
@@ -136,7 +137,7 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public async notifyUserMessage(
-    sessionId: string,
+    sessionId: SessionId,
     messageId: string,
     text: string
   ): Promise<void> {
@@ -161,7 +162,7 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyAgentChunk(
-    sessionId: string,
+    sessionId: SessionId,
     messageId: string,
     text: string
   ): Promise<void> {
@@ -173,7 +174,7 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyThoughtChunk(
-    sessionId: string,
+    sessionId: SessionId,
     messageId: string,
     text: string
   ): Promise<void> {
@@ -185,7 +186,7 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyToolCall(
-    sessionId: string,
+    sessionId: SessionId,
     message: ToolCallMessage,
     announced: boolean
   ): Promise<void> {
@@ -234,7 +235,7 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyNotice(
-    sessionId: string,
+    sessionId: SessionId,
     message: GenericMessage
   ): Promise<void> {
     if (!this.gates.notices) return Promise.resolve();
@@ -246,7 +247,7 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyPlan(
-    sessionId: string,
+    sessionId: SessionId,
     planId: string,
     entries: PlanEntrySnapshot[]
   ): Promise<void> {
@@ -261,7 +262,10 @@ export class V1UpdateSink implements UpdateSink {
     });
   }
 
-  public notifyPlanRemoved(sessionId: string, planId: string): Promise<void> {
+  public notifyPlanRemoved(
+    sessionId: SessionId,
+    planId: string
+  ): Promise<void> {
     if (!this.gates.plan) {
       // A plain client has no removal variant: an empty board clears the
       // checklist instead of leaving the settled batch's entries behind.
@@ -282,7 +286,7 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyCompaction(
-    sessionId: string,
+    sessionId: SessionId,
     report: CompactionReport
   ): Promise<void> {
     if (!this.gates.compaction) return Promise.resolve();
@@ -295,7 +299,7 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifySubagentState(
-    sessionId: string,
+    sessionId: SessionId,
     announcement: SubagentAnnouncement
   ): Promise<void> {
     if (!this.gates.subagents) return Promise.resolve();
@@ -309,7 +313,7 @@ export class V1UpdateSink implements UpdateSink {
   }
 
   public notifyDelegateToolCall(
-    sessionId: string,
+    sessionId: SessionId,
     call: DelegateToolCall
   ): Promise<void> {
     // The `session` content blocks reference child sessions; a client without
@@ -348,7 +352,7 @@ export class V1UpdateSink implements UpdateSink {
     });
   }
 
-  private send(sessionId: string, update: SessionUpdate): Promise<void> {
+  private send(sessionId: SessionId, update: SessionUpdate): Promise<void> {
     return this.client.notify('session/update', { sessionId, update });
   }
 }

@@ -2,7 +2,6 @@ import {
   client,
   type AnyMessage,
   type CancelRequestNotification,
-  type ClientApp,
   type ClientCapabilities,
   type ClientContext,
   type CreateElicitationRequest,
@@ -14,17 +13,17 @@ import {
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
   FREE_TEXT_INPUT_ID,
-  type AgentInstance,
   ToolSelectionOption,
+  type SessionId,
 } from '@eccentric-agent/core';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
   MockAgent,
   type MockAgentProps,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
-
-const TEST_CWD = '/tmp/acp-input-requests-test-cwd';
+import { connectOverPipe, initializeV2, newSession } from '../__testutils__';
 
 const ELICITATION_FORM: ClientCapabilities = { elicitation: { form: {} } };
 const ELICITATION_URL_ONLY: ClientCapabilities = { elicitation: { url: {} } };
@@ -51,47 +50,6 @@ function cancelRequestsOf(wire: AnyMessage[]): CancelRequestNotification[] {
         'method' in message && message.method === '$/cancel_request'
     )
     .map(message => message.params as CancelRequestNotification);
-}
-
-// Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes.
-function connectOverPipe(
-  acp: AcpV2,
-  clientApp: ClientApp,
-  onAgentMessage?: (message: AnyMessage) => void
-): { agent: ClientContext; close: () => void } {
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => {
-      onAgentMessage?.(chunk);
-      return clientInputWriter.write(chunk);
-    },
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
-  return {
-    agent: connection.agent,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // The agent may already have torn this pipe down.
-      }
-    },
-  };
 }
 
 const CANCELLED_PERMISSION: RequestPermissionResponse = {
@@ -124,7 +82,7 @@ function makeHarness(
     agentFactory: factoryProps => {
       const mock = new MockAgent(configureMock(factoryProps));
       mocks.push(mock);
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 
@@ -162,7 +120,7 @@ function makeHarness(
 
   const pipe = connectOverPipe(acp, clientApp, message => wire.push(message));
   return {
-    agent: pipe.agent,
+    agent: pipe.connection.agent,
     mocks,
     updates,
     elicitationRequests,
@@ -173,25 +131,6 @@ function makeHarness(
   };
 }
 
-async function initialize(
-  agent: ClientContext,
-  clientCapabilities?: ClientCapabilities
-): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-    ...(clientCapabilities ? { capabilities: clientCapabilities } : {}),
-  });
-}
-
-async function newSession(agent: ClientContext): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd: TEST_CWD,
-    mcpServers: [],
-  });
-  return response.sessionId;
-}
-
 type StateUpdateUpdate = Extract<
   UpdateSessionNotification['update'],
   { sessionUpdate: 'state_update' }
@@ -199,7 +138,7 @@ type StateUpdateUpdate = Extract<
 
 function stateUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): StateUpdateUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -215,7 +154,7 @@ function stateUpdatesOf(
  *  about the turn's traffic deterministic. */
 async function awaitTurnEnd(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await vi.waitFor(() =>
     expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
@@ -225,7 +164,7 @@ async function awaitTurnEnd(
 async function prompt(
   agent: ClientContext,
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await agent.request('session/prompt', {
     sessionId,
@@ -266,7 +205,7 @@ describe('ACP elicitation input requests', () => {
       mock => ({ ...mock, inputRequest: optionsRequest() }),
       () => ({ action: 'accept', content: { choice: 'b' } })
     );
-    await initialize(agent, ELICITATION_FORM);
+    await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
     await prompt(agent, updates, sessionId);
@@ -313,7 +252,7 @@ describe('ACP elicitation input requests', () => {
       }),
       () => ({ action: 'accept', content: { choices: ['c', 'a'] } })
     );
-    await initialize(agent, ELICITATION_FORM);
+    await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
     await prompt(agent, updates, sessionId);
@@ -350,7 +289,7 @@ describe('ACP elicitation input requests', () => {
       }),
       () => ({ action: 'accept', content: { text: 'the purple door' } })
     );
-    await initialize(agent, ELICITATION_FORM);
+    await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
     await prompt(agent, updates, sessionId);
@@ -386,7 +325,7 @@ describe('ACP elicitation input requests', () => {
         mock => ({ ...mock, inputRequest: optionsRequest() }),
         () => ({ action })
       );
-      await initialize(agent, ELICITATION_FORM);
+      await initializeV2(agent, ELICITATION_FORM);
       const sessionId = await newSession(agent);
 
       await prompt(agent, updates, sessionId);
@@ -401,7 +340,7 @@ describe('ACP elicitation input requests', () => {
       mock => ({ ...mock, inputRequest: optionsRequest() }),
       () => ({ action: 'accept', content: { choice: 'nonexistent' } })
     );
-    await initialize(agent, ELICITATION_FORM);
+    await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
     await prompt(agent, updates, sessionId);
@@ -425,7 +364,7 @@ describe('ACP elicitation input requests', () => {
         permissionRequests,
         close,
       } = makeHarness(mock => ({ ...mock, inputRequest: optionsRequest() }));
-      await initialize(agent, clientCapabilities);
+      await initializeV2(agent, clientCapabilities);
       const sessionId = await newSession(agent);
 
       await prompt(agent, updates, sessionId);
@@ -459,7 +398,7 @@ describe('ACP elicitation input requests', () => {
       }),
       () => ({ action: 'accept', content: { choice: 'allow' } })
     );
-    await initialize(agent, ELICITATION_FORM);
+    await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
     await prompt(agent, updates, sessionId);
@@ -487,7 +426,7 @@ describe('ACP elicitation input requests', () => {
         throw new Error('client exploded');
       }
     );
-    await initialize(agent, ELICITATION_FORM);
+    await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
     await prompt(agent, updates, sessionId);
@@ -520,7 +459,7 @@ describe('ACP elicitation input requests', () => {
       () => ({ action: 'accept' }),
       true
     );
-    await initialize(agent, ELICITATION_FORM);
+    await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
     const turn = agent.request('session/prompt', {
@@ -562,7 +501,7 @@ describe('ACP elicitation input requests', () => {
       () => ({ action: 'accept' }),
       true
     );
-    await initialize(agent, ELICITATION_FORM);
+    await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
     const turn = agent.request('session/prompt', {

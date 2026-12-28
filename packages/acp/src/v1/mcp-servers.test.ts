@@ -1,16 +1,15 @@
-import type { AgentInstance, SessionMcpServer } from '@eccentric-agent/core';
+import { createSessionId, type SessionMcpServer } from '@eccentric-agent/core';
 import type { FilePath } from '@eccentric-agent/utils';
 import { client, type ClientContext } from '@agentclientprotocol/sdk';
 import { EventEmitter } from 'node:events';
 import { mockSession } from '@eccentric-agent/core/__testutils__';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import { describe, expect, it } from 'vitest';
 import { AcpV1 } from './acp';
-import { connectOverPipe } from '../__testutils__';
-
-const TEST_CWD = '/tmp/acp-mcp-test-cwd';
+import { TEST_CWD, connectOverPipe, initializeV1 } from '../__testutils__';
 
 class RecordingAgent extends EventEmitter {
-  readonly sessionId = crypto.randomUUID();
+  readonly sessionId = createSessionId();
   readonly session = mockSession({ sessionId: this.sessionId });
   readonly mcpServers?: SessionMcpServer[];
   readonly loadCalls: SessionMcpServer[][] = [];
@@ -69,7 +68,7 @@ function makeHarness(): {
     agentFactory: props => {
       const mock = new RecordingAgent(props);
       recorded.push(mock);
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 
@@ -82,18 +81,10 @@ function makeHarness(): {
   };
 }
 
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 1,
-    clientInfo: { name: 'test-client', version: '1.0.0' },
-    clientCapabilities: {},
-  });
-}
-
 describe('session/new MCP servers', () => {
   it('maps an sse server into the factory props and loads it for the session', async () => {
     const { agent, recorded, close } = makeHarness();
-    await initialize(agent);
+    await initializeV1(agent, {});
 
     await agent.request('session/new', {
       cwd: TEST_CWD,

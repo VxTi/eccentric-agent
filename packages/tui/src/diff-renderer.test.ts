@@ -13,13 +13,11 @@ import {
 import { DIFF_SEPARATOR, DiffRenderer } from './diff-renderer';
 import { buildGithubDarkTheme } from './terminal-markdown-renderer/code-highlight-theme';
 import { toUnixLineEndings } from '@eccentric-agent/utils';
+import { readFile, replaceInFile, type Agent } from '@eccentric-agent/core';
 import {
-  NotifierChannel,
-  readFile,
-  replaceInFile,
-  type Agent,
-} from '@eccentric-agent/core';
-import { mockSession, createAgent } from '@eccentric-agent/core/__testutils__';
+  createAgent,
+  mockNotifierChannel,
+} from '@eccentric-agent/core/__testutils__';
 import {
   mockFs,
   resetMockFs,
@@ -28,28 +26,6 @@ import { numberedFile } from '@eccentric-agent/utils/__testutils__/numbered-text
 import { renderMessageLines } from './terminal-markdown-renderer/markdown-renderer';
 import chalk, { type ChalkInstance } from 'chalk';
 import * as path from 'node:path';
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { mockNodeFsModule } =
-    await import('@eccentric-agent/utils/__testutils__/mock-fs');
-  return mockNodeFsModule(actual);
-});
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { mockNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/mock-fs');
-  return mockNodeFsPromisesModule(actual);
-});
-
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { mockNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/mock-fs');
-  return mockNodeFsPromisesModule(actual);
-});
-
 const WIDTH = 80;
 
 const LONG_REMOVED = 'b'.repeat(60);
@@ -352,11 +328,7 @@ describe('DiffRenderer', () => {
       'id' | 'type' | 'toolCallId'
     >;
 
-    const channel = new NotifierChannel<ToolChannelParams>(
-      'test',
-      mockSession({ sessionId: 'test-session' }),
-      () => {}
-    );
+    const channel = mockNotifierChannel<ToolChannelParams>();
     const signal = new AbortController().signal;
     const tmpDir = '/replace-in-file-test';
     const agent: Agent = createAgent(tmpDir);

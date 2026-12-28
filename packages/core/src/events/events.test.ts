@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { MessageType } from '@eccentric-agent/utils';
+import { createSessionId } from '../session';
 import { AppView } from '../types/ui';
 import {
   type AgentMessageEvent,
@@ -13,9 +14,10 @@ import {
 describe('Events', () => {
   it('should handle event subscription correctly', () => {
     const handler = vi.fn();
+    const sessionId = createSessionId();
 
     subscribeEvent(EventName.AGENT_MESSAGE, handler);
-    emitEvent(EventName.AGENT_MESSAGE, 'session-a', {
+    emitEvent(EventName.AGENT_MESSAGE, sessionId, {
       type: MessageType.GENERIC,
       content: 'Hello world!',
       id: '123',
@@ -25,7 +27,7 @@ describe('Events', () => {
     expect(handler).toHaveBeenCalledWith(
       expect.objectContaining<Pick<AgentMessageEvent, 'detail'>>({
         detail: {
-          sessionId: 'session-a',
+          sessionId,
           message: {
             type: MessageType.GENERIC,
             content: 'Hello world!',

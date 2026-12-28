@@ -1,3 +1,4 @@
+import { type SessionId } from '../session/common';
 import { Session } from '../session/session';
 
 /**
@@ -9,7 +10,7 @@ import { Session } from '../session/session';
  */
 export function mockSession(
   updates: Partial<{
-    sessionId: string;
+    sessionId: SessionId;
     lifetimeController: AbortController;
   }> = {}
 ): Session {

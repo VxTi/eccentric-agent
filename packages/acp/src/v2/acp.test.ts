@@ -1,7 +1,5 @@
 import {
   client,
-  type AnyMessage,
-  type ClientApp,
   type ClientContext,
   type ContentBlock,
   type RequestPermissionRequest,
@@ -10,13 +8,13 @@ import {
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
-  type AgentInstance,
   AgentEvents,
   getApplicationLogFilePath,
   getSessionLogFilePath,
   ReasoningEffort,
   SkillInclusion,
   ToolSelectionOption,
+  type SessionId,
 } from '@eccentric-agent/core';
 import {
   type Message,
@@ -24,6 +22,7 @@ import {
   DeferredTaskStatus,
 } from '@eccentric-agent/utils';
 import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
   MockAgent,
   type MockAgentProps,
@@ -32,8 +31,12 @@ import { mockFs } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { describe, expect, it, vi } from 'vitest';
 import packageManifest from '../../package.json';
 import { AcpV2 } from './acp';
-
-const TEST_CWD = '/tmp/acp-test-cwd';
+import {
+  TEST_CWD,
+  connectOverPipe,
+  initializeV2,
+  newSession,
+} from '../__testutils__';
 
 interface Harness {
   acp: AcpV2;
@@ -43,46 +46,6 @@ interface Harness {
   mocks: MockAgent[];
   props: Array<{ cwd: string; signal: AbortSignal }>;
   close: () => void;
-}
-
-// Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes, so a dropped client could
-// never be simulated. Ending the agent's incoming stream is what a real
-// transport does when the client disconnects.
-function connectOverPipe(
-  acp: AcpV2,
-  clientApp: ClientApp
-): { agent: ClientContext; close: () => void } {
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => clientInputWriter.write(chunk),
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
-  return {
-    agent: connection.agent,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // The agent may already have torn this pipe down (e.g. the
-        // single-client refusal closes the connection at connect time).
-      }
-    },
-  };
 }
 
 const CANCELLED_PERMISSION: RequestPermissionResponse = {
@@ -105,7 +68,7 @@ function makeHarness(
       const mock = new MockAgent(configureMock(factoryProps));
       mocks.push(mock);
       props.push({ cwd: factoryProps.cwd, signal: factoryProps.signal });
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 
@@ -124,28 +87,13 @@ function makeHarness(
 
   return {
     acp,
-    agent: pipe.agent,
+    agent: pipe.connection.agent,
     updates,
     permissionRequests,
     mocks,
     props,
     close: pipe.close,
   };
-}
-
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-  });
-}
-
-async function newSession(agent: ClientContext): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd: TEST_CWD,
-    mcpServers: [],
-  });
-  return response.sessionId;
 }
 
 type MessageChunkUpdate = Extract<
@@ -160,7 +108,7 @@ type StateUpdateUpdate = Extract<
 
 function stateUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): StateUpdateUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -176,7 +124,7 @@ function stateUpdatesOf(
  *  about the turn's traffic deterministic. */
 async function awaitTurnEnd(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await vi.waitFor(() =>
     expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
@@ -342,7 +290,7 @@ describe('ACP.initialize', () => {
 describe('ACP.session/new', () => {
   it('returns the mock agent sessionId and creates it with the requested cwd', async () => {
     const { agent, mocks, props, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     const sessionId = await newSession(agent);
 
@@ -378,7 +326,7 @@ describe('ACP session info', () => {
   it('delivers the agent conversation summary as a session_info_update', async () => {
     const { agent, updates, mocks, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV2(agent);
     await newSession(agent);
     updates.length = 0;
     requireMock(mocks).emit(
@@ -400,7 +348,7 @@ describe('ACP session info', () => {
   it('sends no session_info_update before the summary exists', async () => {
     const { agent, updates, close } = makeHarness();
 
-    await initialize(agent);
+    await initializeV2(agent);
     await newSession(agent);
 
     expect(sessionInfoUpdatesOf(updates)).toEqual([]);
@@ -411,7 +359,7 @@ describe('ACP session info', () => {
 describe('ACP.session/prompt', () => {
   it('acknowledges the prompt with a messageId and streams assistant output as diffs, not cumulative content', async () => {
     const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     const response = await agent.request('session/prompt', {
@@ -428,7 +376,7 @@ describe('ACP.session/prompt', () => {
 
   it('joins the text blocks of a prompt into the submitted message', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -446,7 +394,7 @@ describe('ACP.session/prompt', () => {
 
   it('includes resource_link blocks as link lines in the submitted message', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -471,7 +419,7 @@ describe('ACP.session/prompt', () => {
 
   it('falls back to the name when a resource_link carries no title', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -501,7 +449,7 @@ describe('ACP.session/prompt', () => {
     'rejects an unsupported $type block with invalid params',
     async ({ type }) => {
       const { agent, mocks, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
       const sessionId = await newSession(agent);
 
       await expect(
@@ -521,7 +469,7 @@ describe('ACP.session/prompt', () => {
 
   it('keeps the session usable after a rejected prompt', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await expect(
@@ -544,7 +492,7 @@ describe('ACP.session/prompt', () => {
 
   it('passes local file resource_link uris to core as referenced files', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -571,7 +519,7 @@ describe('ACP.session/prompt', () => {
 
   it('keeps a non-file resource_link as a markdown link only', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -596,7 +544,7 @@ describe('ACP.session/prompt', () => {
 
   it('labels the chunks of one assistant message with a shared messageId', async () => {
     const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -628,7 +576,7 @@ describe('ACP.session/prompt', () => {
         script: ['answer'],
         noise: [noiseMessage(type, id, content)],
       }));
-      await initialize(agent);
+      await initializeV2(agent);
       const sessionId = await newSession(agent);
 
       await agent.request('session/prompt', {
@@ -659,7 +607,7 @@ describe('ACP.session/prompt', () => {
         }),
       ],
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     const response = await agent.request('session/prompt', {
@@ -706,7 +654,7 @@ describe('ACP.session/prompt', () => {
         }),
       ],
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -742,7 +690,7 @@ describe('ACP.session/prompt', () => {
         }),
       ],
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -777,7 +725,7 @@ describe('ACP.session/prompt', () => {
       }),
       () => ({ outcome: { outcome: 'selected', optionId: 'always-allow' } })
     );
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -813,7 +761,7 @@ describe('ACP.session/prompt', () => {
       ...mock,
       inputRequest: approvalRequest('call-1'),
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -833,7 +781,7 @@ describe('ACP.session/prompt', () => {
         inputRequest: { ...approvalRequest('call-1'), toolCallId: undefined },
       })
     );
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -858,7 +806,7 @@ describe('ACP.session/prompt', () => {
       script: [],
       noise: [notice, notice],
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -885,7 +833,7 @@ describe('ACP.session/prompt', () => {
 
   it('rejects for an unknown session', async () => {
     const { agent, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     await expect(
       agent.request('session/prompt', {
@@ -902,7 +850,7 @@ describe('ACP.session/prompt', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -924,7 +872,7 @@ describe('ACP.session/prompt', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
     expect(props).toHaveLength(1);
@@ -955,7 +903,7 @@ describe('ACP.session/prompt', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -984,7 +932,7 @@ describe('ACP.session/prompt', () => {
 describe('ACP connection teardown', () => {
   it('aborts session controllers when the client connection drops', async () => {
     const { agent, props, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     await newSession(agent);
     expect(props).toHaveLength(1);
     const signal = props[0]!.signal;
@@ -1000,7 +948,7 @@ describe('ACP connection teardown', () => {
     const secondPipe = connectOverPipe(acp, secondClient);
 
     await expect(
-      secondPipe.agent.request('initialize', {
+      secondPipe.connection.agent.request('initialize', {
         protocolVersion: 2,
         info: { name: 'second-client', version: '1.0.0' },
       })
@@ -1016,13 +964,13 @@ describe('ACP logging', () => {
     return mockFs.files.get(getApplicationLogFilePath()) ?? '';
   }
 
-  function sessionLogOutput(sessionId: string): string {
+  function sessionLogOutput(sessionId: SessionId): string {
     return mockFs.files.get(getSessionLogFilePath(sessionId)) ?? '';
   }
 
   it('logs initialize to the application log and session/new to the session log', async () => {
     const { agent, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     const sessionId = await newSession(agent);
 
@@ -1035,7 +983,7 @@ describe('ACP logging', () => {
 
   it('logs the prompt block count and the end_turn stop reason to the session log', async () => {
     const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     const response = await agent.request('session/prompt', {
@@ -1063,7 +1011,7 @@ describe('ACP logging', () => {
         }),
       ],
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -1088,7 +1036,7 @@ describe('ACP.availableCommands', () => {
         makeSkill({ name: 'always-on', inclusion: SkillInclusion.ALWAYS }),
       ],
     }));
-    await initialize(agent);
+    await initializeV2(agent);
 
     const response = await agent.request('session/new', {
       cwd: TEST_CWD,
@@ -1132,7 +1080,7 @@ describe('ACP.availableCommands', () => {
       ...mock,
       skills: [makeSkill({ name: 'tdd' })],
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     updates.length = 0;
 
@@ -1188,7 +1136,7 @@ describe('ACP.availableCommands', () => {
 describe('ACP slash commands', () => {
   it('clears the context on /clear instead of submitting a prompt', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -1207,7 +1155,7 @@ describe('ACP slash commands', () => {
 
   it('reports the context usage reset to zero after /clear', async () => {
     const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -1225,7 +1173,7 @@ describe('ACP slash commands', () => {
 
   it('compacts the context on /compact instead of submitting a prompt', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -1242,7 +1190,7 @@ describe('ACP slash commands', () => {
 
   it('treats an unrecognized slash prompt as an ordinary prompt', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -1260,7 +1208,7 @@ describe('ACP slash commands', () => {
       ...mock,
       skills: [makeSkill({ name: 'tdd' })],
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -1282,7 +1230,7 @@ describe('ACP slash commands', () => {
       ...mock,
       skills: [makeSkill({ name: 'tdd' })],
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     requireMock(mocks).activateSkill('tdd');
 
@@ -1306,7 +1254,7 @@ describe('ACP slash commands', () => {
 
   it('sets the reasoning effort given as the command input', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -1329,7 +1277,7 @@ describe('ACP slash commands', () => {
 
   it('cycles the reasoning effort when no input is given', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -1352,7 +1300,7 @@ describe('ACP slash commands', () => {
 
   it('reports an unknown reasoning effort input and keeps the current one', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -1375,7 +1323,7 @@ describe('ACP slash commands', () => {
 
   it('sets the model given as the command input', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -1398,7 +1346,7 @@ describe('ACP slash commands', () => {
 
   it('reports an unknown model input and keeps the current one', async () => {
     const { agent, mocks, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/prompt', {
@@ -1423,7 +1371,7 @@ describe('ACP slash commands', () => {
 describe('ACP.close', () => {
   it('closes the live connection so the client stops being served', async () => {
     const { acp, agent, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     acp.close();
 

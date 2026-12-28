@@ -8,6 +8,7 @@ import {
   getLinesChanged,
   type GitDiffEntry,
 } from './use-git-diff';
+import { scheduler } from 'node:timers/promises';
 
 const gitMocks = vi.hoisted(() => ({
   getChangedFiles: vi.fn(),
@@ -20,14 +21,6 @@ vi.mock('@eccentric-agent/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...gitMocks,
 }));
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { mockNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/mock-fs');
-  return mockNodeFsPromisesModule(actual);
-});
-
 const MODIFIED_FILE_DIFF = [
   'diff --git a/sample.ts b/sample.ts',
   'index 1a2b3c4..5d6e7f8 100644',
@@ -58,10 +51,6 @@ async function collect(cwd: string): Promise<GitDiffEntry[]> {
   const result = await buildDiffEntries(cwd, SIGNAL);
   if (!result.hasValue()) throw new Error('expected git diff success');
   return result.value();
-}
-
-function flushTasks(): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, 0));
 }
 
 beforeEach(() => {
@@ -120,7 +109,7 @@ describe('buildDiffEntries', () => {
     const pending = buildDiffEntries('/repo', SIGNAL);
 
     try {
-      await flushTasks();
+      await scheduler.yield();
       expect(gitMocks.getTrackedFiles).toHaveBeenCalled();
       expect(gitMocks.getWorkingTreeDiff).toHaveBeenCalled();
     } finally {
@@ -145,7 +134,7 @@ describe('buildDiffEntries', () => {
     const pending = buildDiffEntries('/repo', SIGNAL);
 
     try {
-      await flushTasks();
+      await scheduler.yield();
       expect(mockFs.readFile).toHaveBeenCalledWith('/repo/two.txt', 'utf8');
     } finally {
       resolveFirstRead?.('one');

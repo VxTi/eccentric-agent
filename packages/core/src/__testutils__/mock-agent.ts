@@ -21,8 +21,9 @@ import {
   type UserInputRequest,
 } from '../events';
 import { requestUserInput } from '../events';
+import { type SessionId } from '../session/common';
 import type { AgentSkill, StatefulAgentSkill } from '../skills/model';
-import type { Session } from '../session/session';
+import { createSessionId, type Session } from '../session/session';
 import type { StreamMessageDelta } from '../stream-blocks';
 import type { ToolSelectionOption } from '../tools';
 // Deep import: this fixture is itself part of vi.mock module graphs, so it
@@ -34,7 +35,7 @@ export interface EmittedUsage {
   input: number;
   output: number;
   /** Emitted under another session's id, as a sub-agent would. */
-  asSessionId?: string;
+  asSessionId?: SessionId;
 }
 
 export interface DeferredTaskSpec {
@@ -46,7 +47,7 @@ export interface DeferredTaskSpec {
 /** The scripted traffic of one delegated task, emitted when the turn runs. */
 export interface MockSubagent {
   /** Defaults to a fresh id, like core's SubAgent. */
-  sessionId?: string;
+  sessionId?: SessionId;
   /** The delegating tool execution; all children of a batch share it. */
   toolCallId?: string;
   title: string;
@@ -76,7 +77,7 @@ export interface MockAgentProps {
   /** Supplied by the harness merge with the factory props. */
   signal?: AbortSignal;
   cwd?: string;
-  sessionId?: string;
+  sessionId?: SessionId;
   /** Adopted by the mock's session, mirroring the factory contract: tearing
    *  the session down aborts the signal the agent was built with. */
   lifetimeController?: AbortController;
@@ -120,7 +121,7 @@ const MOCK_MODEL = {
 };
 
 export class MockAgent extends EventEmitter {
-  readonly sessionId: string;
+  readonly sessionId: SessionId;
   /** The session double whose emitter mirrors core's global emissions. */
   readonly session: Session;
   /** Mirrors AgentBase's `cwd`: protocol handlers read it back (e.g.
@@ -173,7 +174,7 @@ export class MockAgent extends EventEmitter {
     subagents = [],
   }: MockAgentProps) {
     super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
+    this.sessionId = sessionId ?? createSessionId();
     this.session = mockSession({
       sessionId: this.sessionId,
       lifetimeController,
@@ -435,7 +436,7 @@ export class MockAgent extends EventEmitter {
    *  event is emitted in a later macrotask, after the turn has already begun
    *  to finish — the race the forwarder's settle window covers. */
   private runHangingSubagent(child: MockSubagent): Promise<void> {
-    const childId = child.sessionId ?? crypto.randomUUID();
+    const childId = createSessionId(child.sessionId);
     const base = {
       sessionId: childId,
       parentSessionId: this.sessionId,
@@ -461,10 +462,10 @@ export class MockAgent extends EventEmitter {
 }
 
 async function runMockSubagent(
-  parentSessionId: string,
+  parentSessionId: SessionId,
   child: MockSubagent
 ): Promise<void> {
-  const childId = child.sessionId ?? crypto.randomUUID();
+  const childId = child.sessionId ?? createSessionId();
   const toolCallId = child.toolCallId ?? 'delegate-call-1';
   const base = {
     sessionId: childId,

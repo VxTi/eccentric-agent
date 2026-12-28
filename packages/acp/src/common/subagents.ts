@@ -4,6 +4,7 @@ import {
   SubagentState,
   type SubagentStateChangeEventDetails,
   SubagentStopReason,
+  type SessionId,
 } from '@eccentric-agent/core';
 import type { Message } from '@eccentric-agent/utils';
 import { isNil, isNotNil } from '@vxti/typed';
@@ -15,11 +16,8 @@ import {
   type SessionStateSnapshot,
   type SubagentAnnouncement,
   takeUnseenSuffix,
-  type UpdateSession,
   type UpdateSink,
 } from './update-sink';
-
-type SessionId = string & {};
 
 /** Connection-lifetime registry of announced child sessions, grouped by the
  *  parent that announced them: the ACP handlers answer requests that name a
@@ -74,7 +72,7 @@ interface ChildRecord {
  *  to. */
 interface DelegateRecord {
   toolCallId: string;
-  childIds: Set<string>;
+  childIds: Set<SessionId>;
   settledIds: Set<string>;
   announced: boolean;
 }
@@ -107,13 +105,6 @@ export function createSubagentForwarder(
   const children = new Map<SessionId, ChildRecord>();
   const delegates = new Map<string, DelegateRecord>();
   const settleWaiters: Array<() => void> = [];
-
-  // A child session has no `Session` object: its updates are addressed by id
-  // and borrow the parent session's logger.
-  const childSession = (sessionId: SessionId): UpdateSession => ({
-    id: sessionId,
-    logger: session.logger,
-  });
 
   const isEveryDelegateSettled = (): boolean =>
     delegates.values().every(isDelegateSettled);
@@ -152,7 +143,7 @@ export function createSubagentForwarder(
           forwardState: {
             sink,
             track,
-            session: childSession(detail.sessionId),
+            sessionId: detail.sessionId,
             forwarded: new Map<string, number>(),
             announcedToolCalls: new Set<string>(),
             openPlans: new Set<string>(),
@@ -213,7 +204,7 @@ export function createSubagentForwarder(
     const text = takeUnseenSuffix(child.reasoning, delta.id, delta.content);
     if (text.length === 0) return;
     track(
-      sink.notifyThoughtChunk(child.forwardState.session.id, delta.id, text)
+      sink.notifyThoughtChunk(child.forwardState.sessionId, delta.id, text)
     );
   };
 

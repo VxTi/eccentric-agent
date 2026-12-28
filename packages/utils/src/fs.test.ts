@@ -36,8 +36,9 @@ async function appendViaGate(
 }
 
 beforeEach(() => {
-  resetMockFs();
-  mockFs.files.set(filePath, '');
+  resetMockFs(({ files }) => {
+    files.set(filePath, '');
+  });
 });
 
 describe('FileGate', () => {

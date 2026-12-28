@@ -32,11 +32,14 @@ import {
 import {
   contextCompactionNotice,
   generateConversationSummary,
+  shouldGenerateConversationSummary,
 } from './context-compaction';
 import type { StepUsage } from './events';
+import { Logger } from './logger';
 import type { SessionMcpServer } from './mcp/registry';
-import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
+import { type SessionId } from './session/common';
 import { type Session } from './session/session';
+import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
 import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
 import { constructSystemPrompt } from './system-prompt';
 import { makeToolSet } from './tools/core';
@@ -62,29 +65,27 @@ interface AgentProps {
   signal: AbortSignal;
   cwd: string;
   gitIgnore?: Set<string>;
-  sessionId?: string;
+  sessionId?: SessionId;
   lifetimeController?: AbortController;
   mcpServers?: SessionMcpServer[];
 }
 
 export interface AgentInstance {
-  agent: AgentBase;
+  agent: Agent;
   session: Session;
+  logger: Logger;
 }
 
-interface AgentFactoryProps {
-  cwd: string;
-  signal: AbortSignal;
-  lifetimeController: AbortController;
-  mcpServers?: SessionMcpServer[];
-}
-
-export type AgentInstanceFactory = (props: AgentFactoryProps) => AgentInstance;
+export type AgentInstanceFactory = (props: AgentProps) => AgentInstance;
 
 /** The default factory: one `Agent` with the session its constructor built. */
-export function createAgentInstance(props: AgentFactoryProps): AgentInstance {
+export function createAgentInstance(props: AgentProps): AgentInstance {
   const agent = new Agent(props);
-  return { agent, session: agent.session };
+  return {
+    agent,
+    session: agent.session,
+    logger: Logger.fromSession(agent.session.id),
+  };
 }
 
 export class Agent extends AgentBase {
@@ -318,7 +319,7 @@ export class Agent extends AgentBase {
       await this.compactContextIfOverloaded(finalStep.usage, controller.signal);
 
       if (isNil(this._conversationSummary)) {
-        this.generateConversationSummaryDeferred();
+        this.generateConversationSummaryDeferred(message);
       }
     } catch (err: unknown) {
       this.status.update({
@@ -343,7 +344,17 @@ export class Agent extends AgentBase {
     }
   }
 
-  private generateConversationSummaryDeferred(): void {
+  private generateConversationSummaryDeferred(prompt: string): void {
+    // A tiny prompt describes the conversation better than a model call would.
+    if (
+      isNonEmptyString(prompt, true) &&
+      !shouldGenerateConversationSummary(prompt)
+    ) {
+      this._conversationSummary = prompt.trim();
+      this.emit(AgentEvents.CONVERSATION_SUMMARY, this._conversationSummary);
+      return;
+    }
+
     void generateConversationSummary(
       this._context.messages,
       this._conversationSummaryController.signal

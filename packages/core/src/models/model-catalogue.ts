@@ -75,6 +75,12 @@ export const MODEL_CATALOG = [
     modalities: [Modality.TEXT],
   },
   {
+    id: 'mistral/mistral-5-flash',
+    label: 'Mistral 5 Flash',
+    contextWindow: ONE_MILLION,
+    modalities: TEXT_AND_IMAGE,
+  },
+  {
     id: 'moonshotai/kimi-k3.1-pro',
     label: 'Kimi K3.1',
     contextWindow: ONE_MILLION,

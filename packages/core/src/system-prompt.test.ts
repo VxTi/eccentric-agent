@@ -8,23 +8,10 @@ import {
   constructSkillStateReminder,
   constructSystemPrompt,
 } from './system-prompt';
-
-const fsMock = vi.hoisted(() => ({
-  readdir: vi.fn<() => Promise<string[]>>(),
-  readFileSync: vi.fn(),
-}));
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  return {
-    ...actual,
-    default: {
-      ...actual,
-      promises: { ...actual.promises, readdir: fsMock.readdir },
-      readFileSync: fsMock.readFileSync,
-    },
-  };
-});
+import {
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 
 const lspMock = vi.hoisted(() => ({
   discoverLspServers: vi.fn(),
@@ -59,9 +46,10 @@ const autoSkill = makeSkill({
 const mockCwd = '/nonexistent/eccentric-system-prompt-test';
 
 beforeEach(() => {
-  fsMock.readdir.mockReset();
-  fsMock.readFileSync.mockReset();
-  fsMock.readdir.mockResolvedValue([]);
+  resetMockFs(({ readdir }) => {
+    readdir.mockResolvedValue([]);
+  });
+
   lspMock.discoverLspServers.mockReset();
   lspMock.isServerAvailable.mockReset();
   lspMock.discoverLspServers.mockResolvedValue({
@@ -101,8 +89,8 @@ describe('constructSystemPrompt', () => {
   });
 
   it('embeds the content of a discovered agent file', async () => {
-    fsMock.readdir.mockResolvedValue(['AGENTS.md']);
-    fsMock.readFileSync.mockReturnValue('# Project instructions');
+    mockFs.readdir.mockResolvedValue(['AGENTS.md']);
+    mockFs.files.set(resolve(mockCwd, 'AGENTS.md'), '# Project instructions');
 
     const prompt = await constructSystemPrompt({
       mcpServers: [],
@@ -111,15 +99,15 @@ describe('constructSystemPrompt', () => {
       skills: [],
     });
 
-    expect(fsMock.readdir).toHaveBeenCalledWith(mockCwd, {
+    expect(mockFs.readdir).toHaveBeenCalledWith(mockCwd, {
       recursive: true,
     });
     expect(prompt).toContain('# Project instructions');
   });
 
   it('reads the discovered agent file relative to the agent cwd, not the process cwd', async () => {
-    fsMock.readdir.mockResolvedValue(['AGENTS.md']);
-    fsMock.readFileSync.mockReturnValue('# Project instructions');
+    mockFs.readdir.mockResolvedValue(['AGENTS.md']);
+    mockFs.files.set(resolve(mockCwd, 'AGENTS.md'), '# Project instructions');
 
     await constructSystemPrompt({
       mcpServers: [],
@@ -128,7 +116,7 @@ describe('constructSystemPrompt', () => {
       skills: [],
     });
 
-    expect(fsMock.readFileSync).toHaveBeenCalledWith(
+    expect(mockFs.readFileSync).toHaveBeenCalledWith(
       resolve(mockCwd, 'AGENTS.md'),
       'utf-8'
     );

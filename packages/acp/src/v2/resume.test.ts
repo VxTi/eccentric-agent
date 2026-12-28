@@ -2,7 +2,6 @@ import {
   client,
   type AnyMessage,
   type CancelRequestNotification,
-  type ClientApp,
   type ClientContext,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
@@ -10,18 +9,24 @@ import {
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
-  type AgentInstance,
   ReasoningEffort,
+  type SessionId,
   ToolSelectionOption,
 } from '@eccentric-agent/core';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
   MockAgent,
   type MockAgentProps,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
+import {
+  TEST_CWD,
+  connectOverPipe,
+  initializeV2,
+  newSession,
+} from '../__testutils__';
 
-const TEST_CWD = '/tmp/acp-test-cwd';
 const OTHER_CWD = '/tmp/acp-other-cwd';
 
 interface Harness {
@@ -44,49 +49,6 @@ function cancelRequestsOf(wire: AnyMessage[]): CancelRequestNotification[] {
         'method' in message && message.method === '$/cancel_request'
     )
     .map(message => message.params as CancelRequestNotification);
-}
-
-// Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes, so a dropped client could
-// never be simulated. Ending the agent's incoming stream is what a real
-// transport does when the client disconnects.
-function connectOverPipe(
-  acp: AcpV2,
-  clientApp: ClientApp,
-  onAgentMessage?: (message: AnyMessage) => void
-): { agent: ClientContext; close: () => void } {
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => {
-      onAgentMessage?.(chunk);
-      return clientInputWriter.write(chunk);
-    },
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
-  return {
-    agent: connection.agent,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // The agent may already have torn this pipe down.
-      }
-    },
-  };
 }
 
 const CANCELLED_PERMISSION: RequestPermissionResponse = {
@@ -118,7 +80,7 @@ function makeHarness(
       const mock = new MockAgent(configureMock(factoryProps));
       mocks.push(mock);
       props.push({ cwd: factoryProps.cwd, signal: factoryProps.signal });
-      return { agent: mock, session: mock.session } as unknown as AgentInstance;
+      return mockAgentInstance(mock);
     },
   });
 
@@ -143,31 +105,13 @@ function makeHarness(
 
   return {
     acp,
-    agent: pipe.agent,
+    agent: pipe.connection.agent,
     updates,
     wire,
     mocks,
     props,
     close: pipe.close,
   };
-}
-
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-  });
-}
-
-async function newSession(
-  agent: ClientContext,
-  cwd: string = TEST_CWD
-): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd,
-    mcpServers: [],
-  });
-  return response.sessionId;
 }
 
 type StateUpdateUpdate = Extract<
@@ -177,7 +121,7 @@ type StateUpdateUpdate = Extract<
 
 function stateUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): StateUpdateUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -195,7 +139,7 @@ type ReplayCompleteUpdate = Extract<
 
 function replayCompleteUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): ReplayCompleteUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -208,7 +152,7 @@ function replayCompleteUpdatesOf(
 
 function conversationUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): UpdateSessionNotification[] {
   return updates.filter(
     update =>
@@ -226,7 +170,7 @@ type SubagentUpdateUpdate = Extract<
 
 function subagentUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): SubagentUpdateUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -242,7 +186,7 @@ function subagentUpdatesOf(
  *  about the turn's traffic deterministic. */
 async function awaitTurnEnd(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await vi.waitFor(() =>
     expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
@@ -279,7 +223,7 @@ function configOptionOf(
 describe('ACP.session/list', () => {
   it('lists the sessions this process holds with their cwd', async () => {
     const { agent, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     const response = await agent.request('session/list', {});
@@ -290,7 +234,7 @@ describe('ACP.session/list', () => {
 
   it('keeps a session in another cwd out of a filtered list', async () => {
     const { agent, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     await newSession(agent, TEST_CWD);
     await newSession(agent, OTHER_CWD);
 
@@ -303,7 +247,7 @@ describe('ACP.session/list', () => {
 
   it('lists no sessions after the connection dropped and a client reconnects', async () => {
     const { acp, agent, props, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     await newSession(agent);
     close();
     await vi.waitFor(() => expect(props[0]?.signal.aborted).toBe(true));
@@ -311,8 +255,11 @@ describe('ACP.session/list', () => {
     // Sessions from a prior connection (or process run) are never
     // restorable, so the reconnecting client is served an empty list.
     const reconnect = connectOverPipe(acp, client({ name: 'test-client' }));
-    await initialize(reconnect.agent);
-    const response = await reconnect.agent.request('session/list', {});
+    await initializeV2(reconnect.connection.agent);
+    const response = await reconnect.connection.agent.request(
+      'session/list',
+      {}
+    );
 
     expect(response.sessions).toEqual([]);
     reconnect.close();
@@ -322,7 +269,7 @@ describe('ACP.session/list', () => {
 describe('ACP.session/close', () => {
   it('closes an idle session and stops serving it', async () => {
     const { agent, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/close', { sessionId });
@@ -338,7 +285,7 @@ describe('ACP.session/close', () => {
 
   it('succeeds when closing a session this process does not hold', async () => {
     const { agent, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     await expect(
       agent.request('session/close', { sessionId: 'missing-session' })
@@ -351,7 +298,7 @@ describe('ACP.session/close', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -385,7 +332,7 @@ describe('ACP.session/close', () => {
       // The permission stays pending until the close cancels it.
       true
     );
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     const turn = agent.request('session/prompt', {
@@ -414,7 +361,7 @@ describe('ACP.session/close', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
 
@@ -453,7 +400,7 @@ describe('ACP.session/close', () => {
         },
       ],
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const turn = agent.request('session/prompt', {
       sessionId,
@@ -484,7 +431,7 @@ describe('ACP.session/close', () => {
 describe('ACP.session/resume', () => {
   it('resumes a held session with its current config options and commands after a state snapshot', async () => {
     const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     await agent.request('session/set_config_option', {
       sessionId,
@@ -518,7 +465,7 @@ describe('ACP.session/resume', () => {
       ...mock,
       hold: true,
     }));
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
     const turn = agent.request('session/prompt', {
@@ -541,7 +488,7 @@ describe('ACP.session/resume', () => {
 
   it('rejects a session this process does not hold with -32002 and its id', async () => {
     const { agent, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
 
     await expect(
       agent.request('session/resume', {
@@ -563,7 +510,7 @@ describe('ACP.session/resume', () => {
     'rejects an unsupported $cursorType replay cursor with -32602 and sends no snapshot',
     async ({ cursorType }) => {
       const { agent, updates, close } = makeHarness();
-      await initialize(agent);
+      await initializeV2(agent);
       const sessionId = await newSession(agent);
 
       await expect(
@@ -581,7 +528,7 @@ describe('ACP.session/resume', () => {
 
   it('resumes with a start cursor without replaying history and without replay_complete', async () => {
     const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const turn = agent.request('session/prompt', {
       sessionId,

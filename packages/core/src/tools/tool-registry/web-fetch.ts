@@ -14,7 +14,9 @@ export const webFetch = createTool({
     ' returned verbatim — for HTML pages this means the raw markup, so callers should be prepared' +
     ' to strip tags or extract the relevant section. Use `maxBytes` to cap the size of very large' +
     ' responses. Do NOT use this tool to discover content (use `web_search` for that) or to read' +
-    ' local files (use `read_file` for that). ONLY invoke this tool when the URL is known and the' +
+    ' local files (use `read_file` for that). Prefer verifying a factual claim' +
+    ' against the page itself rather than trusting a search snippet or memory.' +
+    ' ONLY invoke this tool when the URL is known and the' +
     ' page content is not already available in the current context.',
   get inputSchema() {
     return inputSchema;
