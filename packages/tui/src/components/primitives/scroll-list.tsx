@@ -111,7 +111,11 @@ export function ScrollList({
   const scrollTo = (next: number): void => {
     const bounded = Math.min(Math.max(next, 0), maxScroll);
 
-    isPinnedToBottom.current = bounded >= maxScroll;
+    // Pinning must reflect where the glider actually is, not just where it is
+    // heading: marking pinned from the target alone would let a glide starting
+    // away from the bottom see the pin and snap instantly, skipping the easing.
+    isPinnedToBottom.current =
+      glider.current >= maxScroll && bounded >= maxScroll;
     glider.glideTo(bounded);
     startGlide();
   };

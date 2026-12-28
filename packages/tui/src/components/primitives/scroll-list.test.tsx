@@ -33,6 +33,7 @@ import type { ScrollOverlayState } from './scroll-list';
 import {
   captureRenderedScreen,
   mockFrameCapture,
+  toFrameLines,
   waitForFrame,
 } from '../../__testutils__/frame-capture';
 
@@ -94,6 +95,70 @@ describe('ScrollList renderOverlay', () => {
       );
 
       expect(overlayState?.scrollTop).toBe(30);
+    } finally {
+      screen.done();
+    }
+  });
+
+  it('eases through intermediate rendered offsets before settling at the bottom on scrollToBottom', async () => {
+    let overlayState: ScrollOverlayState | undefined;
+    const capture = mockFrameCapture({ rows: 50, columns: 80 });
+
+    const instance = render(
+      <Box height={10} flexDirection="column">
+        <ScrollList
+          containerRef={boxMetricsStub.containerRef}
+          renderOverlay={state => {
+            overlayState = state;
+            return (
+              <Text>{`overlay scrollTop=${state.scrollTop} maxScroll=${state.maxScroll}`}</Text>
+            );
+          }}
+        >
+          {buildContentLines().map(line => (
+            <Text key={line}>{line}</Text>
+          ))}
+        </ScrollList>
+      </Box>,
+      { exitOnCtrlC: false, patchConsole: false }
+    );
+    const screen = captureRenderedScreen(instance, capture);
+
+    try {
+      await waitForFrame(
+        screen,
+        lines => lines.some(line => line.includes('overlay scrollTop=0')),
+        'the overlay at the top offset'
+      );
+
+      overlayState?.scrollToBottom();
+
+      await waitForFrame(
+        screen,
+        lines => lines.some(line => line.includes('overlay scrollTop=30')),
+        'the overlay at the bottom offset'
+      );
+
+      expect(overlayState?.scrollTop).toBe(30);
+
+      // The glide must animate: the frame history is append-only, so once the
+      // bottom frame has landed, every frame rendered on the way there is
+      // guaranteed to be present. At least one offset strictly between the
+      // start (0) and the target (maxScroll=30) must have been rendered before
+      // the bottom was reached — a direct snap renders only 0 then 30.
+      const renderedOffsets = screen
+        .history()
+        .flatMap(toFrameLines)
+        .flatMap(line => [...line.matchAll(/overlay scrollTop=(\d+)/g)])
+        .map(match => Number(match[1]));
+
+      const firstBottomIndex = renderedOffsets.indexOf(30);
+      expect(firstBottomIndex).toBeGreaterThan(-1);
+      expect(
+        renderedOffsets
+          .slice(0, firstBottomIndex)
+          .some(offset => offset > 0 && offset < 30)
+      ).toBe(true);
     } finally {
       screen.done();
     }
