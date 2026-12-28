@@ -4,9 +4,12 @@ import {
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import type { SessionId } from '@eccentric-agent/core';
-import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
-  MockAgent,
+  mockAgent,
+  mockAgentInstance,
+} from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import {
+  type MockAgent,
   type MockAgentProps,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
@@ -24,7 +27,7 @@ function makeHarness(configs: MockAgentProps[]): Harness {
   const mocks: MockAgent[] = [];
   const acp = new AcpV2({
     agentFactory: factoryProps => {
-      const mock = new MockAgent({
+      const mock = mockAgent({
         ...factoryProps,
         ...configs[mocks.length],
       });

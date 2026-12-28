@@ -47,7 +47,8 @@ describe('Agent conversation summary', () => {
     await vi.waitFor(() =>
       expect(titles).toEqual(['Fix the flaky login test'])
     );
-    expect(agent.conversationSummary).toBe('Fix the flaky login test');
+    expect.assert(agent.conversationSummary.hasValue());
+    expect(agent.conversationSummary.value()).toBe('Fix the flaky login test');
   });
 
   it('generates the title only once — later turns do not regenerate it', async () => {
@@ -58,9 +59,10 @@ describe('Agent conversation summary', () => {
     await agent.submitMessage(
       'Please investigate the parser regression and document the fix in the changelog'
     );
-    await vi.waitFor(() =>
-      expect(agent.conversationSummary).toBe('Refactor the parser')
-    );
+    await vi.waitFor(() => {
+      expect.assert(agent.conversationSummary.hasValue());
+      expect(agent.conversationSummary.value()).toBe('Refactor the parser');
+    });
 
     await agent.submitMessage(
       'Now continue cleaning up the remaining failing parser edge cases'
@@ -72,20 +74,23 @@ describe('Agent conversation summary', () => {
     expect(generateTextMock).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves the summary unset and emits nothing when generation fails', async () => {
+  it('falls back to the prompt as the title when generation fails', async () => {
+    const prompt =
+      'Explain how the retry backoff works in the networking layer please';
     generateTextMock.mockRejectedValue(new Error('title model down'));
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
     const titles: string[] = [];
     agent.on(AgentEvents.CONVERSATION_SUMMARY, title => titles.push(title));
 
-    await agent.submitMessage(
-      'Explain how the retry backoff works in the networking layer please'
-    );
+    await agent.submitMessage(prompt);
     await vi.waitFor(() => expect(generateTextMock).toHaveBeenCalled());
 
-    expect(agent.conversationSummary).toBeUndefined();
-    expect(titles).toEqual([]);
+    await vi.waitFor(() => {
+      expect.assert(agent.conversationSummary.hasValue());
+      expect(agent.conversationSummary.value()).toBe(prompt);
+      expect(titles).toEqual([prompt]);
+    });
   });
 
   it('generates a fresh title after clear()', async () => {
@@ -97,7 +102,7 @@ describe('Agent conversation summary', () => {
       'Please help me review the pull request and summarize the changes today'
     );
     await vi.waitFor(() =>
-      expect(agent.conversationSummary).toBe('Initial title')
+      expect(agent.conversationSummary.value!()).toBe('Initial title')
     );
 
     agent.clear();
@@ -106,9 +111,10 @@ describe('Agent conversation summary', () => {
     await agent.submitMessage(
       'Now please take another careful look at the failing integration test suite'
     );
-    await vi.waitFor(() =>
-      expect(agent.conversationSummary).toBe('Fresh title')
-    );
+    await vi.waitFor(() => {
+      expect.assert(agent.conversationSummary.hasValue());
+      expect(agent.conversationSummary.value()).toBe('Fresh title');
+    });
 
     expect(generateTextMock).toHaveBeenCalledTimes(2);
   });
@@ -133,7 +139,8 @@ describe('Agent conversation summary', () => {
       await agent.submitMessage(message);
 
       expect(titles).toEqual([title]);
-      expect(agent.conversationSummary).toBe(title);
+      expect.assert(agent.conversationSummary.hasValue());
+      expect(agent.conversationSummary.value()).toBe(title);
       expect(generateTextMock).not.toHaveBeenCalled();
     }
   );

@@ -1,61 +1,22 @@
-import { createSessionId, type SessionMcpServer } from '@eccentric-agent/core';
-import type { FilePath } from '@eccentric-agent/utils';
+import { type Agent, type SessionMcpServer } from '@eccentric-agent/core';
 import { client, type ClientContext } from '@agentclientprotocol/sdk';
-import { EventEmitter } from 'node:events';
-import { mockSession } from '@eccentric-agent/core/__testutils__';
-import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
-import { describe, expect, it } from 'vitest';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import {
+  MockAgent,
+  type MockAgentProps,
+} from '@eccentric-agent/core/__testutils__/mock-agent';
+import { describe, expect, it, vi } from 'vitest';
 import { AcpV1 } from './acp';
 import { TEST_CWD, connectOverPipe, initializeV1 } from '../__testutils__';
 
-class RecordingAgent extends EventEmitter {
-  readonly sessionId = createSessionId();
-  readonly session = mockSession({ sessionId: this.sessionId });
+class RecordingAgent extends MockAgent {
   readonly mcpServers?: SessionMcpServer[];
   readonly loadCalls: SessionMcpServer[][] = [];
 
-  constructor(props: { mcpServers?: SessionMcpServer[] }) {
-    super();
+  constructor(props: MockAgentProps & { mcpServers?: SessionMcpServer[] }) {
+    super(props);
     this.mcpServers = props.mcpServers;
   }
-
-  // `session/new` reads the advertised command list and config options from
-  // the agent surface.
-  get model(): { id: string; label: string } {
-    return { id: 'mock-model', label: 'Mock model' };
-  }
-
-  get reasoningEffort(): string {
-    return 'medium';
-  }
-
-  get autoApprove(): boolean {
-    return false;
-  }
-
-  get skills(): [] {
-    return [];
-  }
-
-  get streaming(): boolean {
-    return false;
-  }
-
-  loadMcpServers(): Promise<boolean> {
-    this.loadCalls.push(this.mcpServers ?? []);
-    return Promise.resolve(true);
-  }
-
-  loadSkills(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-
-  async submitMessage(
-    _message: string,
-    _options?: { referencedFiles?: FilePath[] }
-  ): Promise<void> {}
-
-  cancelStreaming(): void {}
 }
 
 function makeHarness(): {
@@ -68,7 +29,18 @@ function makeHarness(): {
     agentFactory: props => {
       const mock = new RecordingAgent(props);
       recorded.push(mock);
-      return mockAgentInstance(mock);
+      const instance = mockAgentInstance(mock as unknown as Agent, {
+        mcpServers: props.mcpServers,
+      });
+      // MCP loading lives on the instance registry now; record the extra
+      // servers it is initialized with instead of spawning real processes.
+      vi.spyOn(instance.mcpRegistry, 'initialize').mockImplementation(
+        ({ extraServers }) => {
+          mock.loadCalls.push(extraServers ?? []);
+          return Promise.resolve({ failures: [] });
+        }
+      );
+      return instance;
     },
   });
 

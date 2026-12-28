@@ -8,16 +8,13 @@ import {
   type SideBySideDiff,
   type Result,
   type SuccessResult,
-  type ToolCallMessage,
 } from '@eccentric-agent/utils';
 import { DIFF_SEPARATOR, DiffRenderer } from './diff-renderer';
 import { buildGithubDarkTheme } from './terminal-markdown-renderer/code-highlight-theme';
 import { toUnixLineEndings } from '@eccentric-agent/utils';
-import { readFile, replaceInFile, type Agent } from '@eccentric-agent/core';
-import {
-  createAgent,
-  mockNotifierChannel,
-} from '@eccentric-agent/core/__testutils__';
+import { readFile, replaceInFile } from '@eccentric-agent/core';
+import { createAgent } from '@eccentric-agent/core/__testutils__';
+import { mockToolContext } from '@eccentric-agent/core/__testutils__/tool-fixtures';
 import {
   mockFs,
   resetMockFs,
@@ -323,15 +320,8 @@ describe('DiffRenderer', () => {
   });
 
   describe('replace_in_file output rendering', () => {
-    type ToolChannelParams = Omit<
-      ToolCallMessage,
-      'id' | 'type' | 'toolCallId'
-    >;
-
-    const channel = mockNotifierChannel<ToolChannelParams>();
-    const signal = new AbortController().signal;
     const tmpDir = '/replace-in-file-test';
-    const agent: Agent = createAgent(tmpDir);
+    const toolContext = mockToolContext({ agent: createAgent(tmpDir) });
 
     /** Ten numbered lines, terminated by a newline — the fixture shape. */
     const FIXTURE_CONTENT = numberedFile(10);
@@ -358,9 +348,7 @@ describe('DiffRenderer', () => {
     ): Promise<string> {
       const filePath = path.join(directoryPath, fileName);
       mockFs.files.set(filePath, FIXTURE_CONTENT);
-      expectOk(
-        await readFile.handle({ input: { filePath }, channel, signal, agent })
-      );
+      expectOk(await readFile.handle({ input: { filePath }, toolContext }));
       return filePath;
     }
 
@@ -371,25 +359,21 @@ describe('DiffRenderer', () => {
         const result = expectOk(
           await replaceInFile.handle({
             input: { filePath, oldString: 'line 5', newString: 'REPLACED' },
-            channel,
-            signal,
-            agent,
+            toolContext,
           })
         );
 
         const report = replaceInFile.outputToString({
           output: result.data.data,
-          channel,
+          toolContext,
           context: result.data.context!,
-          agent,
         });
         expect(report).toBe('Edited `render-diff.txt`');
 
         const parts = replaceInFile.outputToParts!({
           output: result.data.data,
-          channel,
+          toolContext,
           context: result.data.context!,
-          agent,
         });
         const diffPart = parts?.find(
           (part): part is DiffMessagePart => part.type === MessagePartType.DIFF
@@ -415,17 +399,14 @@ describe('DiffRenderer', () => {
               oldString: '  return 1;',
               newString: '  return 2;',
             },
-            channel,
-            signal,
-            agent,
+            toolContext,
           })
         );
 
         const report = replaceInFile.outputToString({
           output: result.data.data,
-          channel,
+          toolContext,
           context: result.data.context!,
-          agent,
         });
         expect(report).toContain(
           'Matched ignoring per-line indentation; whole lines were replaced and re-indented.'
@@ -434,9 +415,8 @@ describe('DiffRenderer', () => {
 
         const parts = replaceInFile.outputToParts!({
           output: result.data.data,
-          channel,
+          toolContext,
           context: result.data.context!,
-          agent,
         });
 
         expect(renderMessageLines(report, parts, 120)).toMatchSnapshot();

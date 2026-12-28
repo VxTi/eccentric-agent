@@ -62,7 +62,7 @@ export function InputSuggestions(): ReactNode {
   const [loading, startTransition] = useTransition();
   const containerRef = useRef<DOMElement>(null);
   const containerSize = useBoxMetrics(containerRef);
-  const { agent } = useAgent();
+  const { agent, instance } = useAgent();
   const [suggestionIndex, setSuggestionIndex] = useState(0);
   const maxWidth = containerSize.width - EDGE_MARGIN;
 
@@ -94,8 +94,8 @@ export function InputSuggestions(): ReactNode {
           setInput({ value: '', offset: 0 });
 
           startTransition(async () => {
-            await processCommand(suggestion, agent).catch(err => {
-              agent.session.eventEmitter.emitMessage({
+            await processCommand(suggestion, instance).catch(err => {
+              agent.eventEmitter.emitMessage({
                 type: MessageType.GENERIC,
                 failure: true,
                 content: `Failed to execute command '/${suggestion}':\n${String(err)}`,
@@ -107,7 +107,7 @@ export function InputSuggestions(): ReactNode {
         }
       }
     },
-    [agent, offset, setInput, value]
+    [agent, instance, offset, setInput, value]
   );
 
   const pickHandler = (suggestion: Suggestion): Nullable<Fn> => {

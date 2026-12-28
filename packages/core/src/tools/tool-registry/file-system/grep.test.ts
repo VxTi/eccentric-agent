@@ -1,18 +1,19 @@
 import { beforeEach, describe, expect, it, type Mock } from 'vitest';
-import { mockNotifierChannel } from '../../../__testutils__';
-import { type ToolChannelParams } from '../../tool-definition';
 // Deep import: keeps the __testutils__ barrel (agent/emitters chain) out of
 // this file's module graph.
+import { mockToolContext } from '../../../__testutils__/tool-fixtures';
+import { type IAgent } from '../../../agent-base';
 import { grep } from './grep';
 import {
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 
-const channel = mockNotifierChannel<ToolChannelParams>();
-const signal = new AbortController().signal;
-
 const fixtureDir = '/grep-test';
+
+const toolContext = mockToolContext({
+  agent: { cwd: fixtureDir } as IAgent,
+});
 
 interface GlobOptions {
   cwd?: string;
@@ -92,9 +93,7 @@ async function matchLocations(
 ): Promise<string[]> {
   const result = await grep.handle({
     input: { ...input, directoryPath },
-    channel,
-    signal: new AbortController().signal,
-    agent: { cwd: fixtureDir } as never,
+    toolContext,
   });
   if (!result.ok) throw new Error(result.error);
   return result.data.data.matches
@@ -112,9 +111,7 @@ describe('grep', () => {
   it('resolves a relative directoryPath against the agent cwd', async () => {
     const result = await grep.handle({
       input: { directoryPath: 'grep-test', pattern: 'alpha' },
-      channel,
-      signal,
-      agent: { cwd: '/' } as never,
+      toolContext: mockToolContext({ agent: { cwd: '/' } as IAgent }),
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).not.toEqual([]);
@@ -132,9 +129,7 @@ describe('grep', () => {
   it('returns an actionable error for an invalid regex', async () => {
     const result = await grep.handle({
       input: { directoryPath: fixtureDir, pattern: 'alpha(' },
-      channel,
-      signal,
-      agent: { cwd: fixtureDir } as never,
+      toolContext,
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -175,9 +170,7 @@ describe('grep', () => {
         pattern: 'alpha',
         filePattern: 'many.txt',
       },
-      channel,
-      signal,
-      agent: { cwd: fixtureDir } as never,
+      toolContext,
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toHaveLength(20);
@@ -187,9 +180,7 @@ describe('grep', () => {
   it('flags truncation when maxResults is hit', async () => {
     const result = await grep.handle({
       input: { directoryPath: fixtureDir, pattern: 'alpha', maxResults: 2 },
-      channel,
-      signal,
-      agent: { cwd: fixtureDir } as never,
+      toolContext,
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toHaveLength(2);
@@ -203,9 +194,7 @@ describe('grep', () => {
         pattern: 'alpha',
         outputMode: 'files_with_matches',
       },
-      channel,
-      signal,
-      agent: { cwd: fixtureDir } as never,
+      toolContext,
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toEqual([]);

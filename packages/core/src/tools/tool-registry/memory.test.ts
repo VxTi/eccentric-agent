@@ -1,8 +1,9 @@
 import { ConfigScope } from '../../config/types';
-import type { ToolChannelParams } from '../tool-definition';
+import type { IAgent } from '../../agent-base';
+import { createAgentInstance } from '../../agent-instance';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgent } from '../../__testutils__';
-import { mockNotifierChannel } from '../../__testutils__/message-fixtures';
+import { mockToolContext } from '../../__testutils__/tool-fixtures';
 import {
   mockFs,
   resetMockFs,
@@ -43,20 +44,16 @@ vi.mock('../../config/discovery', async importOriginal => {
 
 type HandleResult = Awaited<ReturnType<typeof saveMemory.handle>>;
 
-const channel = mockNotifierChannel<ToolChannelParams>();
-
 const mockCwd = '/memory-tool-test';
 
 function run(
-  agent: Parameters<typeof saveMemory.handle>[0]['agent'],
+  agent: IAgent,
   input: { title: string; summary: string; scope?: ConfigScope }
 ): Promise<HandleResult> {
   return Promise.resolve(
     saveMemory.handle({
       input,
-      channel,
-      signal: new AbortController().signal,
-      agent,
+      toolContext: mockToolContext({ agent }),
     })
   );
 }
@@ -90,15 +87,15 @@ describe('save_memory', () => {
 
   it('mentions the title in its output string', async () => {
     const agent = createAgent(mockCwd);
+    const toolContext = mockToolContext({ agent });
     const result = await run(agent, { title: 'alpha', summary: 'sum' });
 
     if (!result.ok) throw new Error('expected a successful handle result');
     expect(
       saveMemory.outputToString({
         output: result.data.data,
-        channel,
         context: {},
-        agent,
+        toolContext,
       })
     ).toContain('alpha');
   });
@@ -135,7 +132,12 @@ describe('save_memory across sessions', () => {
       summary: 'Uses pnpm, never npm.',
     });
 
-    const agent2 = createAgent(mockCwd);
+    // The system prompt hook is registered by the instance factory, not by a
+    // bare Agent.
+    const agent2 = createAgentInstance({
+      cwd: mockCwd,
+      lifetimeController: new AbortController(),
+    }).agent;
     await agent2.loadMemories();
     expect(agent2.memory.memories).toContainEqual({
       title: 'Prefers pnpm',

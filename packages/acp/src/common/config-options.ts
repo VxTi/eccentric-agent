@@ -161,7 +161,10 @@ function parseConfigRequest<Schema extends z.ZodType>(
   return result.data;
 }
 
-function applyModel(agent: AbstractAgent, request: SetConfigOptionRequest): void {
+function applyModel(
+  agent: AbstractAgent,
+  request: SetConfigOptionRequest
+): void {
   const { value } = parseConfigRequest(
     selectOptionRequestSchema,
     request,

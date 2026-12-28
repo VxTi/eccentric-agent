@@ -4,6 +4,7 @@ import { EventName, eventOn, type AgentMessagePayload } from '../events';
 // Deep import: this file is part of a vi.mock module graph, so it must not
 // pull the whole __testutils__ barrel in.
 import { mockSession } from '../__testutils__/session-fixtures';
+import { createSessionEventEmitter } from '../session/session-event-emitter';
 
 const { connectMock } = vi.hoisted(() => ({
   connectMock: vi.fn(),
@@ -52,6 +53,7 @@ import { connectClient, loadMcpConfig, MCP } from './mcp';
 
 const testCwd = '/project';
 const session = mockSession();
+const eventEmitter = createSessionEventEmitter(session.id);
 
 function mockDiscoveredServers(
   servers: Record<string, McpServerConfig>,
@@ -103,7 +105,7 @@ describe('loadMcpConfig', () => {
     const { servers, failures } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      session
+      eventEmitter
     );
 
     expect(servers.map(server => server.params.name)).toEqual(['weather']);
@@ -136,7 +138,7 @@ describe('loadMcpConfig', () => {
     const { servers } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      session
+      eventEmitter
     );
 
     expect(servers[0]).toBeInstanceOf(MCP);
@@ -163,7 +165,7 @@ describe('loadMcpConfig', () => {
     const { disabled: passed } = await loadMcpConfig(
       testCwd,
       new AbortController().signal,
-      session
+      eventEmitter
     );
 
     expect(passed).toEqual(disabled);

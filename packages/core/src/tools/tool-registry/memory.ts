@@ -32,7 +32,7 @@ export const saveMemory = createTool({
   },
   quiet: true,
 
-  async handle({ input, agent }) {
+  async handle({ input, toolContext: { agent } }) {
     await agent.memory.save(
       { title: input.title, summary: input.summary },
       { scope: input.scope }

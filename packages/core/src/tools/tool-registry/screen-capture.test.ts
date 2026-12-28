@@ -1,10 +1,7 @@
-import { mockNotifierChannel } from '../../__testutils__';
-import type { ToolChannelParams } from '../tool-definition';
 import type { Result, SuccessResult } from '@eccentric-agent/utils';
-import type { AgentBase } from '../../agent-base';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as path from 'node:path';
-import { createAgent } from '../../__testutils__/agent-fixtures';
+import { mockToolContext } from '../../__testutils__/tool-fixtures';
 import {
   mockFs,
   resetMockFs,
@@ -40,9 +37,7 @@ vi.mock('node:os', async importOriginal => {
 
 vi.mock('uuid', () => ({ v7: () => MOCK_UUID }));
 
-const channel = mockNotifierChannel<ToolChannelParams>();
-const signal = new AbortController().signal;
-const agent: AgentBase = createAgent('/screen-capture-test');
+const toolContext = mockToolContext();
 
 const TEMP_PATH = path.join(
   MOCK_TMP_DIR,
@@ -267,7 +262,7 @@ describe('screen_capture', () => {
     stageCapture('darwin', [{ command: 'screencapture', stdout: '' }]);
 
     const result = expectOk(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(calledCommands()).toEqual([
@@ -292,9 +287,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -317,9 +310,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -344,9 +335,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -370,9 +359,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -397,9 +384,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -420,9 +405,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -444,7 +427,7 @@ describe('screen_capture', () => {
     ]);
 
     const result = expectOk(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(calledCommands()).toEqual([
@@ -466,9 +449,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -485,9 +466,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -508,7 +487,7 @@ describe('screen_capture', () => {
     ]);
 
     const error = expectError(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(error).toContain('gnome-screenshot');
@@ -521,7 +500,7 @@ describe('screen_capture', () => {
     setPlatform('freebsd');
 
     const error = expectError(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(error).toContain('freebsd');
@@ -533,7 +512,7 @@ describe('screen_capture', () => {
     respondInOrder([{ command: 'screencapture', stdout: '' }]);
 
     const error = expectError(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(error).toContain('could not be read');
@@ -547,7 +526,7 @@ describe('screen_capture', () => {
     ]);
 
     const error = expectError(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(error).toContain('screencapture');
@@ -556,7 +535,7 @@ describe('screen_capture', () => {
   });
 
   it('always requires approval', () => {
-    expect(screenCapture.requiresApproval({ input: {}, channel, agent })).toBe(
+    expect(screenCapture.requiresApproval({ input: {}, toolContext })).toBe(
       true
     );
   });
@@ -564,8 +543,7 @@ describe('screen_capture', () => {
   it('offers only Approve and Deny — never always-allow', async () => {
     const approval = await screenCapture.approvalOptions({
       input: { pid: 4242 },
-      channel,
-      agent,
+      toolContext,
     });
 
     expect(approval.title).toContain('Screen capture permission');
@@ -579,8 +557,7 @@ describe('screen_capture', () => {
   it('describes a whole-screen capture in the approval request', async () => {
     const approval = await screenCapture.approvalOptions({
       input: {},
-      channel,
-      agent,
+      toolContext,
     });
 
     expect(approval.description).toContain('entire screen');
@@ -588,18 +565,17 @@ describe('screen_capture', () => {
 
   it('summarizes input and output meaningfully', () => {
     expect(
-      screenCapture.inputToString({ input: { pid: 4242 }, channel, agent })
+      screenCapture.inputToString({ input: { pid: 4242 }, toolContext })
     ).toContain('4242');
     expect(
       screenCapture.inputToString({
         input: { processName: 'chrome' },
-        channel,
-        agent,
+        toolContext,
       })
     ).toContain('chrome');
-    expect(
-      screenCapture.inputToString({ input: {}, channel, agent })
-    ).toContain('screen');
+    expect(screenCapture.inputToString({ input: {}, toolContext })).toContain(
+      'screen'
+    );
 
     const fallbackOutput = screenCapture.outputToString({
       output: {
@@ -607,26 +583,23 @@ describe('screen_capture', () => {
         pid: 4242,
         note: 'PID 4242 had no visible window.',
       },
-      channel,
+      toolContext,
       context: {},
-      agent,
     });
     expect(fallbackOutput).toContain('entire screen');
     expect(fallbackOutput).toContain('PID 4242 had no visible window');
     expect(
       screenCapture.outputToString({
         output: { mode: 'window', pid: 4242 },
-        channel,
+        toolContext,
         context: {},
-        agent,
       })
     ).toContain('window of process 4242');
     expect(
       screenCapture.outputToString({
         output: { mode: 'window', processName: 'chrome' },
-        channel,
+        toolContext,
         context: {},
-        agent,
       })
     ).toContain("window of process 'chrome'");
   });

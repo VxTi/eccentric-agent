@@ -1,4 +1,4 @@
-import type { Fn } from '@eccentric-agent/utils';
+import type { Closable, Fn } from '@eccentric-agent/utils';
 import type { AcpClient } from './acp-client';
 import type { ElicitationCapability } from './types';
 import {
@@ -13,10 +13,7 @@ import { isNotNil, type Nullable } from '@vxti/typed';
 import { SessionPromptRegistry } from './prompt-registry';
 import { ChildSessionRegistry } from './subagents';
 
-export interface EngineConnection {
-  readonly signal: AbortSignal;
-  close(error?: unknown): void;
-}
+export interface EngineConnection extends Closable {}
 
 interface AcpConnection {
   connection: EngineConnection;
@@ -59,17 +56,17 @@ export class AgentEngine {
    *  connection from the same adapter is refused, while one from the *other*
    *  adapter can only be the dual-stack router's repeat-initialize candidate
    *  route, which supersedes the live connection. */
-  public attachConnection(
+  public async attachConnection(
     connection: EngineConnection,
     adapter: AcpClient
-  ): void {
+  ): Promise<void> {
     const previous = this.activeConnection;
     if (isNotNil(previous) && !previous.connection.signal.aborted) {
       if (previous.adapter === adapter) {
         this.refuseConnection(connection);
         return;
       }
-      this.supersedeConnection(previous);
+      await this.supersedeConnection(previous);
     }
     this.activateConnection(connection, adapter);
   }
@@ -90,8 +87,8 @@ export class AgentEngine {
     this.activeConnection = { connection, adapter };
     this._elicitationCapability = undefined;
     this.childSessions.clear();
-    const onConnectionAbort = (): void => {
-      this.sessions.teardownAll();
+    const onConnectionAbort = async (): Promise<void> => {
+      await this.sessions.terminateAllSessions();
       this.activeConnection = undefined;
       this._elicitationCapability = undefined;
       this.childSessions.clear();
@@ -107,7 +104,7 @@ export class AgentEngine {
    *  is not closed here — the router retires its route after the candidate's
    *  initialize succeeds, and closing a not-yet-retired route's input would
    *  end the whole routed connection. */
-  private supersedeConnection(previous: AcpConnection): void {
+  private async supersedeConnection(previous: AcpConnection): Promise<void> {
     if (isNotNil(this.onConnectionAbort)) {
       previous.connection.signal.removeEventListener(
         'abort',
@@ -115,7 +112,7 @@ export class AgentEngine {
       );
       this.onConnectionAbort = undefined;
     }
-    this.sessions.teardownAll();
+    await this.sessions.terminateAllSessions();
     this.activeConnection = undefined;
   }
 

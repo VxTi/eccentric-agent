@@ -8,3 +8,8 @@ export type DisposableFn = CleanupFn & Disposable;
 export function toDisposable(teardown: CleanupFn): DisposableFn {
   return Object.assign(teardown, { [Symbol.dispose]: teardown });
 }
+
+export interface Closable {
+  readonly signal: AbortSignal;
+  close(reason?: unknown): unknown;
+}

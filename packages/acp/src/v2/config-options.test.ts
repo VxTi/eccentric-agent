@@ -10,12 +10,13 @@ import {
   getModelCatalog,
   ReasoningEffort,
   AgentEvents,
+  type Agent,
   type Session,
   type SessionId,
   createSessionId,
 } from '@eccentric-agent/core';
 import { mockSession } from '@eccentric-agent/core/__testutils__';
-import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
+import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 import {
@@ -37,6 +38,7 @@ vi.mock('ai', async importOriginal => {
 class MockAgent extends EventEmitter {
   readonly sessionId: SessionId;
   readonly session: Session;
+  readonly cwd: string;
   private readonly _config = new Map<ConfigKey, unknown>();
 
   /** `session/new` reads the advertised command list, built from skills. */
@@ -47,13 +49,16 @@ class MockAgent extends EventEmitter {
   constructor({
     signal,
     sessionId,
+    cwd,
   }: {
     signal: AbortSignal;
     sessionId?: SessionId;
+    cwd: string;
   }) {
     super();
     this.sessionId = sessionId ?? createSessionId();
     this.session = mockSession({ sessionId: this.sessionId });
+    this.cwd = cwd;
     signal.addEventListener('abort', () => {}, { once: true });
   }
 
@@ -95,6 +100,27 @@ class MockAgent extends EventEmitter {
   loadSkills(): Promise<boolean> {
     return Promise.resolve(true);
   }
+
+  /** The instance contract around the agent's turn surface: SignalEmitter
+   *  subscriptions and the initialize/load hooks the AgentInstance drives. */
+  loadMemories(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
+  reportMcpLoadResult(): void {}
+
+  listen(
+    event: string | symbol,
+    listener: (...args: unknown[]) => void,
+    signal?: AbortSignal
+  ): () => void {
+    this.on(event, listener);
+    const detach = (): void => {
+      this.off(event, listener);
+    };
+    signal?.addEventListener('abort', detach, { once: true });
+    return detach;
+  }
 }
 interface Harness {
   acp: AcpV2;
@@ -108,9 +134,13 @@ function makeHarness(): Harness {
   const mocks: MockAgent[] = [];
   const acp = new AcpV2({
     agentFactory: factoryProps => {
-      const mock = new MockAgent(factoryProps);
+      const mock = new MockAgent({
+        signal: factoryProps.lifetimeController.signal,
+        sessionId: factoryProps.sessionId,
+        cwd: factoryProps.cwd,
+      });
       mocks.push(mock);
-      return mockAgentInstance(mock);
+      return mockAgentInstance(mock as unknown as Agent);
     },
   });
 

@@ -1,24 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MessageType } from '@eccentric-agent/utils';
-import { createSessionId } from '../../session';
+import { createSessionId, createSessionEventEmitter } from '../../session';
 import { type SessionId } from '../../session/common';
 import {
   emitEvent,
   EventName,
   eventOn,
   SubagentState,
-  subscribeEvent,
-  unsubscribeEvent,
   type UserInputRequest,
 } from '../events';
-import { mockSession } from '../../__testutils__';
 import { requestUserInput } from './user-input';
 import { scheduler } from 'node:timers/promises';
 
-const cleanups: Array<() => void> = [];
+let cleanups = new DisposableStack();
 
 afterEach(() => {
-  while (cleanups.length > 0) cleanups.pop()!();
+  // DisposableStack is single-use: a disposed stack rejects further `use` calls.
+  cleanups.dispose();
+  cleanups = new DisposableStack();
 });
 
 /**
@@ -35,14 +34,14 @@ function collectForSession<TDetail>(
       if (event.detail.sessionId === sessionId) received.push(event.detail);
     }
   );
-  cleanups.push(eventOn(name, handler as never));
+  cleanups.use(eventOn(name, handler as never));
   return { received, handler };
 }
 
 describe('SessionEventEmitter.emitMessage', () => {
   it('stamps the session id and a message id onto the AGENT_MESSAGE payload', () => {
     const sessionId = createSessionId();
-    const session = mockSession({ sessionId });
+    const eventEmitter = createSessionEventEmitter(sessionId);
     const mine = collectForSession<{ message: unknown; sessionId: SessionId }>(
       EventName.AGENT_MESSAGE,
       sessionId
@@ -54,7 +53,7 @@ describe('SessionEventEmitter.emitMessage', () => {
       sessionId: SessionId;
     }>(EventName.AGENT_MESSAGE, foreignSessionId);
 
-    session.eventEmitter.emitMessage({
+    eventEmitter.emitMessage({
       type: MessageType.GENERIC,
       content: 'hello',
     });
@@ -80,7 +79,7 @@ describe('SessionEventEmitter.emitRequestInput', () => {
     const sessionId = createSessionId();
     const foreignSessionId = createSessionId();
 
-    const session = mockSession({ sessionId });
+    const eventEmitter = createSessionEventEmitter(sessionId);
     const mine = collectForSession<{
       sessionId: SessionId;
       channelId: string;
@@ -90,7 +89,7 @@ describe('SessionEventEmitter.emitRequestInput', () => {
       channelId: string;
     }>(EventName.REQUEST_INPUT, foreignSessionId);
 
-    session.eventEmitter.emitRequestInput({
+    eventEmitter.emitRequestInput({
       channelId: 'channel-1',
       title: 'Pick one',
       options: [{ label: 'Option A', value: 'a' }],
@@ -115,7 +114,7 @@ describe('SessionEventEmitter.emitReasoningState', () => {
     const sessionId = createSessionId();
     const foreignSessionId = createSessionId();
 
-    const session = mockSession({ sessionId });
+    const eventEmitter = createSessionEventEmitter(sessionId);
     const mine = collectForSession<{ sessionId: SessionId; active: boolean }>(
       EventName.AGENT_REASONING,
       sessionId
@@ -125,7 +124,7 @@ describe('SessionEventEmitter.emitReasoningState', () => {
       active: boolean;
     }>(EventName.AGENT_REASONING, foreignSessionId);
 
-    session.eventEmitter.emitReasoningState({ active: true });
+    eventEmitter.emitReasoningState({ active: true });
 
     expect(mine.received).toEqual([{ sessionId, active: true }]);
     expect(foreign.received).toEqual([]);
@@ -137,7 +136,7 @@ describe('SessionEventEmitter.emitReasoningDelta', () => {
     const sessionId = createSessionId();
     const foreignSessionId = createSessionId();
 
-    const session = mockSession({ sessionId });
+    const eventEmitter = createSessionEventEmitter(sessionId);
     const mine = collectForSession<{
       sessionId: SessionId;
       id: string;
@@ -149,33 +148,11 @@ describe('SessionEventEmitter.emitReasoningDelta', () => {
       content: string;
     }>(EventName.AGENT_REASONING_DELTA, foreignSessionId);
 
-    session.eventEmitter.emitReasoningDelta({ id: 'r1', content: 'thinking' });
+    eventEmitter.emitReasoningDelta({ id: 'r1', content: 'thinking' });
 
     expect(mine.received).toEqual([
       { sessionId, id: 'r1', content: 'thinking' },
     ]);
-    expect(foreign.received).toEqual([]);
-  });
-});
-
-describe('SessionEventEmitter.emitResponseTokens', () => {
-  it('stamps the session id onto the RESPONSE_TOKENS payload', () => {
-    const sessionId = createSessionId();
-    const foreignSessionId = createSessionId();
-
-    const session = mockSession({ sessionId });
-    const mine = collectForSession<{ sessionId: SessionId; output: number }>(
-      EventName.RESPONSE_TOKENS,
-      sessionId
-    );
-    const foreign = collectForSession<{ sessionId: SessionId; output: number }>(
-      EventName.RESPONSE_TOKENS,
-      foreignSessionId
-    );
-
-    session.eventEmitter.emitResponseTokens({ output: 5 });
-
-    expect(mine.received).toEqual([{ sessionId, output: 5 }]);
     expect(foreign.received).toEqual([]);
   });
 });
@@ -185,7 +162,7 @@ describe('SessionEventEmitter.emitContextUsage', () => {
     const sessionId = createSessionId();
     const foreignSessionId = createSessionId();
 
-    const session = mockSession({ sessionId });
+    const eventEmitter = createSessionEventEmitter(sessionId);
     const mine = collectForSession<{
       sessionId: SessionId;
       input: number;
@@ -197,9 +174,11 @@ describe('SessionEventEmitter.emitContextUsage', () => {
       output: number;
     }>(EventName.CONTEXT_USAGE, foreignSessionId);
 
-    session.eventEmitter.emitContextUsage({ input: 10, output: 4 });
+    eventEmitter.emitContextUsage({ inputTokens: 10, outputTokens: 4 });
 
-    expect(mine.received).toEqual([{ sessionId, input: 10, output: 4 }]);
+    expect(mine.received).toEqual([
+      { sessionId, inputTokens: 10, outputTokens: 4 },
+    ]);
     expect(foreign.received).toEqual([]);
   });
 });
@@ -210,7 +189,7 @@ describe('SessionEventEmitter.emitSubagentState', () => {
     const foreignSessionId = createSessionId();
     const parentSessionId = createSessionId();
 
-    const session = mockSession({ sessionId });
+    const eventEmitter = createSessionEventEmitter(sessionId);
     const mine = collectForSession<{
       sessionId: SessionId;
       parentSessionId: SessionId;
@@ -222,7 +201,7 @@ describe('SessionEventEmitter.emitSubagentState', () => {
       state: SubagentState;
     }>(EventName.SUBAGENT, foreignSessionId);
 
-    session.eventEmitter.emitSubagentState({
+    eventEmitter.emitSubagentState({
       parentSessionId,
       toolCallId: 'call-1',
       title: 'Task',
@@ -252,8 +231,7 @@ describe('requestUserInput', () => {
     const capture = (event: CustomEvent<UserInputRequest>): void => {
       requests.push(event.detail);
     };
-    subscribeEvent(EventName.REQUEST_INPUT, capture);
-    cleanups.push(() => unsubscribeEvent(EventName.REQUEST_INPUT, capture));
+    cleanups.use(eventOn(EventName.REQUEST_INPUT, capture));
     return requests;
   }
 
@@ -262,7 +240,8 @@ describe('requestUserInput', () => {
     const sessionId = createSessionId();
 
     void requestUserInput({
-      session: mockSession({ sessionId }),
+      sessionId,
+      eventEmitter: createSessionEventEmitter(sessionId),
       title: 'Pick one',
       options,
     });
@@ -281,7 +260,8 @@ describe('requestUserInput', () => {
     const requests = captureRequests();
     const sessionId = createSessionId();
     const pending = requestUserInput({
-      session: mockSession({ sessionId }),
+      sessionId,
+      eventEmitter: createSessionEventEmitter(sessionId),
       title: 'Pick one',
       options,
     });
@@ -301,7 +281,8 @@ describe('requestUserInput', () => {
     const sessionId = createSessionId();
     const foreignSessionId = createSessionId();
     const pending = requestUserInput({
-      session: mockSession({ sessionId }),
+      sessionId,
+      eventEmitter: createSessionEventEmitter(sessionId),
       title: 'Pick one',
       options,
       timeoutMs: 25,
@@ -325,13 +306,15 @@ describe('requestUserInput', () => {
     const sessionBId = createSessionId();
 
     const pendingA = requestUserInput({
-      session: mockSession({ sessionId: sessionAId }),
+      sessionId: sessionAId,
+      eventEmitter: createSessionEventEmitter(sessionAId),
       title: 'Pick one',
       options,
       timeoutMs: 100,
     });
     const pendingB = requestUserInput({
-      session: mockSession({ sessionId: sessionBId }),
+      sessionId: sessionBId,
+      eventEmitter: createSessionEventEmitter(sessionBId),
       title: 'Pick one',
       options,
       timeoutMs: 100,

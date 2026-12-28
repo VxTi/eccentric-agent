@@ -5,6 +5,7 @@ import {
   type GenericMessage,
   type Message,
   MessageType,
+  unwrapOptional,
 } from '@eccentric-agent/utils';
 import {
   mockSuccessfulStream,
@@ -13,12 +14,20 @@ import {
   makeSkill,
   testAgent,
   makeSkillResponse,
+  mockAgentInstance,
 } from './__testutils__/agent-fixtures';
 import { type Agent } from './agent';
-import { type AgentBase, AgentEvents, StatusFlag } from './agent-base';
+import {
+  AgentEvents,
+  type AbstractAgent,
+  HookType,
+  StatusFlag,
+} from './agent-base';
+import { AgentInstanceEvent } from './agent-instance';
 import type { ContextStore } from './context-store';
 import { type AgentSkill, SkillInclusion } from './skills/model';
 import { type StreamMessageDelta } from './stream-blocks';
+import { constructSystemPrompt } from './system-prompt';
 
 const streamTextMock = vi.spyOn(ai, 'streamText');
 const generateTextMock = vi.hoisted(() => vi.fn());
@@ -85,7 +94,7 @@ type SkillDeliveryInternals = {
   updateSkillsInContext: () => void;
 };
 
-function skillDeliveryOf(agent: AgentBase): SkillDeliveryInternals {
+function skillDeliveryOf(agent: AbstractAgent): SkillDeliveryInternals {
   return agent as unknown as SkillDeliveryInternals;
 }
 
@@ -93,10 +102,29 @@ function contextOf(agent: Agent): ContextStore {
   return (agent as unknown as { _context: ContextStore })._context;
 }
 
-function stubMcpRegistryLoad(agent: Agent): void {
-  (agent as unknown as { _mcpRegistry: unknown })._mcpRegistry = {
-    load: vi.fn().mockResolvedValue(undefined),
+function stubMcpRegistryInitialize(
+  instance: ReturnType<typeof mockAgentInstance>
+): void {
+  (instance as unknown as { mcpRegistry: unknown }).mcpRegistry = {
+    initialize: vi.fn().mockResolvedValue({ failures: [] }),
   };
+}
+
+/** Mirrors the `SYSTEM_PROMPT_INITIALIZATION` hook the `AgentInstance`
+ *  registers, so the prompt-caching behaviour of the agent itself is
+ *  testable without spinning up the whole instance. */
+function createPromptedAgent(): Agent {
+  const agent = createAgent();
+  agent.registerHook(HookType.SYSTEM_PROMPT_INITIALIZATION, () =>
+    constructSystemPrompt({
+      mcpServers: [],
+      cwd: agent.cwd,
+      gitIgnore: new Set(),
+      skills: agent.skills,
+      memories: agent.memory.memories,
+    })
+  );
+  return agent;
 }
 
 afterEach(() => {
@@ -171,8 +199,12 @@ describe('AgentBase.loadSkill', () => {
       makeSkill({ name: 'ondemand', inclusion: SkillInclusion.AUTO })
     );
 
-    expect(agent.getSkillByName('builtin')?.active).toBe(false);
-    expect(agent.getSkillByName('ondemand')?.active).toBe(false);
+    const builtin = agent.getSkillByName('builtin');
+    expect(builtin.hasValue()).toBe(true);
+    expect(unwrapOptional(builtin).active).toBe(false);
+    const ondemand = agent.getSkillByName('ondemand');
+    expect(ondemand.hasValue()).toBe(true);
+    expect(unwrapOptional(ondemand).active).toBe(false);
   });
 
   it('emits the stored stateful skill, not the raw input', () => {
@@ -210,7 +242,9 @@ describe('AgentBase.activateSkill', () => {
 
     agent.activateSkill('tdd');
 
-    expect(agent.getSkillByName('tdd')?.active).toBe(true);
+    const tdd = agent.getSkillByName('tdd');
+    expect(tdd.hasValue()).toBe(true);
+    expect(unwrapOptional(tdd).active).toBe(true);
     expect(events).toEqual(['tdd']);
   });
 
@@ -231,7 +265,9 @@ describe('AgentBase.deactivateSkill', () => {
 
     agent.deactivateSkill('tdd');
 
-    expect(agent.getSkillByName('tdd')?.active).toBe(false);
+    const tdd = agent.getSkillByName('tdd');
+    expect(tdd.hasValue()).toBe(true);
+    expect(unwrapOptional(tdd).active).toBe(false);
     expect(events).toEqual(['tdd']);
   });
 
@@ -244,7 +280,9 @@ describe('AgentBase.deactivateSkill', () => {
 
     agent.deactivateSkill('builtin');
 
-    expect(agent.getSkillByName('builtin')?.active).toBe(false);
+    const builtin = agent.getSkillByName('builtin');
+    expect(builtin.hasValue()).toBe(true);
+    expect(unwrapOptional(builtin).active).toBe(false);
   });
 
   it('throws for a skill that was never loaded', () => {
@@ -352,7 +390,7 @@ describe('Agent interrupted turns', () => {
     const whenParked = new Promise<void>(resolve => {
       streamTextMock.mockImplementationOnce(options => {
         options.onStepEnd?.({
-          usage: {},
+          usage: { inputTokens: 10, outputTokens: 10 },
           response: { messages: stepResponse },
         } as never);
         const steps = Promise.reject(new Error('aborted'));
@@ -493,7 +531,7 @@ describe('Agent reasoning stream', () => {
 describe('Agent system prompt invalidation', () => {
   it('rebuilds the system prompt when a skill is loaded after the first turn', async () => {
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
-    const agent = createAgent();
+    const agent = createPromptedAgent();
     agent.loadSkill(
       makeSkill({ name: 'first', inclusion: SkillInclusion.AUTO })
     );
@@ -510,7 +548,7 @@ describe('Agent system prompt invalidation', () => {
 
   it('keeps the cached system prompt when no skill state changes between turns', async () => {
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
-    const agent = createAgent();
+    const agent = createPromptedAgent();
 
     await agent.submitMessage('first turn');
     await agent.submitMessage('second turn');
@@ -521,13 +559,14 @@ describe('Agent system prompt invalidation', () => {
 
   it('invalidates the cached system prompt when MCP servers finish loading', async () => {
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
-    const agent = createAgent();
-    stubMcpRegistryLoad(agent);
+    const agent = createPromptedAgent();
+    const instance = mockAgentInstance(agent);
+    stubMcpRegistryInitialize(instance);
 
     await agent.submitMessage('first turn');
     expect(systemPromptOfCall(0)).toBe('system prompt #1');
 
-    await agent.loadMcpServers();
+    await instance.loadMcpServers();
 
     expect(await agent.getSystemPrompt()).toBe('system prompt #2');
     expect(agent.status.has(StatusFlag.LOADING_MCPS)).toBe(false);
@@ -759,37 +798,39 @@ describe('Agent skill state in the conversation history', () => {
   });
 });
 
-describe('Agent.startLspServers', () => {
+describe('AgentInstance.startLspServers', () => {
+  type LspRegistryStub = { activateAll: ReturnType<typeof vi.fn> };
+
   function stubLspRegistry(
-    agent: Agent,
-    activateAll: ReturnType<typeof vi.fn>
+    instance: ReturnType<typeof mockAgentInstance>,
+    activateAll: LspRegistryStub['activateAll']
   ): void {
-    (agent as unknown as { _lspRegistry: unknown })._lspRegistry = {
+    (instance as unknown as { lspRegistry: LspRegistryStub }).lspRegistry = {
       activateAll,
     };
   }
 
   it('activates every available server and reports the state change', async () => {
-    const agent = createAgent();
+    const instance = mockAgentInstance(createAgent());
     const activateAll = vi.fn().mockResolvedValue(undefined);
-    stubLspRegistry(agent, activateAll);
+    stubLspRegistry(instance, activateAll);
     const stateChanges = vi.fn();
-    agent.on(AgentEvents.LSP_STATE_CHANGE, stateChanges);
+    instance.on(AgentInstanceEvent.LSP_SERVER_STATE_CHANGE, stateChanges);
 
-    await agent.startLspServers();
+    await instance.startLspServers();
 
     expect(activateAll).toHaveBeenCalledOnce();
     expect(stateChanges).toHaveBeenCalledOnce();
   });
 
   it('reports the state change even when activation fails', async () => {
-    const agent = createAgent();
+    const instance = mockAgentInstance(createAgent());
     const activateAll = vi.fn().mockRejectedValue(new Error('discovery broke'));
-    stubLspRegistry(agent, activateAll);
+    stubLspRegistry(instance, activateAll);
     const stateChanges = vi.fn();
-    agent.on(AgentEvents.LSP_STATE_CHANGE, stateChanges);
+    instance.on(AgentInstanceEvent.LSP_SERVER_STATE_CHANGE, stateChanges);
 
-    await expect(agent.startLspServers()).rejects.toThrow('discovery broke');
+    await expect(instance.startLspServers()).rejects.toThrow('discovery broke');
 
     expect(stateChanges).toHaveBeenCalledOnce();
   });

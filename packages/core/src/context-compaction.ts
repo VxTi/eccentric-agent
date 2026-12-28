@@ -97,7 +97,7 @@ export function shouldGenerateConversationSummary(prompt: string): boolean {
  */
 export async function generateConversationSummary(
   messages: readonly ModelMessage[],
-  signal?: AbortSignal
+  signal: AbortSignal
 ): Promise<string> {
   const transcript = messages
     .filter(m => m.role === 'user')

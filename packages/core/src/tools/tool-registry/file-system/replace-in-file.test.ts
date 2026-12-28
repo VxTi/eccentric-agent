@@ -1,28 +1,23 @@
 import * as stringUtils from '@eccentric-agent/utils';
-import type { ToolChannelParams } from '../../tool-definition';
 import {
   type DiffMessagePart,
   MessagePartType,
   type Result,
   type SuccessResult,
 } from '@eccentric-agent/utils';
-import type { Agent } from '../../../agent';
-import type { AgentBase } from '../../../agent-base';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { withoutFormatting } from '@eccentric-agent/utils/__testutils__/chalk-level';
 import { numberedFile } from '@eccentric-agent/utils/__testutils__/numbered-text';
 import { listenerCount } from 'node:events';
 import * as path from 'node:path';
-import { createAgent, mockNotifierChannel } from '../../../__testutils__';
+import { createAgent } from '../../../__testutils__';
+import { mockToolContext } from '../../../__testutils__/tool-fixtures';
 import { readFile } from './read-file';
 import { replaceInFile } from './replace-in-file';
 import {
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
-
-const channel = mockNotifierChannel<ToolChannelParams>();
-const signal = new AbortController().signal;
 
 /**
  * Ten numbered lines, terminated by a newline — the shape every fixture in
@@ -41,15 +36,10 @@ function nextFixturePath(directoryPath: string): string {
 }
 
 /** Fresh fixture per test; a read is required first so the file cache is warm. */
-async function prepareFixture(
-  agent: AgentBase,
-  directoryPath: string
-): Promise<string> {
+async function prepareFixture(directoryPath: string): Promise<string> {
   const filePath = nextFixturePath(directoryPath);
   mockFs.files.set(filePath, FIXTURE_CONTENT);
-  expectOk(
-    await readFile.handle({ input: { filePath }, channel, signal, agent })
-  );
+  expectOk(await readFile.handle({ input: { filePath }, toolContext }));
   return filePath;
 }
 
@@ -59,15 +49,12 @@ async function prepareFixture(
  * added and the shared counter shifts.
  */
 async function prepareNamedFixture(
-  agent: AgentBase,
   directoryPath: string,
   fileName: string
 ): Promise<string> {
   const filePath = path.join(directoryPath, fileName);
   mockFs.files.set(filePath, FIXTURE_CONTENT);
-  expectOk(
-    await readFile.handle({ input: { filePath }, channel, signal, agent })
-  );
+  expectOk(await readFile.handle({ input: { filePath }, toolContext }));
   return filePath;
 }
 
@@ -132,7 +119,8 @@ function expectError<T, E = string>(result: Result<T, E>): E {
 }
 
 const tmpDir = '/replace-in-file-test';
-const agent: Agent = createAgent(tmpDir);
+const agent = createAgent(tmpDir);
+const toolContext = mockToolContext({ agent });
 
 beforeEach(() => {
   resetMockFs();
@@ -141,11 +129,7 @@ beforeEach(() => {
 
 describe('replace_in_file', () => {
   it('applies an exact single-occurrence replacement', async () => {
-    const filePath = await prepareNamedFixture(
-      agent,
-      tmpDir,
-      'exact-replacement.txt'
-    );
+    const filePath = await prepareNamedFixture(tmpDir, 'exact-replacement.txt');
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -154,9 +138,7 @@ describe('replace_in_file', () => {
           oldString: 'line 4\nline 5',
           newString: 'FOUR',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -170,7 +152,7 @@ describe('replace_in_file', () => {
   });
 
   it('grows the file when the replacement spans more lines than the match', async () => {
-    const filePath = await prepareFixture(agent, tmpDir);
+    const filePath = await prepareFixture(tmpDir);
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -179,9 +161,7 @@ describe('replace_in_file', () => {
           oldString: 'line 5',
           newString: 'FIVE A\nFIVE B\nFIVE C',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -204,7 +184,7 @@ describe('replace_in_file', () => {
   });
 
   it('deletes the match when `newString` is empty', async () => {
-    const filePath = await prepareFixture(agent, tmpDir);
+    const filePath = await prepareFixture(tmpDir);
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -213,9 +193,7 @@ describe('replace_in_file', () => {
           oldString: 'line 5\nline 6\n',
           newString: '',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -226,7 +204,7 @@ describe('replace_in_file', () => {
   });
 
   it('replaces within a single line (inline edit)', async () => {
-    const filePath = await prepareFixture(agent, tmpDir);
+    const filePath = await prepareFixture(tmpDir);
 
     const result = expectOk(
       await replaceInFile.handle({
@@ -235,9 +213,7 @@ describe('replace_in_file', () => {
           oldString: 'line 5',
           newString: 'line 5 (edited)',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -254,9 +230,7 @@ describe('replace_in_file', () => {
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: 'x', newString: 'Y' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -280,9 +254,7 @@ describe('replace_in_file', () => {
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: 'x', newString: 'Y' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -296,9 +268,7 @@ describe('replace_in_file', () => {
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: 'x', newString: 'Y' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -312,9 +282,7 @@ describe('replace_in_file', () => {
     const result = expectOk(
       await replaceInFile.handle({
         input: { filePath, oldString: 'first', newString: 'FIRST' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -328,9 +296,7 @@ describe('replace_in_file', () => {
     const first = expectOk(
       await replaceInFile.handle({
         input: { filePath, oldString: 'alpha', newString: 'ALPHA' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
     expect(first.data.data.matchKind).toBe('exact');
@@ -339,9 +305,7 @@ describe('replace_in_file', () => {
     const third = expectOk(
       await replaceInFile.handle({
         input: { filePath, oldString: 'gamma', newString: 'GAMMA' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
     expect(third.data.data.matchKind).toBe('exact');
@@ -366,9 +330,7 @@ describe('replace_in_file', () => {
           oldString: '  return 1;',
           newString: '  return 2;',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -386,9 +348,7 @@ describe('replace_in_file', () => {
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: '  a\n  b', newString: 'X' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -403,9 +363,7 @@ describe('replace_in_file', () => {
     const result = expectOk(
       await replaceInFile.handle({
         input: { filePath, oldString: 'x', newString: 'Y', replaceAll: true },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -420,9 +378,7 @@ describe('replace_in_file', () => {
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: 'x', newString: 'Y' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -448,9 +404,7 @@ describe('replace_in_file', () => {
           newString: 'X',
           replaceAll: true,
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -478,9 +432,7 @@ describe('replace_in_file', () => {
             '  return Math.round(sum * 100) / 100;',
           newString: '  return sumPrices(items);',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -509,9 +461,7 @@ describe('replace_in_file', () => {
           oldString: 'const firstValue = compute(alphb);',
           newString: 'X',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -548,9 +498,7 @@ describe('replace_in_file', () => {
             '  const shippingAmount = computeRate(order);',
           newString: 'X',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -564,9 +512,7 @@ describe('replace_in_file', () => {
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: 'let other = 2;', newString: 'X' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -588,9 +534,7 @@ describe('replace_in_file', () => {
           newString: 'X',
           replaceAll: true,
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -598,15 +542,13 @@ describe('replace_in_file', () => {
   });
 
   it('rejects an oldString that is not found at all and leaves the file unchanged', async () => {
-    const filePath = await prepareFixture(agent, tmpDir);
+    const filePath = await prepareFixture(tmpDir);
     const before = await mockFs.readFile(filePath);
 
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: 'no such line', newString: 'Y' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -626,9 +568,7 @@ describe('replace_in_file', () => {
           oldString: 'b\nc',
           newString: 'X\nY',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -644,9 +584,7 @@ describe('replace_in_file', () => {
     expectOk(
       await replaceInFile.handle({
         input: { filePath, oldString: 'b', newString: 'X\nY' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -666,9 +604,7 @@ describe('replace_in_file', () => {
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: 'return 1; ', newString: 'return 1;' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -688,9 +624,7 @@ describe('replace_in_file', () => {
           oldString: '  return 1;',
           newString: '\treturn 1;',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -716,9 +650,7 @@ describe('replace_in_file', () => {
           oldString: 'const total = compute( first, second );',
           newString: 'const total = sum(first, second);',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -741,9 +673,7 @@ describe('replace_in_file', () => {
           // Rules out the fuzzy fallback, which would rightly accept one edit.
           replaceAll: true,
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -769,9 +699,7 @@ describe('replace_in_file', () => {
             'total(items) {\n  return items.reduce((acc, item) => acc + item.cost, 0);\n}',
           newString: 'total(items) {\n  return sumPrices(items);\n}',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -787,9 +715,7 @@ describe('replace_in_file', () => {
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: 'let a = 2;', newString: 'X' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -818,9 +744,7 @@ describe('replace_in_file', () => {
           oldString: 'beta',
           newString: 'BETA',
         },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
     expect(kept.data.data.matchKind).toBe('exact');
@@ -832,22 +756,18 @@ describe('replace_in_file', () => {
         oldString: 'beta',
         newString: 'BETA',
       },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
     expect(await mockFs.readFile(withoutTrailing)).toBe('alpha\nBETA\ngamma');
   });
 
   it('rejects an empty oldString', async () => {
-    const filePath = await prepareFixture(agent, tmpDir);
+    const filePath = await prepareFixture(tmpDir);
 
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: '', newString: 'Y' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -855,15 +775,13 @@ describe('replace_in_file', () => {
   });
 
   it('rejects identical oldString and newString', async () => {
-    const filePath = await prepareFixture(agent, tmpDir);
+    const filePath = await prepareFixture(tmpDir);
     const before = await mockFs.readFile(filePath);
 
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: 'line 5', newString: 'line 5' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -878,9 +796,7 @@ describe('replace_in_file', () => {
 
     const result = await replaceInFile.handle({
       input: { filePath, oldString: 'anything', newString: 'NEW' },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
 
     const error = expectError(result);
@@ -889,7 +805,7 @@ describe('replace_in_file', () => {
   });
 
   it('reports a failed write with the absolute path', async () => {
-    const filePath = await prepareFixture(agent, tmpDir);
+    const filePath = await prepareFixture(tmpDir);
     const absolutePath = path.resolve(tmpDir, filePath);
 
     mockFs.writeFile.mockRejectedValueOnce(
@@ -899,9 +815,7 @@ describe('replace_in_file', () => {
     const error = expectError(
       await replaceInFile.handle({
         input: { filePath, oldString: 'line 5', newString: 'FIVE' },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -911,7 +825,7 @@ describe('replace_in_file', () => {
 
   describe('parallel edits', () => {
     it('serializes concurrent edits to the same file without clobbering', async () => {
-      const filePath = await prepareFixture(agent, tmpDir);
+      const filePath = await prepareFixture(tmpDir);
 
       // Each read captures the snapshot before it stalls, so an unlocked
       // implementation has every call read the initial content and clobber.
@@ -932,9 +846,7 @@ describe('replace_in_file', () => {
         edits.map(async edit =>
           replaceInFile.handle({
             input: { filePath, ...edit },
-            channel,
-            signal,
-            agent,
+            toolContext,
           })
         )
       );
@@ -960,7 +872,7 @@ describe('replace_in_file', () => {
 
     it('serializes relative and absolute path aliases targeting the same file', async () => {
       const fileName = 'aliased-parallel.txt';
-      const absolutePath = await prepareNamedFixture(agent, tmpDir, fileName);
+      const absolutePath = await prepareNamedFixture(tmpDir, fileName);
 
       const [first, second] = await Promise.all([
         replaceInFile.handle({
@@ -969,9 +881,7 @@ describe('replace_in_file', () => {
             oldString: 'line 2',
             newString: 'TWO',
           },
-          channel,
-          signal,
-          agent,
+          toolContext,
         }),
         replaceInFile.handle({
           input: {
@@ -979,9 +889,7 @@ describe('replace_in_file', () => {
             oldString: 'line 9',
             newString: 'NINE',
           },
-          channel,
-          signal,
-          agent,
+          toolContext,
         }),
       ]);
 
@@ -1016,9 +924,7 @@ describe('replace_in_file', () => {
               '  const subtotal = calculateSubtotal(order.items, true);\n' +
               '  const discount = calculateDiscount(order.couponCode, subtotal);',
           },
-          channel,
-          signal,
-          agent,
+          toolContext,
         }),
         replaceInFile.handle({
           input: {
@@ -1034,9 +940,7 @@ describe('replace_in_file', () => {
               '  const discount = calculateDiscount(order.couponCode, subtotal);\n' +
               '  return finalizeTotal(subtotal, discount, order.region);',
           },
-          channel,
-          signal,
-          agent,
+          toolContext,
         }),
       ]);
 
@@ -1059,28 +963,26 @@ describe('replace_in_file', () => {
     });
 
     it('releases the file lock when an earlier parallel edit fails or aborts', async () => {
-      const filePath = await prepareFixture(agent, tmpDir);
+      const filePath = await prepareFixture(tmpDir);
       const abortController = new AbortController();
       abortController.abort();
+      const abortedEditContext = mockToolContext({
+        agent,
+        signal: abortController.signal,
+      });
 
       const [aborted, missing, valid] = await Promise.all([
         replaceInFile.handle({
           input: { filePath, oldString: 'line 1\n', newString: 'ONE\n' },
-          channel,
-          signal: abortController.signal,
-          agent,
+          toolContext: abortedEditContext,
         }),
         replaceInFile.handle({
           input: { filePath, oldString: 'non-existent', newString: 'NONE' },
-          channel,
-          signal,
-          agent,
+          toolContext,
         }),
         replaceInFile.handle({
           input: { filePath, oldString: 'line 3', newString: 'THREE' },
-          channel,
-          signal,
-          agent,
+          toolContext,
         }),
       ]);
 
@@ -1115,9 +1017,7 @@ describe('replace_in_file', () => {
       const error = expectError(
         await replaceInFile.handle({
           input: { filePath, oldString, newString: 'X' },
-          channel,
-          signal,
-          agent,
+          toolContext,
         })
       );
 
@@ -1145,9 +1045,7 @@ describe('replace_in_file', () => {
       const error = expectError(
         await replaceInFile.handle({
           input: { filePath, oldString, newString: 'X' },
-          channel,
-          signal,
-          agent,
+          toolContext,
         })
       );
 
@@ -1159,15 +1057,17 @@ describe('replace_in_file', () => {
 
   describe('abort handling', () => {
     it('removes its abort listener once the lock settles normally', async () => {
-      const filePath = await prepareFixture(agent, tmpDir);
+      const filePath = await prepareFixture(tmpDir);
       const controller = new AbortController();
+      const abortedContext = mockToolContext({
+        agent,
+        signal: controller.signal,
+      });
 
       expectOk(
         await replaceInFile.handle({
           input: { filePath, oldString: 'line 5', newString: 'FIVE' },
-          channel,
-          signal: controller.signal,
-          agent,
+          toolContext: abortedContext,
         })
       );
 
@@ -1175,9 +1075,13 @@ describe('replace_in_file', () => {
     });
 
     it('writes nothing when the signal aborts between the read and the write', async () => {
-      const filePath = await prepareFixture(agent, tmpDir);
+      const filePath = await prepareFixture(tmpDir);
       const before = mockFs.readFileSync(filePath);
       const controller = new AbortController();
+      const abortedContext = mockToolContext({
+        agent,
+        signal: controller.signal,
+      });
 
       // Aborts inside the read, i.e. after the lock is held and before the
       // write would start.
@@ -1190,9 +1094,7 @@ describe('replace_in_file', () => {
       const error = expectError(
         await replaceInFile.handle({
           input: { filePath, oldString: 'line 5', newString: 'FIVE' },
-          channel,
-          signal: controller.signal,
-          agent,
+          toolContext: abortedContext,
         })
       );
 
@@ -1203,16 +1105,18 @@ describe('replace_in_file', () => {
     });
 
     it('classifies an abort while queued for the lock as an abort', async () => {
-      const filePath = await prepareFixture(agent, tmpDir);
+      const filePath = await prepareFixture(tmpDir);
       const controller = new AbortController();
       controller.abort(new Error('cancelled by the user'));
+      const abortedContext = mockToolContext({
+        agent,
+        signal: controller.signal,
+      });
 
       const error = expectError(
         await replaceInFile.handle({
           input: { filePath, oldString: 'line 5', newString: 'FIVE' },
-          channel,
-          signal: controller.signal,
-          agent,
+          toolContext: abortedContext,
         })
       );
 
@@ -1222,9 +1126,13 @@ describe('replace_in_file', () => {
     });
 
     it('rethrows a genuine failure even when the signal aborted meanwhile', async () => {
-      const filePath = await prepareFixture(agent, tmpDir);
+      const filePath = await prepareFixture(tmpDir);
       const controller = new AbortController();
       const failure = new Error('EACCES: permission denied, getattr');
+      const abortedContext = mockToolContext({
+        agent,
+        signal: controller.signal,
+      });
 
       // Fault injection: the signal is already aborted when a real error
       // unwinds the locked section, which is what flag-based classification
@@ -1241,9 +1149,7 @@ describe('replace_in_file', () => {
       await expect(
         replaceInFile.handle({
           input: { filePath, oldString: 'line 5', newString: 'FIVE' },
-          channel,
-          signal: controller.signal,
-          agent,
+          toolContext: abortedContext,
         })
       ).rejects.toBe(failure);
     });
@@ -1251,11 +1157,7 @@ describe('replace_in_file', () => {
 
   it('attaches the diff as a part and renders it beside the headline', async () => {
     await withoutFormatting(async () => {
-      const filePath = await prepareNamedFixture(
-        agent,
-        tmpDir,
-        'render-diff.txt'
-      );
+      const filePath = await prepareNamedFixture(tmpDir, 'render-diff.txt');
 
       const result = expectOk(
         await replaceInFile.handle({
@@ -1264,25 +1166,21 @@ describe('replace_in_file', () => {
             oldString: 'line 5',
             newString: 'REPLACED',
           },
-          channel,
-          signal,
-          agent,
+          toolContext,
         })
       );
 
       const report = replaceInFile.outputToString({
         output: result.data.data,
-        channel,
+        toolContext,
         context: result.data.context!,
-        agent,
       });
       expect(report).toBe('Edited `render-diff.txt`');
 
       const parts = replaceInFile.outputToParts!({
         output: result.data.data,
-        channel,
+        toolContext,
         context: result.data.context!,
-        agent,
       });
       const diffPart = parts?.find(
         (part): part is DiffMessagePart => part.type === MessagePartType.DIFF
@@ -1307,17 +1205,14 @@ describe('replace_in_file', () => {
             oldString: '  return 1;',
             newString: '  return 2;',
           },
-          channel,
-          signal,
-          agent,
+          toolContext,
         })
       );
 
       const report = replaceInFile.outputToString({
         output: result.data.data,
-        channel,
+        toolContext,
         context: result.data.context!,
-        agent,
       });
       expect(report).toContain(
         'Matched ignoring per-line indentation; whole lines were replaced and re-indented.'
@@ -1326,9 +1221,8 @@ describe('replace_in_file', () => {
 
       const parts = replaceInFile.outputToParts!({
         output: result.data.data,
-        channel,
+        toolContext,
         context: result.data.context!,
-        agent,
       });
       expect({ report, parts }).toMatchSnapshot();
     });
@@ -1344,7 +1238,7 @@ describe('replace_in_file', () => {
     it('shows the old text, an ellipsis, and the new text', () => {
       expect(replaceInFile.formatArguments(sampleInput)).toMatchSnapshot();
       expect(
-        replaceInFile.inputToString({ input: sampleInput, channel, agent })
+        replaceInFile.inputToString({ input: sampleInput, toolContext })
       ).toMatchSnapshot();
     });
 

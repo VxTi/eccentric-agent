@@ -4,11 +4,14 @@ import type {
   TextStreamPart,
   ToolSet,
 } from 'ai';
+import { AgentInstance, type AgentInstanceProps } from '../agent-instance';
 import { Agent } from '../agent';
-import { AgentBase } from '../agent-base';
+import { AbstractAgent } from '../agent-base';
+import { Logger } from '../logger';
 import { Modality, type ModelDefinition } from '../models/types';
-import { createSessionId } from '../session/session';
+import { Session } from '../session';
 import { type AgentSkill, SkillInclusion } from '../skills/model';
+import { MockAgent, type MockAgentProps } from './mock-agent';
 
 /** A streamText result whose promises resolve immediately and carry nothing. */
 export function mockSuccessfulStream(
@@ -37,7 +40,27 @@ export function mockStream(parts: TextStreamPart<ToolSet>[]): never {
 }
 
 export function createAgent(cwd: string = '/tmp/eccentric-test'): Agent {
-  return new Agent({ signal: new AbortController().signal, cwd });
+  return new Agent({ session: new Session({}), cwd });
+}
+
+/** MockAgent is a structural double for Agent, not a subclass; the single
+ *  cast that bridges the two lives here so no call site needs one. */
+export function mockAgent(
+  updates: Partial<MockAgentProps> = {}
+): MockAgent & Agent {
+  return new MockAgent(updates) as unknown as MockAgent & Agent;
+}
+
+export function mockAgentInstance(
+  agent: Agent,
+  updates: Partial<Pick<AgentInstanceProps, 'mcpServers'>> = {}
+): AgentInstance {
+  return new AgentInstance({
+    agent,
+    session: agent.session,
+    logger: Logger.fromSession(agent.session.id),
+    ...updates,
+  });
 }
 
 export function makeSkill(input: {
@@ -110,13 +133,12 @@ export function mockModelDefinition(
   };
 }
 
-/** Subclass is required because `AgentBase`'s constructor is protected. */
-export class FixtureAgent extends AgentBase {
+/** Subclass is required because `AbstractAgent`'s constructor is protected. */
+export class FixtureAgent extends AbstractAgent {
   constructor(modalities: [Modality, ...Modality[]]) {
     super({
-      signal: new AbortController().signal,
       cwd: '/tmp/eccentric-agent-tests',
-      sessionId: createSessionId(),
+      session: new Session({}),
     });
     this.model = mockModelDefinition({ modalities });
   }
@@ -124,6 +146,6 @@ export class FixtureAgent extends AgentBase {
 
 export function testAgent(
   modalities: [Modality, ...Modality[]] = [Modality.TEXT]
-): AgentBase {
+): AbstractAgent {
   return new FixtureAgent(modalities);
 }

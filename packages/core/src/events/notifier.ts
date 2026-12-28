@@ -1,42 +1,20 @@
-import type { Session } from '../session/session';
-
 type NotifierFn<T> = (arg: T) => any;
-type InterceptorFn<T> = (args: T) => T;
 
 export class NotifierChannel<T> {
   constructor(
     public readonly channelId: string,
-    /** The session this channel belongs to; emissions through it carry it. */
-    public readonly session: Session,
-    private readonly notifier: NotifierFn<T>,
-    private readonly interceptors: InterceptorFn<T>[] = []
+    private readonly notifier: NotifierFn<T>
   ) {
     notifier.bind(this);
   }
 
-  public addInterceptor(interceptor: InterceptorFn<T>): void {
-    this.interceptors.push(interceptor);
-  }
-
-  public removeInterceptor(interceptor: InterceptorFn<T>): void {
-    const index = this.interceptors.indexOf(interceptor);
-    if (index !== -1) this.interceptors.splice(index, 1);
-  }
-
   public notify(arg: T): void {
-    const args: T = this.interceptors.reduce<T>(
-      (preInterceptedArgs, interceptor) => interceptor(preInterceptedArgs),
-      arg
-    );
-    this.notifier(args);
+    this.notifier(arg);
   }
 }
 
 export class Notifier {
-  constructor(
-    private readonly session: Session,
-    private readonly channels: Map<string, NotifierChannel<any>> = new Map()
-  ) {}
+  private readonly channels: Map<string, NotifierChannel<any>> = new Map();
 
   public subscribe<T>(
     channelId: string,
@@ -45,7 +23,7 @@ export class Notifier {
     if (this.channels.has(channelId)) {
       throw new Error(`Channel '${channelId}' is already subscribed to`);
     }
-    const channel = new NotifierChannel(channelId, this.session, notifier);
+    const channel = new NotifierChannel(channelId, notifier);
     this.channels.set(channelId, channel);
     return channel;
   }

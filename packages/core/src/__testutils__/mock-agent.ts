@@ -21,9 +21,13 @@ import {
   type UserInputRequest,
 } from '../events';
 import { requestUserInput } from '../events';
-import { type SessionId } from '../session/common';
+import {
+  createSessionEventEmitter,
+  type SessionEventEmitter,
+} from '../session/session-event-emitter';
+import { createSessionId, type SessionId } from '../session/common';
 import type { AgentSkill, StatefulAgentSkill } from '../skills/model';
-import { createSessionId, type Session } from '../session/session';
+import { type Session } from '../session/session';
 import type { StreamMessageDelta } from '../stream-blocks';
 import type { ToolSelectionOption } from '../tools';
 // Deep import: this fixture is itself part of vi.mock module graphs, so it
@@ -124,6 +128,9 @@ export class MockAgent extends EventEmitter {
   readonly sessionId: SessionId;
   /** The session double whose emitter mirrors core's global emissions. */
   readonly session: Session;
+  /** Emits on the process-wide bus under this mock's session id, mirroring
+   *  how the engine reaches an agent's session-scoped channel. */
+  readonly eventEmitter: SessionEventEmitter;
   /** Mirrors AgentBase's `cwd`: protocol handlers read it back (e.g.
    *  `session/list`). */
   readonly cwd: string;
@@ -175,6 +182,7 @@ export class MockAgent extends EventEmitter {
   }: MockAgentProps) {
     super();
     this.sessionId = sessionId ?? createSessionId();
+    this.eventEmitter = createSessionEventEmitter(this.sessionId);
     this.session = mockSession({
       sessionId: this.sessionId,
       lifetimeController,
@@ -270,6 +278,25 @@ export class MockAgent extends EventEmitter {
     this.cleared = true;
   }
 
+  loadMemories(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
+  reportMcpLoadResult(): void {}
+
+  listen(
+    event: string | symbol,
+    listener: (...args: unknown[]) => void,
+    signal?: AbortSignal
+  ): () => void {
+    this.on(event, listener);
+    const detach = (): void => {
+      this.off(event, listener);
+    };
+    signal?.addEventListener('abort', detach, { once: true });
+    return detach;
+  }
+
   compact(): Promise<void> {
     this.compacted = true;
     return Promise.resolve();
@@ -326,8 +353,8 @@ export class MockAgent extends EventEmitter {
       // Usage channels emit on the process-wide bus, not the agent instance,
       // so the mock mirrors that split.
       emitEvent(EventName.CONTEXT_USAGE, usage.asSessionId ?? this.sessionId, {
-        input: usage.input,
-        output: usage.output,
+        inputTokens: usage.input,
+        outputTokens: usage.output,
       });
     }
     for (const child of this._subagents) {
@@ -421,7 +448,8 @@ export class MockAgent extends EventEmitter {
     try {
       return await requestUserInput({
         ...request,
-        session: this.session,
+        sessionId: this.sessionId,
+        eventEmitter: createSessionEventEmitter(this.sessionId),
         cancellable: true,
         signal: abort.signal,
       });
@@ -494,7 +522,8 @@ async function runMockSubagent(
   if (child.request) {
     await requestUserInput({
       ...child.request,
-      session: mockSession({ sessionId: childId }),
+      sessionId: childId,
+      eventEmitter: createSessionEventEmitter(childId),
       cancellable: true,
     })
       .then(answer => {

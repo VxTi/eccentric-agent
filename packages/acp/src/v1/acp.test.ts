@@ -20,10 +20,13 @@ import {
   MessageType,
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
-import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
-import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
-  MockAgent,
+  makeSkill,
+  mockAgent,
+  mockAgentInstance,
+} from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import {
+  type MockAgent,
   type MockAgentProps,
   type MockSubagent,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
@@ -64,7 +67,7 @@ function makeHarness(
   const mocks: MockAgent[] = [];
   const v1 = new AcpV1({
     agentFactory: factoryProps => {
-      const mock = new MockAgent({
+      const mock = mockAgent({
         ...factoryProps,
         ...configureMock(factoryProps),
       });

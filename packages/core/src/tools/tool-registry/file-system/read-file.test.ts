@@ -1,10 +1,7 @@
 import { hasArrayLengthAtLeast } from '@vxti/typed';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { NotifierChannel } from '../../../events';
-import { type ToolChannelParams } from '../../tool-definition';
-import { type AgentBase } from '../../../agent-base';
 import { parseNumberedLines } from '@eccentric-agent/utils/__testutils__/numbered-text';
-import { createAgent, mockSession } from '../../../__testutils__';
+import { mockToolContext } from '../../../__testutils__/tool-fixtures';
 import {
   mockFs,
   resetMockFs,
@@ -14,17 +11,11 @@ import { replaceInFile } from './replace-in-file';
 
 const FIXTURE_LINES = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`);
 
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  mockSession(),
-  () => {}
-);
-const signal = new AbortController().signal;
+const toolContext = mockToolContext();
 
 const fixtureDir = '/read-file-test';
 const filePath = `${fixtureDir}/fixture.txt`;
 const dirPath = `${fixtureDir}/nested`;
-const agent: AgentBase = createAgent(fixtureDir);
 
 beforeEach(() => {
   resetMockFs();
@@ -35,9 +26,7 @@ describe('read_file', () => {
   it('labels every line of a full read with its real 1-based position', async () => {
     const result = await readFile.handle({
       input: { filePath },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -51,9 +40,7 @@ describe('read_file', () => {
   it('labels a partial read (fromLineNumber + lineCount) with real line numbers', async () => {
     const result = await readFile.handle({
       input: { filePath, selection: { fromLineNumber: 4, lineCount: 3 } },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
 
     expect(result.ok).toBe(true);
@@ -70,9 +57,7 @@ describe('read_file', () => {
   it('labels a partial read (fromLineNumber only) with real line numbers', async () => {
     const result = await readFile.handle({
       input: { filePath, selection: { fromLineNumber: 8 } },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
 
     expect(result.ok).toBe(true);
@@ -87,9 +72,7 @@ describe('read_file', () => {
   it('clamps a selection whose end runs past the last line to the end of the file', async () => {
     const result = await readFile.handle({
       input: { filePath, selection: { fromLineNumber: 9, lineCount: 5 } },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
 
     expect(result.ok).toBe(true);
@@ -103,9 +86,7 @@ describe('read_file', () => {
   it('rejects a selection starting past the last line', async () => {
     const result = await readFile.handle({
       input: { filePath, selection: { fromLineNumber: 11, lineCount: 1 } },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
 
     expect(result.ok).toBe(false);
@@ -114,9 +95,7 @@ describe('read_file', () => {
   it('rejects a selection with a non-positive line count', async () => {
     const result = await readFile.handle({
       input: { filePath, selection: { fromLineNumber: 1, lineCount: 0 } },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
 
     expect(result.ok).toBe(false);
@@ -127,18 +106,14 @@ describe('read_file', () => {
 
     const empty = await readFile.handle({
       input: { filePath },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
     expect(empty.ok).toBe(true);
     expect(empty.data!.data.content).toBe('');
 
     const selected = await readFile.handle({
       input: { filePath, selection: { fromLineNumber: 1 } },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
     expect(selected.ok).toBe(false);
   });
@@ -149,9 +124,7 @@ describe('read_file', () => {
     // the model saw, leaving the original line duplicated below the edit.
     const readResult = await readFile.handle({
       input: { filePath, selection: { fromLineNumber: 4, lineCount: 3 } },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
     if (!readResult.ok) throw new Error('read_file failed');
 
@@ -169,9 +142,7 @@ describe('read_file', () => {
         oldString: `${seenContent}\n${nextContent}`,
         newString: `REPLACED\n${nextContent}`,
       },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
     expect(replaceResult.ok).toBe(true);
     if (!replaceResult.ok) return;
@@ -208,9 +179,7 @@ describe('read_file', () => {
 
     const result = await readFile.handle({
       input: { filePath: dirPath },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
 
     expect(result.ok).toBe(true);
@@ -227,9 +196,7 @@ describe('read_file', () => {
         filePath: dirPath,
         selection: { fromLineNumber: 1 },
       },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
 
     expect(result.ok).toBe(false);

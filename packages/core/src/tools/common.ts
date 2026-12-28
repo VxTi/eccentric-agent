@@ -3,17 +3,19 @@ import type { ToolResultPart } from 'ai';
 import type { Client } from '@modelcontextprotocol/client';
 import type {
   Optional,
-  PromiseResult,
   SuccessResult,
   ToolCallMessage,
   ErrorResult,
 } from '@eccentric-agent/utils';
 import type { IAgent } from '../agent-base';
-import type { NotifierChannel } from '../events/notifier';
-import type { SelectedInputOption, UserInputRequest } from '../events/events';
-import type { LanguageServer } from '../lsp/server';
-import type { McpServerConfig } from '../mcp/models';
-import type { SessionId } from '../session/common';
+import type {
+  NotifierChannel,
+  SelectedInputOption,
+  UserInputRequest,
+} from '../events';
+import type { LanguageServer } from '../lsp';
+import type { McpServerConfig } from '../mcp';
+import type { SessionId } from '../session';
 
 /**
  * The success payload a tool's `handle` produces: the model-facing `data`,
@@ -83,10 +85,6 @@ export interface McpToolServer {
 
   withAuth<T>(operation: () => Promise<T>): Promise<T>;
 }
-
-export type McpTool = PromiseResult<
-  ReturnType<McpToolServer['params']['client']['listTools']>
->['tools'][number];
 
 export function getMcpToolServer(
   name: string,

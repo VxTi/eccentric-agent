@@ -1,4 +1,4 @@
-import type { AgentBase } from '../../agent-base';
+import type { IAgent } from '../../agent-base';
 import type { NotifierChannel } from '../../events/notifier';
 import type { ToolChannelParams } from '../tool-definition';
 import {
@@ -8,8 +8,8 @@ import {
   Result,
 } from '@eccentric-agent/utils';
 import { EventName, eventOn, type AgentMessagePayload } from '../../events';
-import { mockSession } from '../../__testutils__/session-fixtures';
 import { mockNotifierChannel } from '../../__testutils__/message-fixtures';
+import { mockToolContext } from '../../__testutils__/tool-fixtures';
 import { createAgent } from '../../__testutils__/agent-fixtures';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaskComplexity } from '../../inference';
@@ -36,8 +36,6 @@ interface MockSubAgentOptions {
   cwd: string;
   skills: string[] | undefined;
   signal: AbortSignal;
-  callback: (result: unknown) => void;
-  // The real option name; the real class re-exposes it as `onStatusReport`.
   onStatusChange: ((report: string) => void) | undefined;
 }
 
@@ -78,11 +76,11 @@ vi.mock('../../sub-agent', () => ({
       subAgentMock.options.set(options.goal, options);
     }
 
-    start(): void {
+    run(): Promise<unknown> {
       const { options } = this;
-      void new Promise<unknown>(resolve => {
+      return new Promise<unknown>(resolve => {
         subAgentMock.resolvers.set(options.goal, resolve);
-      }).then(options.callback);
+      });
     }
   },
 }));
@@ -99,7 +97,6 @@ type HandleResult = Awaited<ReturnType<typeof delegateTask.handle>>;
 
 const channel = mockNotifierChannel<ToolChannelParams>({
   channelId: 'test-channel',
-  session: mockSession(),
 });
 
 /** Yields to the macrotask queue so pending agent promises can settle. */
@@ -112,7 +109,7 @@ function tick(): Promise<void> {
  * assert against `agent.cwd` and friends.
  */
 function run(
-  agent: AgentBase,
+  agent: IAgent,
   tasks: Task[],
   runChannel: NotifierChannel<ToolChannelParams> = channel,
   signal: AbortSignal = new AbortController().signal
@@ -120,9 +117,7 @@ function run(
   return Promise.resolve(
     delegateTask.handle({
       input: { tasks },
-      channel: runChannel,
-      signal,
-      agent,
+      toolContext: mockToolContext({ agent, channel: runChannel, signal }),
     })
   );
 }

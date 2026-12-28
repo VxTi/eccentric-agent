@@ -84,6 +84,7 @@ export class Agent extends AbstractAgent {
     this.status.clear(StatusFlag.STREAMING);
     this._conversationSummary = undefined;
     this._conversationSummaryController?.abort();
+    this._conversationSummaryController = undefined;
   }
 
   public get conversationSummary(): Optional<string> {
