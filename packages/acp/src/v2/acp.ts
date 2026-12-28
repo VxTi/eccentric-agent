@@ -115,7 +115,7 @@ export class AcpV2 implements AcpClient {
       'mcpServers',
       mcpServers.length
     );
-    await setupSession(instance, mcpServers.length, {
+    await setupSession(instance, {
       notifyCommands: () =>
         notifyAvailableCommands(ctx.client, agent, session.id),
       // Config options are baseline in v2: always advertised and always
@@ -319,6 +319,6 @@ export class AcpV2 implements AcpClient {
     // this no-op turn joins the live chain behind them.
     await session.enqueueTurn(() => Promise.resolve());
     childSessions.removeParent(sessionId);
-    sessions.teardown(sessionId);
+    await sessions.terminateSession(sessionId);
   }
 }

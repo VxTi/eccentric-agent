@@ -166,7 +166,7 @@ export class V2UpdateSink implements UpdateSink {
   ): Promise<void> {
     return this.send(instance.session.id, {
       sessionUpdate: 'usage_update',
-      used: usage.input + usage.output,
+      used: (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
       size: instance.agent.model.contextWindow,
     });
   }

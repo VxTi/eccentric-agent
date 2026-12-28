@@ -129,7 +129,7 @@ export function createSubagentForwarder(
     };
 
     if (detail.state === SubagentState.RUNNING) {
-      // Core mints the child id once per sub-agent (AgentBase's sessionId), so
+      // Core mints the child id once per sub-agent (AbstractAgent's sessionId), so
       // every snapshot of a child carries the same id — register it once.
       childSessions.register(session.id, detail.sessionId);
       // The parent's association mirror leads, then the child reports its own

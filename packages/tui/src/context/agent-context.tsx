@@ -7,7 +7,7 @@ import {
   type ReasoningEffort,
   type Agent,
   type SubmitMessageOptions,
-  Features,
+  type AgentInstance,
 } from '@eccentric-agent/core';
 import {
   createContext,
@@ -30,6 +30,7 @@ import { isNonEmptyString } from '@vxti/typed';
 
 export interface AgentContextInstance {
   agent: Agent;
+  instance: AgentInstance;
   submitMessage: (input: string, options?: SubmitMessageOptions) => void;
   messages: Message[];
   reasoningEffort: ReasoningEffort;
@@ -44,17 +45,18 @@ export const AgentContext = createContext<AgentContextInstance | undefined>(
 
 export function AgentProvider({
   children,
-  agent,
+  activeInstance,
 }: {
   children: ReactNode;
-  agent: Agent;
+  activeInstance: AgentInstance;
 }): ReactNode {
+  const { agent } = activeInstance;
   const dispatch = useAppDispatch();
   const store = useStore<RootState>();
   const messages = useAppSelector(state => state.agent.messages);
 
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(
-    agent.reasoningEffort
+    activeInstance.agent.reasoningEffort
   );
   const [autoApprove, setAutoApprove] = useState<boolean>(agent.autoApprove);
   const [queuedMessageCount, setQueuedMessageCount] = useState<number>(
@@ -65,37 +67,39 @@ export function AgentProvider({
   // Redux and kick off skill and MCP discovery. The agent itself is owned by
   // the store, so this provider never creates or replaces it.
   useEffect(() => {
-    void agent.loadSkills();
-    void agent.loadMemories();
+    const controller = new AbortController();
 
-    if (Features.MCP) void agent.loadMcpServers();
-    if (Features.LSP) void agent.startLspServers();
+    agent.listen(
+      AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE,
+      count => setQueuedMessageCount(count),
+      controller.signal
+    );
+    agent.listen(
+      AgentEvents.MESSAGE,
+      message => dispatch(setMessage(message)),
+      controller.signal
+    );
 
-    const onMessage = (message: Message): void => {
-      dispatch(setMessage(message));
-    };
-
-    const onQueueChange = (count: number): void => {
-      setQueuedMessageCount(count);
-    };
-
-    agent.on(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, onQueueChange);
-    agent.on(AgentEvents.MESSAGE, onMessage);
-
-    const offAutoApprove = agent.onConfigChange(
+    agent.onConfigChange(
       ConfigKey.AUTO_APPROVE,
-      setAutoApprove
+      setAutoApprove,
+      controller.signal
     );
-    const offReasoningEffort = agent.onConfigChange(
+    agent.onConfigChange(
       ConfigKey.REASONING_EFFORT,
-      setReasoningEffort
+      setReasoningEffort,
+      controller.signal
     );
 
-    const offAgentMessage = eventOn(EventName.AGENT_MESSAGE, ({ detail }) => {
-      // Only this TUI's session drives the message list.
-      if (detail.sessionId !== agent.sessionId) return;
-      dispatch(setMessage(detail.message));
-    });
+    eventOn(
+      EventName.AGENT_MESSAGE,
+      ({ detail }) => {
+        // Only this TUI's session drives the message list.
+        if (detail.sessionId !== agent.session.id) return;
+        dispatch(setMessage(detail.message));
+      },
+      controller.signal
+    );
 
     const onTurnInterrupted = (): void => {
       const updatedMessages = store
@@ -106,22 +110,18 @@ export function AgentProvider({
       dispatch(setMessages(updatedMessages));
     };
 
-    const onUserMessageSubmitted = (message: string): void => {
-      dispatch(pushMessageHistoryItem(message));
-    };
+    agent.listen(
+      AgentEvents.TURN_INTERRUPTED,
+      onTurnInterrupted,
+      controller.signal
+    );
+    agent.listen(
+      AgentEvents.USER_MESSAGE_SUBMITTED,
+      message => dispatch(pushMessageHistoryItem(message)),
+      controller.signal
+    );
 
-    agent.on(AgentEvents.TURN_INTERRUPTED, onTurnInterrupted);
-    agent.on(AgentEvents.USER_MESSAGE_SUBMITTED, onUserMessageSubmitted);
-
-    return () => {
-      agent.off(AgentEvents.MESSAGE, onMessage);
-      agent.off(AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE, onQueueChange);
-      agent.off(AgentEvents.TURN_INTERRUPTED, onTurnInterrupted);
-      agent.off(AgentEvents.USER_MESSAGE_SUBMITTED, onUserMessageSubmitted);
-      offAgentMessage();
-      offAutoApprove();
-      offReasoningEffort();
-    };
+    return () => controller.abort();
   }, [agent, dispatch, store]);
 
   const submitMessage = useCallback(
@@ -141,6 +141,7 @@ export function AgentProvider({
     () => ({
       reasoningEffort,
       agent,
+      instance: activeInstance,
       submitMessage,
       messages,
       autoApprove,
@@ -149,8 +150,9 @@ export function AgentProvider({
     }),
     [
       reasoningEffort,
-      agent,
       submitMessage,
+      agent,
+      activeInstance,
       messages,
       autoApprove,
       queuedMessageCount,

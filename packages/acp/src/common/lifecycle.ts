@@ -1,9 +1,9 @@
-import type { EventCleanupFn } from '@eccentric-agent/utils';
 import type { SessionPromptRegistry } from './prompt-registry';
 import type { ChildSessionRegistry } from './subagents';
 import { v2 } from '../acp';
 import {
   AgentEvents,
+  AgentInstanceEvent,
   type AgentInstance,
   Logger,
   type SessionId,
@@ -40,64 +40,54 @@ export interface SessionSetupSends {
  *  are logged, never thrown — a failed startup must not fail the session. */
 export async function setupSession(
   instance: AgentInstance,
-  mcpServerCount: number,
   sends: SessionSetupSends
 ): Promise<void> {
   const { session, agent, logger } = instance;
+  const { signal } = session.lifetimeController;
 
   const { notifyCommands, notifyConfigOptions, notifySessionInfo } = sends;
-  if (mcpServerCount > 0) {
-    const loaded = await agent.loadMcpServers();
-    if (!loaded) {
+
+  // Registered before `initialize` so a failure during it is captured. Each
+  // load failure is emitted by its owner: the registries on the instance,
+  // skill discovery on the agent.
+  instance.listen(
+    AgentInstanceEvent.MCP_LOAD_FAILURE,
+    () => {
       logger.log('session/new', 'one or more mcp servers failed to start');
-    }
-  }
-  const skillsLoaded = await agent.loadSkills();
-  if (!skillsLoaded) {
-    logger.log('session/new', 'skill discovery failed');
-  }
+    },
+    signal
+  );
+  agent.listen(
+    AgentEvents.SKILL_LOAD_FAILED,
+    () => {
+      logger.log('session/new', 'skill discovery failed');
+    },
+    signal
+  );
+
+  await instance.initialize();
+
   // The advertised slash commands follow the skills: re-sent on every skill
   // change, and sent once here, after the agent is fully set up.
-  const detachSkills = watchSkillCommands(instance, notifyCommands);
-  session.lifetimeController.signal.addEventListener('abort', detachSkills, {
-    once: true,
-  });
+  watchSkillCommands(instance, notifyCommands, signal);
   // The session title follows the conversation: re-sent on every summary the
   // agent generates, starting with the one after the first turn.
-  const detachSessionInfo = watchSessionInfo(instance, notifySessionInfo);
-  session.lifetimeController.signal.addEventListener(
-    'abort',
-    detachSessionInfo,
-    { once: true }
+  agent.listen(
+    AgentEvents.CONVERSATION_SUMMARY,
+    title => {
+      notifySessionInfo(title).catch(error =>
+        logger.log(
+          'failed to deliver session_info_update to client',
+          'error',
+          error
+        )
+      );
+    },
+    signal
   );
+
   if (isNil(notifyConfigOptions)) return;
-
-  const detachConfigOptions = watchConfigOptions(instance, notifyConfigOptions);
-  session.lifetimeController.signal.addEventListener(
-    'abort',
-    detachConfigOptions,
-    { once: true }
-  );
-}
-
-/** Delivers the session title whenever the agent generates a conversation
- *  summary, so the client sees the `session_info_update` without polling.
- *  Returns the detach function. */
-export function watchSessionInfo(
-  { agent, logger }: AgentInstance,
-  send: (title: string) => Promise<void>
-): EventCleanupFn {
-  const onSummary = (title: string): void => {
-    void send(title).catch(error =>
-      logger.log(
-        'failed to deliver session_info_update to client',
-        'error',
-        error
-      )
-    );
-  };
-  agent.on(AgentEvents.CONVERSATION_SUMMARY, onSummary);
-  return () => agent.off(AgentEvents.CONVERSATION_SUMMARY, onSummary);
+  watchConfigOptions(instance, notifyConfigOptions, signal);
 }
 
 /** v2: the only client message that may name a child session is the

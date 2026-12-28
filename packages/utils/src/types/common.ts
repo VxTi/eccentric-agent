@@ -1,4 +1,4 @@
-export type EventCleanupFn = () => void;
+export type EventCleanupFn = (() => void) & Disposable;
 
 export type MakeOptional<In extends object, Fields extends keyof In> = Omit<
   In,

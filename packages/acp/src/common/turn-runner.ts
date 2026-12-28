@@ -11,7 +11,6 @@ import {
   eventOn,
   type UserInputRequestEvent,
   type SessionId,
-  Logger,
 } from '@eccentric-agent/core';
 import { type Message } from '@eccentric-agent/utils';
 import { isNil, isNonEmptyArray, isNotNil } from '@vxti/typed';
@@ -115,10 +114,9 @@ export class TurnRunner {
       sink,
       toPermissionPayload,
     } = this.options;
-    const session = this.instance.session;
+    const { session, agent, logger } = this.instance;
     const sessionId = session.id;
-    const logger = Logger.fromSession(sessionId);
-    const agent = this.instance.agent;
+    const eventController = new AbortController();
 
     // Core's agent discards the interrupted turn and returns to idle, so the
     // session accepts prompts again after a cancel.
@@ -185,44 +183,57 @@ export class TurnRunner {
       stopReason = AcpStopReason.CANCELLED;
     };
 
-    agent.on(AgentEvents.MESSAGE, forward);
-    agent.on(AgentEvents.TURN_INTERRUPTED, onAgentInterrupted);
+    agent.listen(AgentEvents.MESSAGE, forward, eventController.signal);
+    agent.listen(
+      AgentEvents.TURN_INTERRUPTED,
+      onAgentInterrupted,
+      eventController.signal
+    );
     // Reasoning streams through the same turn-scoped wiring, so the lead
     // snapshot precedes the first thought chunk too.
-    const detachReasoning = forwardReasoning(agent, {
-      sink,
-      sessionId,
-      onActivity: () => leadWith('running'),
-    });
+    forwardReasoning(
+      agent,
+      {
+        sink,
+        sessionId,
+        onActivity: () => leadWith('running'),
+      },
+      eventController.signal
+    );
     // Tool channels and sub-agents emit on the process-wide bus with the
     // owning session id in the event: forward this session's traffic, route
     // announced children's through the forwarder, leave other sessions' to
     // their own turn.
-    const onGlobalMessage = (event: AgentMessageEvent): void => {
-      const { sessionId, message } = event.detail;
-      leadWith('running');
-      if (sessionId === agent.sessionId) {
-        forwardMessage(message, forwardState);
-        return;
-      }
-      subagents.onChildMessage(sessionId, message);
-    };
-    const offGlobalMessages = eventOn(EventName.AGENT_MESSAGE, onGlobalMessage);
-    const offSubagentStates = eventOn(
+    eventOn(
+      EventName.AGENT_MESSAGE,
+      (event: AgentMessageEvent): void => {
+        const { sessionId, message } = event.detail;
+        leadWith('running');
+        if (sessionId === agent.session.id) {
+          forwardMessage(message, forwardState);
+          return;
+        }
+        subagents.onChildMessage(sessionId, message);
+      },
+      eventController.signal
+    );
+    eventOn(
       EventName.SUBAGENT,
       (event: { detail: SubagentStateChangeEventDetails }) => {
-        if (event.detail.parentSessionId !== agent.sessionId) return;
+        if (event.detail.parentSessionId !== agent.session.id) return;
         leadWith('running');
         subagents.onSubagentState(event.detail);
-      }
+      },
+      eventController.signal
     );
-    const offChildReasoning = eventOn(
+    eventOn(
       EventName.AGENT_REASONING_DELTA,
       (event: {
         detail: { sessionId: SessionId; id: string; content: string };
       }) => {
         subagents.onChildReasoning(event.detail.sessionId, event.detail);
-      }
+      },
+      eventController.signal
     );
     // No TUI answers input requests in this process: unanswered, an approval
     // would block the turn forever. A request from another session is left to
@@ -246,12 +257,12 @@ export class TurnRunner {
       leadState = 'running';
       await track(sink.notifyState(session.id, { state: 'running' }));
     };
-    const offInputRequests = eventOn(
+    eventOn(
       EventName.REQUEST_INPUT,
       (event: UserInputRequestEvent<ToolSelectionOption>) => {
         const request = event.detail;
         const isChild = subagents.isChildSession(request.sessionId);
-        if (request.sessionId !== agent.sessionId && !isChild) return;
+        if (request.sessionId !== agent.session.id && !isChild) return;
         openInputRequests++;
         leadWith('requires_action');
         void answerInputRequest(
@@ -288,24 +299,30 @@ export class TurnRunner {
               error
             )
           );
-      }
+      },
+      eventController.signal
     );
-    const offContextUsage = eventOn(
+    eventOn(
       EventName.CONTEXT_USAGE,
       (event: ContextUsageEvent) => {
-        if (event.detail.sessionId !== agent.sessionId) return;
+        if (event.detail.sessionId !== agent.session.id) return;
         leadWith('running');
         void track(sink.notifyUsage(this.instance, event.detail));
-      }
+      },
+      eventController.signal
     );
-    const offCompaction = forwardCompactionStatus(agent, {
-      sink,
-      sessionId,
-      track,
-      compactionId: crypto.randomUUID(),
-      isCancelled: () => turn.signal.aborted,
-      onActivity: () => leadWith('running'),
-    });
+    forwardCompactionStatus(
+      agent,
+      {
+        sink,
+        sessionId,
+        track,
+        compactionId: crypto.randomUUID(),
+        isCancelled: () => turn.signal.aborted,
+        onActivity: () => leadWith('running'),
+      },
+      eventController.signal
+    );
 
     try {
       onPromptAccepted?.();
@@ -342,15 +359,7 @@ export class TurnRunner {
       // children never stay stuck on `running`.
       await subagents.settle(SUBAGENT_SETTLE_TIMEOUT_MS);
       turn.signal.removeEventListener('abort', onTurnAborted);
-      agent.off(AgentEvents.MESSAGE, forward);
-      detachReasoning();
-      offGlobalMessages();
-      offSubagentStates();
-      offChildReasoning();
-      offInputRequests();
-      offContextUsage();
-      offCompaction();
-      agent.off(AgentEvents.TURN_INTERRUPTED, onAgentInterrupted);
+      eventController.abort();
     }
 
     // A plan board open at turn end never reached its settled snapshot and

@@ -1,4 +1,5 @@
-import type { AgentBase } from '../../agent-base';
+import type { IAgent } from '../../agent-base';
+import type { ToolHostContext } from '../../tools/common';
 import type { NotifierChannel } from '../../events';
 import { isEmptyArray, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
@@ -9,6 +10,7 @@ import {
   Result,
 } from '@eccentric-agent/utils';
 import { TaskComplexity } from '../../inference';
+import { type SkillName } from '../../skills/model';
 import { SubAgent } from '../../sub-agent';
 import {
   createTool,
@@ -80,7 +82,8 @@ export const delegateTask = createTool({
   // ever-changing tool-call row above it.
   quiet: true,
 
-  async handle({ input: { tasks }, channel, signal, agent }) {
+  async handle({ input: { tasks }, toolContext }) {
+    const { agent, host, channel, signal } = toolContext;
     const deps = resolveDependencies(tasks);
     const status: TaskStatus[] = tasks.map(() => 'pending');
     const results: (TaskResult | undefined)[] = tasks.map(() => undefined);
@@ -114,7 +117,7 @@ export const delegateTask = createTool({
     const deferredTasksId = `${channel.channelId}-deferred`;
 
     const emitDeferredTasks = (): void =>
-      channel.session.eventEmitter.emitMessage({
+      agent.events.emitMessage({
         type: MessageType.DEFERRED_TASK,
         id: deferredTasksId,
         deferredTasks: { ...deferredTasks },
@@ -188,12 +191,12 @@ export const delegateTask = createTool({
           const result = await runTaskAgent({
             goal: task.goal,
             title: task.name,
+            parent: agent,
+            host,
             channel,
             signal,
             complexity: task.complexity,
             skills: task.skills,
-            cwd: agent.cwd,
-            primaryAgent: agent,
             onStatusChange: report => updateTask(taskKeys[index]!, { report }),
           });
           recordStateChange(
@@ -333,56 +336,43 @@ const outputSchema = z.object({
 
 interface TaskAgentRun {
   goal: string;
+  title: string;
+  parent: IAgent;
+  host: ToolHostContext;
   channel: NotifierChannel<ToolChannelParams>;
   signal: AbortSignal;
   complexity: TaskComplexity | undefined;
-  skills: string[] | undefined;
-  cwd: string;
-  primaryAgent: AgentBase;
+  skills: SkillName[] | undefined;
   onStatusChange: (status: string) => void;
-  title: string;
 }
 
-async function runTaskAgent({
+function runTaskAgent({
   goal,
+  title,
+  parent,
+  host,
   channel,
   signal,
   complexity,
   skills,
-  cwd,
-  primaryAgent,
   onStatusChange,
-  title,
 }: TaskAgentRun): Promise<Result<string, Error>> {
-  return new Promise(resolve => {
-    const controller = new AbortController();
-    const abort = (): void => controller.abort();
-
-    // The `abort` event has already fired on an aborted signal, so the
-    // listener would never run and the sub-agent would keep executing.
-    if (signal.aborted) {
-      controller.abort();
-    } else {
-      signal.addEventListener('abort', abort, { once: true });
-    }
-
-    new SubAgent({
-      goal,
-      title,
-      onStatusChange,
-      callback: result => {
-        signal.removeEventListener('abort', abort);
-        resolve(result);
-      },
-      signal: controller.signal,
-      channel,
-      tools: taskAgentTools,
-      complexity,
-      skills,
-      cwd,
-      primaryAgent,
-    }).start();
-  });
+  return new SubAgent({
+    goal,
+    title,
+    onStatusChange,
+    // The delegating tool call's signal aborts the sub-agent's in-flight
+    // work when the turn is interrupted; no listener is attached to it, so
+    // passing it directly needs no detach bookkeeping.
+    signal,
+    parent,
+    host,
+    channel,
+    tools: taskAgentTools,
+    complexity,
+    skills,
+    cwd: parent.cwd,
+  }).run();
 }
 
 type TaskStatus = 'pending' | 'success' | 'failed';

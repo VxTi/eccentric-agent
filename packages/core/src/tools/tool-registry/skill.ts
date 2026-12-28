@@ -1,4 +1,3 @@
-import { isNil } from '@vxti/typed';
 import * as z from 'zod';
 import { Result } from '@eccentric-agent/utils';
 import { USE_SKILL_TOOL } from '../../skills/activated-skills';
@@ -22,16 +21,17 @@ export const useSkill = createTool({
   }),
   outputSchema: z.object({ skill: z.string() }),
 
-  handle({ input: { skill }, agent }) {
+  handle({ input: { skill }, toolContext: { agent } }) {
     const skillItem = agent.getSkillByName(skill);
-    if (isNil(skillItem)) {
+    if (!skillItem.hasValue()) {
       return Result.Error(`Skill \`${skill}\` not found`);
     }
+    const activated = skillItem.value();
 
-    agent.activateSkill(skillItem.name);
+    agent.activateSkill(activated.name);
 
     return Result.Ok({
-      data: { skill: skillItem.name },
+      data: { skill: activated.name },
       context: { skill },
     });
   },

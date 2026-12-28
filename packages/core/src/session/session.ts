@@ -1,17 +1,8 @@
-import type { SessionId } from './common';
-import { v7 as uuid } from 'uuid';
-import {
-  createSessionEventEmitter,
-  type SessionEventEmitter,
-} from './session-event-emitter';
+import { createSessionId, type SessionId } from './common';
 
 interface SessionProps {
   sessionId?: SessionId;
   lifetimeController?: AbortController;
-}
-
-export function createSessionId(id?: SessionId): SessionId {
-  return id ?? <SessionId>uuid();
 }
 
 /** One conversation's identity and lifetime: a stable `id` its emissions are
@@ -20,9 +11,7 @@ export function createSessionId(id?: SessionId): SessionId {
  *  session's turns. The agent driving the turns lives beside it in the
  *  `AgentInstance` pair, not here. */
 export class Session {
-  /** Aborted only on teardown, never by a turn cancel. */
   public readonly lifetimeController: AbortController;
-  public readonly eventEmitter: SessionEventEmitter;
   public readonly id: SessionId;
 
   private readonly _pendingTurns = new Set<AbortController>();
@@ -31,7 +20,6 @@ export class Session {
   constructor({ lifetimeController, sessionId }: SessionProps) {
     this.id = createSessionId(sessionId);
     this.lifetimeController = lifetimeController ?? new AbortController();
-    this.eventEmitter = createSessionEventEmitter(this.id);
   }
 
   /** Whether a turn is queued or running; queued turns have not started, so

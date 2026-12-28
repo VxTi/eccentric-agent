@@ -26,7 +26,7 @@ export const createFile = createTool({
   get outputSchema() {
     return outputSchema;
   },
-  requiresApproval: ({ input: { overwrite }, agent }) => {
+  requiresApproval: ({ input: { overwrite }, toolContext: { agent } }) => {
     // Doesn't require approval if auto-approval is enabled
     // and it's not trying to overwrite an existing file
     return !agent.getConfigValue(ConfigKey.AUTO_APPROVE, false) && !overwrite;
@@ -36,7 +36,7 @@ export const createFile = createTool({
 
   handle: async ({
     input: { overwrite, createDirectories, path: filePath, content },
-    agent,
+    toolContext: { agent },
   }) => {
     const override = overwrite ?? false;
     const autoApproved = agent.getConfigValue(ConfigKey.AUTO_APPROVE, false);

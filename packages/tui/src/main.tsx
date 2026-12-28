@@ -1,4 +1,10 @@
-import { Agent, createSessionId, type SessionId } from '@eccentric-agent/core';
+import {
+  type AgentInstance,
+  createAgentInstance,
+  createSessionId,
+  type SessionId,
+  SessionManager,
+} from '@eccentric-agent/core';
 import { loadEnv, getGitInfo, getProjectRoot } from '@eccentric-agent/utils';
 import { marked } from 'marked';
 import { stdin, stdout } from 'node:process';
@@ -40,21 +46,23 @@ async function main(): Promise<void> {
 
   const { ignored: gitIgnore } = await getGitInfo(workingDirectory);
 
-  const agent = new Agent({
-    signal: defaultController.signal,
+  const sessionManager = new SessionManager(createAgentInstance);
+  const instance = sessionManager.create({
+    lifetimeController: defaultController,
     cwd: workingDirectory,
     sessionId,
     gitIgnore,
   });
 
+  await instance.initialize();
   defaultController.signal.addEventListener('abort', () => {
-    void exitGracefully(agent);
+    void exitGracefully(instance);
   });
 
   const { waitUntilExit } = render(
     <Provider store={store}>
       <EventWrapperProvider>
-        <AgentProvider agent={agent}>
+        <AgentProvider activeInstance={instance}>
           <GitInfoProvider cwd={workingDirectory}>
             <ViewProvider>
               <App />
@@ -114,18 +122,14 @@ main()
 // work — a stdio server would otherwise be left running.
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
-async function exitGracefully(agent: Agent): Promise<void> {
+async function exitGracefully(instance: AgentInstance): Promise<void> {
   // Signal-driven exits skip the post-`waitUntilExit()` reset above.
   stdout.write(DISABLE_MOUSE_REPORTING);
 
-  const closeAll = Promise.all([
-    agent.mcpRegistry.close(),
-    agent.lspRegistry.close(),
-  ]);
   const timeout = new Promise<void>(resolve => {
     setTimeout(resolve, SHUTDOWN_TIMEOUT_MS).unref();
   });
 
-  await Promise.race([closeAll, timeout]);
+  await Promise.race([instance.stop(), timeout]);
   process.exit(0);
 }

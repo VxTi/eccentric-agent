@@ -1,16 +1,10 @@
 import type { MaybePromise, NonEmptyArray } from '@vxti/typed';
 import type * as z from 'zod';
-import type {
-  MessagePart,
-  ToolCallMessage,
-  MakeOptional,
-  Result,
-} from '@eccentric-agent/utils';
-import type { NotifierChannel } from '../events/notifier';
-import type { AgentBase } from '../agent-base';
+import type { MessagePart, MakeOptional, Result } from '@eccentric-agent/utils';
+import type { Modality } from '../models/types';
 import { isBoolean, isNumber, isObject, isString } from 'lodash-es';
 import chalk from 'chalk';
-import { type Modality } from '../models/types';
+import type { ToolArtifact, ToolContext } from './common';
 
 export const enum ToolSelectionOption {
   ALLOW = 'allow',
@@ -37,29 +31,11 @@ export const DEFAULT_APPROVAL_OPTIONS: ApprovalRequest = {
   ],
 };
 
-export interface ToolArtifact {
-  /**
-   * Artifact kind; more kinds (audio, video) may be added later.
-   */
-  type: 'image';
-  /**
-   * IANA media type of the artifact payload, e.g. image/png.
-   */
-  mimeType: string;
-  /**
-   * Payload encoded as base64.
-   */
-  data: string;
-}
+export type { ToolArtifact, ToolChannelParams } from './common';
 
 export type ToolCallResult<TData, TContext> = Result<
   { data: TData; context?: TContext; artifacts?: ToolArtifact[] },
   string
->;
-
-export type ToolChannelParams = Omit<
-  ToolCallMessage,
-  'id' | 'type' | 'toolCallId'
 >;
 
 export type SomeTool = IToolDefinition;
@@ -115,8 +91,7 @@ export interface IToolDefinition<
    */
   approvalOptions(props: {
     input: TIn;
-    channel: NotifierChannel<ToolChannelParams>;
-    agent: AgentBase;
+    toolContext: ToolContext;
   }): MaybePromise<ApprovalRequest>;
 
   formatArguments(input: TIn): string;
@@ -126,8 +101,7 @@ export interface IToolDefinition<
    */
   requiresApproval(props: {
     input: TIn;
-    channel: NotifierChannel<ToolChannelParams>;
-    agent: AgentBase;
+    toolContext: ToolContext;
   }): MaybePromise<boolean>;
 
   /**
@@ -136,28 +110,20 @@ export interface IToolDefinition<
   onOptionSelect(props: {
     input: NoInfer<TIn>;
     option: ToolSelectionOption;
-    channel: NotifierChannel<ToolChannelParams>;
-    agent: AgentBase;
+    toolContext: ToolContext;
   }): MaybePromise<ToolSelectionOption>;
 
   handle(props: {
     input: TIn;
-    channel: NotifierChannel<ToolChannelParams>;
-    signal: AbortSignal;
-    agent: AgentBase;
+    toolContext: ToolContext;
   }): MaybePromise<ToolCallResult<TOut, TContext>>;
 
-  inputToString(props: {
-    input: TIn;
-    channel: NotifierChannel<ToolChannelParams>;
-    agent: AgentBase;
-  }): string;
+  inputToString(props: { input: TIn; toolContext: ToolContext }): string;
 
   outputToString(props: {
     output: TOut;
-    channel: NotifierChannel<ToolChannelParams>;
+    toolContext: ToolContext;
     context: NoInfer<TContext>;
-    agent: AgentBase;
   }): string;
 
   /**
@@ -169,9 +135,8 @@ export interface IToolDefinition<
    */
   outputToParts?(props: {
     output: TOut;
-    channel: NotifierChannel<ToolChannelParams>;
+    toolContext: ToolContext;
     context: NoInfer<TContext>;
-    agent: AgentBase;
   }): MessagePart[] | undefined;
 }
 

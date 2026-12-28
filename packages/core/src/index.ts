@@ -22,4 +22,6 @@ export * from './skills/model';
 export * from './types/ui';
 export * from './stream-blocks';
 export * from './logger';
+export * from './session/session-manager';
+export * from './agent-instance';
 export { AgentMetadata } from './constants';

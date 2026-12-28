@@ -1,13 +1,18 @@
-import type { Notifier, NotifierChannel } from '../events/notifier';
-import { type Modality } from '../models/types';
-import { type Session } from '../session/session';
+import type { IAgent } from '../agent-base';
+import type { Modality } from '../models/types';
 import type {
-  ApproveToolUseProps,
   FileContentPart,
   ToolApprovalResult,
+  ToolContext,
   ToolExecutionResult,
+  ToolHostContext,
   ToolResultOutput,
 } from './common';
+import type {
+  SomeTool,
+  ToolArtifact,
+  ToolChannelParams,
+} from './tool-definition';
 import {
   tool as aiSdk_createTool,
   type JSONValue,
@@ -15,18 +20,18 @@ import {
   type ToolExecutionOptions,
   type ToolSet,
 } from 'ai';
-import { isNil, isNonEmptyArray } from '@vxti/typed';
+import { compact, isNil, isNonEmptyArray } from '@vxti/typed';
 import chalk from 'chalk';
 import { v7 as uuid } from 'uuid';
-import { requestUserInput } from '../events';
 import { Result, Color, MessageType } from '@eccentric-agent/utils';
-import type { AgentBase } from '../agent-base';
-import {
-  type SomeTool,
-  type ToolArtifact,
-  type ToolChannelParams,
-  ToolSelectionOption,
-} from './tool-definition';
+import { ToolSelectionOption } from './tool-definition';
+
+interface ToolCallProps {
+  tool: SomeTool;
+  input: unknown;
+  toolContext: ToolContext;
+  timeoutMs?: number;
+}
 
 /**
  * Runs the approval flow for a single tool invocation: consults the tool's
@@ -41,35 +46,35 @@ import {
 export async function approveToolUse({
   tool,
   input,
-  channel,
-  signal,
+  toolContext,
   timeoutMs,
-  agent,
-}: ApproveToolUseProps): Promise<ToolApprovalResult> {
-  if (!(await tool.requiresApproval({ input, channel, agent }))) {
+}: ToolCallProps): Promise<ToolApprovalResult> {
+  const { host, signal } = toolContext;
+  if (!(await tool.requiresApproval({ input, toolContext }))) {
     return { approved: true };
   }
 
-  const approvalRequest = await tool.approvalOptions({ agent, input, channel });
-  const inputRequestResult = await requestUserInput({
-    title: approvalRequest.title ?? 'Approval required',
-    description:
-      approvalRequest.description ??
-      `Tool \`${tool.name}\` requires approval:\n\n${tool.formatArguments(input)}`,
-    options: approvalRequest.options.map(opt => ({
-      label: opt.text,
-      value: opt.option,
-    })),
-    allowMultiple: false,
-    cancellable: true,
-    toolCallId: channel.channelId,
-    session: channel.session,
-    signal,
-    timeoutMs,
-  })
+  const approvalRequest = await tool.approvalOptions({ input, toolContext });
+  const inputRequestResult = await host
+    .requestInput(
+      {
+        title: approvalRequest.title ?? 'Approval required',
+        description:
+          approvalRequest.description ??
+          `Tool \`${tool.name}\` requires approval:\n\n${tool.formatArguments(input)}`,
+        options: approvalRequest.options.map(opt => ({
+          label: opt.text,
+          value: opt.option,
+        })),
+        allowMultiple: false,
+        cancellable: true,
+        toolCallId: toolContext.channel.channelId,
+      },
+      { signal, timeoutMs }
+    )
     .then(res => res[0])
     .catch(error => {
-      if (!signal?.aborted) throw error;
+      if (!signal.aborted) throw error;
       return undefined;
     });
 
@@ -88,10 +93,9 @@ export async function approveToolUse({
     };
   }
   const selectionOption = await tool.onOptionSelect({
-    agent,
     input,
     option: inputRequestResult.value,
-    channel,
+    toolContext,
   });
 
   if (selectionOption === ToolSelectionOption.DENY) {
@@ -106,28 +110,28 @@ export async function approveToolUse({
 
 export function makeToolSet(
   tools: SomeTool[],
-  notifier: Notifier,
-  signal: AbortSignal,
-  agent: AgentBase
+  agent: IAgent,
+  host: ToolHostContext
 ): ToolSet {
   const { modalities } = agent.model;
   return Object.fromEntries(
     tools
       .filter(tool => supportsRequiredModalities(tool, modalities))
-      .map(tool => [tool.internalName, makeTool(tool, notifier, signal, agent)])
+      .map(tool => [tool.internalName, makeTool(tool, agent, host)])
   );
 }
 
 /** Stamps a tool-channel notice as the tool-call message protocol surfaces
- *  consume and emits it for the owning session. Shared between the primary
- *  agent's toolset and sub-agents so both produce identical messages. */
+ *  consume and emits it for the executing agent's session. Shared between the
+ *  primary agent's toolset and sub-agents so both produce identical messages;
+ *  a sub-agent's calls carry the child session id. */
 export function emitToolCallMessage(
-  session: Session,
+  agent: IAgent,
   tool: SomeTool,
   call: { input: unknown; toolCallId: string },
   message: ToolChannelParams
 ): void {
-  session.eventEmitter.emitMessage({
+  agent.events.emitMessage({
     ...message,
     type: MessageType.TOOL_CALL,
     // Mark every message from a tool channel so the UI can collapse
@@ -151,20 +155,12 @@ export function emitToolCallMessage(
 export async function runToolCall({
   tool,
   input,
-  channel,
-  agent,
-  signal,
+  toolContext,
   timeoutMs,
-}: {
-  tool: SomeTool;
-  input: unknown;
-  channel: NotifierChannel<ToolChannelParams>;
-  agent: AgentBase;
-  signal: AbortSignal;
-  timeoutMs?: number;
-}): Promise<ToolExecutionResult> {
+}: ToolCallProps): Promise<ToolExecutionResult> {
+  const { channel } = toolContext;
   const quiet = tool.quiet === true;
-  const loadingNotice = tool.inputToString({ agent, input, channel });
+  const loadingNotice = tool.inputToString({ input, toolContext });
 
   // The queued notice goes out before approval, so a permission request never
   // references a tool call the client has not seen; the repeated one announces
@@ -176,10 +172,8 @@ export async function runToolCall({
   const approvalResult = await approveToolUse({
     tool,
     input,
-    channel,
-    signal,
+    toolContext,
     timeoutMs,
-    agent,
   });
   if (!approvalResult.approved) {
     channel.notify({
@@ -195,7 +189,7 @@ export async function runToolCall({
   }
 
   const result = await Result.trySafe(() =>
-    tool.handle({ input, channel, signal, agent })
+    tool.handle({ input, toolContext })
   );
 
   if (!result.ok) {
@@ -210,9 +204,9 @@ export async function runToolCall({
     channel.notify({
       loading: false,
       content: `${chalk.hex(Color.PRIMARY_FG)('→')} ${tool
-        .outputToString({ agent, output, channel, context })
+        .outputToString({ output, toolContext, context })
         .trim()}`,
-      parts: tool.outputToParts?.({ agent, output, channel, context }),
+      parts: tool.outputToParts?.({ output, toolContext, context }),
       output: toRawValue(output),
     });
   }
@@ -220,13 +214,9 @@ export async function runToolCall({
   return result;
 }
 
-function makeTool(
-  tool: SomeTool,
-  notifier: Notifier,
-  fallbackSignal: AbortSignal,
-  agent: AgentBase
-): Tool {
+function makeTool(tool: SomeTool, agent: IAgent, host: ToolHostContext): Tool {
   const { description, inputSchema } = tool;
+  const { notifier } = agent;
   // `outputSchema` is deliberately not forwarded: `execute` resolves to a
   // `Result` envelope, so the tool's `TOut` schema would no longer describe
   // what the SDK sees as the tool output — and it would not type-check
@@ -241,27 +231,22 @@ function makeTool(
     ) => {
       // The SDK forwards the call's abort signal (the per-turn controller for
       // the primary agent), so interrupting a turn also cancels in-flight
-      // tools and their sub-agents. The toolset-level signal only covers
-      // executions outside a stream.
-      const signal = abortSignal ?? fallbackSignal;
+      // tools and their sub-agents. The host's lifetime signal additionally
+      // covers executions outside a stream, e.g. during teardown.
       const toolCallId = uuid();
 
       const channel = notifier.subscribe(
         toolCallId,
         (message: ToolChannelParams) =>
-          emitToolCallMessage(
-            channel.session,
-            tool,
-            { input, toolCallId },
-            message
-          )
+          emitToolCallMessage(agent, tool, { input, toolCallId }, message)
       );
 
       // Safety net for a stale toolset reused after a model switch: the
       // toolset is filtered at build time, but `agent.model` is re-checked
       // here so an unmet tool can never execute.
-      if (!supportsRequiredModalities(tool, agent.model.modalities)) {
-        const reason = makeUnmetModalityReason(tool, agent.model.modalities);
+      const modalities = agent.model.modalities;
+      if (!supportsRequiredModalities(tool, modalities)) {
+        const reason = makeUnmetModalityReason(tool, modalities);
         channel.notify({ failure: true, loading: false, content: reason });
         notifier.unsubscribe(toolCallId);
         return Result.Error(reason);
@@ -271,7 +256,18 @@ function makeTool(
       // model sees: `data` only — `context` stays internal to the tool and
       // artifacts are delivered as file parts rather than raw JSON.
       try {
-        return await runToolCall({ tool, input, channel, agent, signal });
+        return await runToolCall({
+          tool,
+          input,
+          toolContext: {
+            agent,
+            host,
+            channel,
+            signal: AbortSignal.any(
+              compact([abortSignal, host.lifetimeSignal])
+            ),
+          },
+        });
       } finally {
         notifier.unsubscribe(toolCallId);
       }

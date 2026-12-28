@@ -45,7 +45,12 @@ export const readFile = createTool({
     return outputSchema;
   },
 
-  async handle({ input: { filePath, selection }, agent: { cwd } }) {
+  async handle({
+    input: { filePath, selection },
+    toolContext: {
+      agent: { cwd },
+    },
+  }) {
     const absolutePath = path.isAbsolute(filePath)
       ? filePath
       : path.join(cwd, filePath);
@@ -93,7 +98,9 @@ export const readFile = createTool({
   outputToString({
     output: { filePath },
     context: { selection },
-    agent: { cwd },
+    toolContext: {
+      agent: { cwd },
+    },
   }) {
     return `Read \`${path.relative(cwd, filePath)}\`${formatSelection(selection)}`;
   },

@@ -167,7 +167,7 @@ export class AcpV1 implements AcpClient {
         },
       });
     };
-    await setupSession(instance, ctx.params.mcpServers.length, {
+    await setupSession(instance, {
       notifyCommands,
       notifyConfigOptions: hasConfigOptions(this.capabilities)
         ? options =>

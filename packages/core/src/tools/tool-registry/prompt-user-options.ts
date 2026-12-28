@@ -1,6 +1,5 @@
 import * as z from 'zod';
 import { isNil, isNotNil } from '@vxti/typed';
-import { requestUserInput } from '../../events/emitters/user-input';
 import {
   type CancelledOptionResult,
   FREE_TEXT_INPUT_ID,
@@ -43,26 +42,27 @@ export const promptUserOptions = createTool({
 
   async handle({
     input: { options, question, selectMultiple },
-    channel,
-    signal,
-    agent,
+    toolContext: { agent, host, signal },
   }) {
     const duplicatesRes = checkForDuplicates(options);
     if (!duplicatesRes.ok) return duplicatesRes;
 
-    const chosen = await requestUserInput({
-      title: '⚠ Your attention is needed',
-      description: question,
-      options,
-      allowMultiple: selectMultiple,
-      allowTextInput: true,
-      cancellable: true,
-      session: channel.session,
-      signal,
-    }).catch(error => {
-      if (!signal.aborted) throw error;
-      return undefined;
-    });
+    const chosen = await host
+      .requestInput(
+        {
+          title: '⚠ Your attention is needed',
+          description: question,
+          options,
+          allowMultiple: selectMultiple,
+          allowTextInput: true,
+          cancellable: true,
+        },
+        { signal }
+      )
+      .catch(error => {
+        if (!signal.aborted) throw error;
+        return undefined;
+      });
 
     if (isNil(chosen)) {
       return Result.Error(
@@ -74,7 +74,7 @@ export const promptUserOptions = createTool({
     // entry whose value/label are undefined — treat it as an error result,
     // and interrupt the turn: the user dismissed the prompt to stop the agent.
     if (isCancelledResponse(chosen[0])) {
-      agent.cancelStreaming();
+      agent.interrupt();
       return Result.Error('User cancelled the input request.');
     }
 

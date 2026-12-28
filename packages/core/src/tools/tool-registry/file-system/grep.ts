@@ -37,7 +37,13 @@ export const grep = createTool({
     return outputSchema;
   },
 
-  handle({ input, signal, agent: { cwd } }) {
+  handle({
+    input,
+    toolContext: {
+      agent: { cwd },
+      signal,
+    },
+  }) {
     return handleGrep(input, cwd, signal);
   },
 
@@ -48,7 +54,9 @@ export const grep = createTool({
   outputToString({
     output: { matches, files },
     context: { pattern, truncated },
-    agent: { cwd },
+    toolContext: {
+      agent: { cwd },
+    },
   }): string {
     if (files.length > 0) {
       return formatMatchingFiles(files, cwd, pattern, truncated);

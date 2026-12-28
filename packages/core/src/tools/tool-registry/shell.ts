@@ -41,7 +41,10 @@ export const shell = createTool({
     return outputSchema;
   },
 
-  async handle({ input: { command, timeoutMs, cwd, description }, channel }) {
+  async handle({
+    input: { command, timeoutMs, cwd, description },
+    toolContext: { channel },
+  }) {
     const { stdout, stderr, exitCode } = await new Promise<{
       stdout: string;
       stderr: string;
@@ -77,7 +80,7 @@ export const shell = createTool({
     });
   },
 
-  async requiresApproval({ input: { command }, agent }) {
+  async requiresApproval({ input: { command }, toolContext: { agent } }) {
     if (isAllowedCommand(command)) return false;
 
     if (!agent.getConfigValue(ConfigKey.AUTO_APPROVE, false)) return true;

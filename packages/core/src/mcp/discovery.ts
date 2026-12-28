@@ -7,7 +7,7 @@ import { isNil, isNotNil } from '@vxti/typed';
 import { mapValues } from 'lodash-es';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import type { Session } from '../session/session';
+import type { SessionEventEmitter } from '../session/session-event-emitter';
 import { getMcpFilePaths, type ScopedConfigPaths } from '../config/discovery';
 import {
   mcpConfigSchema,
@@ -254,12 +254,12 @@ function isErrorLike(value: unknown): value is ErrorLike {
 }
 
 export function emitFailedConfigs(
-  session: Session,
+  eventEmitter: SessionEventEmitter,
   failed: McpInitFailure[]
 ): void {
   if (failed.length === 0) return;
 
-  session.eventEmitter.emitMessage({
+  eventEmitter.emitMessage({
     type: MessageType.GENERIC,
     failure: true,
     content: `Failed to initialize the following MCPs:\n${failed.map(f => `- ${f.name}: ${f.reason}`).join('\n')}`,

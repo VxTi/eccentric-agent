@@ -1,6 +1,6 @@
 import { useEffect, useState, useTransition } from 'react';
 import {
-  AgentEvents,
+  AgentInstanceEvent,
   makeErrorMessage,
   type DisabledMcpConfig,
   type McpInitFailure,
@@ -79,21 +79,24 @@ export function useMcpEntries(): {
   entries: McpServerEntry[];
   loading: boolean;
 } {
-  const { agent } = useAgent();
+  const { instance } = useAgent();
   const [entries, setEntries] = useState<McpServerEntry[]>([]);
   const [loading, startTransition] = useTransition();
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
+    const controller = new AbortController();
     const bump = (): void => setVersion(v => v + 1);
-    agent.on(AgentEvents.MCPS_LOADED, bump);
-    return () => {
-      agent.off(AgentEvents.MCPS_LOADED, bump);
-    };
-  }, [agent]);
+    instance.listen(
+      AgentInstanceEvent.MCP_SERVERS_LOADED,
+      bump,
+      controller.signal
+    );
+    return () => controller.abort();
+  }, [instance]);
 
   useEffect(() => {
-    const { servers, failures, disabled } = agent.mcpRegistry;
+    const { servers, failures, disabled } = instance.mcpRegistry;
 
     setEntries([
       ...servers.map(
@@ -126,7 +129,7 @@ export function useMcpEntries(): {
     let cancelled = false;
 
     startTransition(() => {
-      void buildMcpEntries(agent.mcpRegistry, listMcpServerTools).then(
+      void buildMcpEntries(instance.mcpRegistry, listMcpServerTools).then(
         built => {
           if (cancelled) return;
 
@@ -138,7 +141,7 @@ export function useMcpEntries(): {
     return () => {
       cancelled = true;
     };
-  }, [agent, version]);
+  }, [instance, version]);
 
   return { entries, loading };
 }
