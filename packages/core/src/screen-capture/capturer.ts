@@ -20,7 +20,9 @@ export async function captureScreen(
   const platform = getPlatform();
   const capturer = createScreenCapturer(platform);
   if (!capturer.hasValue()) {
-    return Result.Error(unsupportedPlatformMessage(platform));
+    return Result.Error(
+      `Screen capture is not supported on this platform (${platform}).`
+    );
   }
 
   return capturer.value().capture(target);
@@ -39,8 +41,4 @@ function createScreenCapturer(platform: Platform): Optional<ScreenCapturer> {
         return undefined;
     }
   });
-}
-
-function unsupportedPlatformMessage(platform: Platform): string {
-  return `Screen capture is not supported on this platform (${platform}).`;
 }
