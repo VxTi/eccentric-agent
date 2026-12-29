@@ -155,10 +155,13 @@ export class TurnRunner {
     const leadWith = (state: 'running' | 'requires_action'): void => {
       if (isNotNil(leadState)) return;
       leadState = state;
+      // Caught here, not just at the `finally` await: a turn whose agent
+      // never unblocks never reaches that await, and an uncaught lead
+      // rejection would surface as an unhandled rejection.
       leadWrite = Promise.all([
         track(sink.notifyState(session.id, { state })),
         track(sink.notifyUserMessage(session.id, promptMessageId, prompt.text)),
-      ]);
+      ]).catch(() => undefined);
     };
 
     const forwardState: ForwardMessageState = {
@@ -350,7 +353,7 @@ export class TurnRunner {
       // A turn with no forwarded activity never triggered the lead; a failed
       // lead write was already logged by `track`.
       leadWith('running');
-      await leadWrite.catch(() => undefined);
+      await leadWrite;
       // Await in-flight updates so they reach the client before the idle
       // report, in emission order.
       await Promise.allSettled([...pendingNotifications]);

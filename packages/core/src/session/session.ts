@@ -20,6 +20,14 @@ export class Session {
   constructor({ lifetimeController, sessionId }: SessionProps) {
     this.id = createSessionId(sessionId);
     this.lifetimeController = lifetimeController ?? new AbortController();
+    // Teardown ends the session's work: turns still queued or running when
+    // the lifetime signal aborts are interrupted, exactly as `session/cancel`
+    // interrupts them, so no turn outlives its session.
+    this.lifetimeController.signal.addEventListener(
+      'abort',
+      () => this.interruptTurns(),
+      { once: true }
+    );
   }
 
   /** Whether a turn is queued or running; queued turns have not started, so
