@@ -1,6 +1,6 @@
 import { isNotNil } from '@vxti/typed';
 import type { IAgent } from '../../agent-base';
-import type { NotifierChannel } from '../../events/notifier';
+import type { Channel } from '../../events/channel-registry';
 import type { ToolChannelParams } from '../common';
 import {
   type DeferredTask,
@@ -112,7 +112,7 @@ function tick(): Promise<void> {
 function run(
   agent: IAgent,
   tasks: Task[],
-  runChannel: NotifierChannel<ToolChannelParams> = channel,
+  runChannel: Channel<ToolChannelParams> = channel,
   signal: AbortSignal = new AbortController().signal
 ): Promise<HandleResult> {
   return Promise.resolve(

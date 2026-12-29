@@ -1,7 +1,7 @@
 import type { ModelMessage } from 'ai';
 import { vi } from 'vitest';
 import { ContextStore } from '../context-store';
-import { NotifierChannel } from '../events/notifier';
+import { Channel } from '../events/channel-registry';
 import { MessageType, type ToolCallMessage } from '@eccentric-agent/utils';
 
 export function toolMessage(
@@ -168,8 +168,8 @@ export function mockNotifierChannel<T>(
     channelId: string;
     notifier: (arg: T) => unknown;
   }> = {}
-): NotifierChannel<T> {
-  return new NotifierChannel<T>(
+): Channel<T> {
+  return new Channel<T>(
     updates.channelId ?? 'mock-notifier-channel',
     updates.notifier ?? vi.fn()
   );

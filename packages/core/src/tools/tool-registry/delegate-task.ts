@@ -1,6 +1,6 @@
 import type { IAgent } from '../../agent-base';
 import type { ToolChannelParams, ToolHostContext } from '../../tools/common';
-import type { NotifierChannel } from '../../events';
+import type { Channel } from '../../events';
 import { isEmptyArray, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
 import {
@@ -335,7 +335,7 @@ interface TaskAgentRun {
   title: string;
   parent: IAgent;
   host: ToolHostContext;
-  channel: NotifierChannel<ToolChannelParams>;
+  channel: Channel<ToolChannelParams>;
   signal: AbortSignal;
   complexity: TaskComplexity | undefined;
   skills: SkillName[] | undefined;

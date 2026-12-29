@@ -5,7 +5,7 @@ import type { ModelDefinition } from './models';
 import type { SomeTool } from './tools/tool-definition';
 import type { SkillName } from './skills/model';
 import {
-  type NotifierChannel,
+  type Channel,
   type SubagentStateChangeEventDetails,
   type StepUsage,
   SubagentState,
@@ -57,7 +57,7 @@ const GOAL_TOOL_STOP_CONDITION = hasToolCall(PRIMARY_GOAL_TOOL_NAME);
 export interface SubAgentProps {
   parent: IAgent;
   host: ToolHostContext;
-  channel: NotifierChannel<ToolChannelParams>;
+  channel: Channel<ToolChannelParams>;
   goal: string;
   title: string;
   /** The delegating tool call's lifecycle signal: aborted when the turn that
@@ -84,12 +84,7 @@ export interface SubAgentProps {
   cwd: string;
 }
 
-export interface SubAgentContract extends IAgent {
-  readonly parentSessionId: SessionId;
-  run(): Promise<Result<string, Error>>;
-}
-
-export class SubAgent extends AbstractAgent implements SubAgentContract {
+export class SubAgent extends AbstractAgent implements IAgent {
   private goalAccomplished = false;
   private result: string | undefined;
 
@@ -103,7 +98,7 @@ export class SubAgent extends AbstractAgent implements SubAgentContract {
   private readonly title: string;
   private readonly parent: IAgent;
   private readonly host: ToolHostContext;
-  private readonly channel: NotifierChannel<ToolChannelParams>;
+  private readonly channel: Channel<ToolChannelParams>;
   private readonly complexity: TaskComplexity | undefined;
   private readonly tools: SomeTool[];
   /** The delegating tool call's lifecycle signal: aborted when the turn that
@@ -441,8 +436,14 @@ export class SubAgent extends AbstractAgent implements SubAgentContract {
         const toolCallId = uuid();
         const channel = this.notifier.subscribe<ToolChannelParams>(
           toolCallId,
-          notice =>
-            emitToolCallMessage(this, tool, { input, toolCallId }, notice)
+          payload =>
+            emitToolCallMessage({
+              agent: this,
+              tool,
+              input,
+              toolCallId,
+              payload,
+            })
         );
 
         try {

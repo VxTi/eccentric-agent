@@ -20,7 +20,7 @@ import {
   createSessionEventEmitter,
 } from './session';
 import type { StreamMessageDelta } from './stream-blocks';
-import { Notifier, type ReasoningText } from './events';
+import { ChannelRegistry, type ReasoningText } from './events';
 import { TaskList } from './tasks';
 import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
@@ -143,7 +143,7 @@ export interface IAgent {
   readonly context: ContextStore;
   readonly memory: AgentMemory;
   readonly taskList: TaskList;
-  readonly notifier: Notifier;
+  readonly notifier: ChannelRegistry;
   readonly toolset: ToolSet;
   readonly onStatusReport: StatusReportHook | undefined;
   get autoApprove(): boolean;
@@ -214,7 +214,7 @@ export abstract class AbstractAgent
     StatusFlag.NONE
   );
 
-  public readonly notifier: Notifier;
+  public readonly notifier: ChannelRegistry;
   public readonly eventEmitter: SessionEventEmitter;
   public readonly logger: ILogger;
   public readonly session: Session;
@@ -240,7 +240,7 @@ export abstract class AbstractAgent
     this._systemPrompt = systemPrompt;
     this._taskList = new TaskList();
     this._context = new ContextStore(cwd);
-    this.notifier = new Notifier();
+    this.notifier = new ChannelRegistry();
     this._toolset = toolset;
     this._config = {
       reasoningEffort: ReasoningEffort.MEDIUM,

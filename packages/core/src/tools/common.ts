@@ -8,11 +8,7 @@ import type {
   ErrorResult,
 } from '@eccentric-agent/utils';
 import type { IAgent } from '../agent-base';
-import type {
-  NotifierChannel,
-  SelectedInputOption,
-  UserInputRequest,
-} from '../events';
+import type { Channel, SelectedInputOption, UserInputRequest } from '../events';
 import type { LanguageServer } from '../lsp';
 import type { McpServerConfig } from '../mcp';
 import type { SessionId } from '../session';
@@ -126,6 +122,6 @@ export interface ToolHostContext {
 export interface ToolContext {
   readonly agent: IAgent;
   readonly host: ToolHostContext;
-  readonly channel: NotifierChannel<ToolChannelParams>;
+  readonly channel: Channel<ToolChannelParams>;
   readonly signal: AbortSignal;
 }

@@ -2,7 +2,11 @@ import type { ToolSet } from 'ai';
 import * as z from 'zod';
 import { type Modality } from '../models/types';
 import { Result, optional } from '@eccentric-agent/utils';
-import { Notifier, type NotifierChannel } from '../events/notifier';
+import {
+  ChannelRegistry,
+  type Channel,
+  type ChannelNotifierFn,
+} from '../events/channel-registry';
 import type { LanguageServer } from '../lsp/server';
 import type { Session } from '../session';
 import { mockAgent } from './agent-fixtures';
@@ -19,7 +23,7 @@ import {
 } from '../tools/tool-definition';
 
 /** Notifier whose `subscribe` also records every subscribed message. */
-export class RecordingNotifier extends Notifier {
+export class RecordingNotifier extends ChannelRegistry {
   public readonly messages: unknown[] = [];
 
   constructor() {
@@ -28,11 +32,11 @@ export class RecordingNotifier extends Notifier {
 
   public override subscribe<T>(
     channelId: string,
-    cb: (message: T) => void
-  ): NotifierChannel<T> {
-    return super.subscribe(channelId, (message: T) => {
+    cb: ChannelNotifierFn<T>
+  ): Channel<T> {
+    return super.subscribe(channelId, (message: T, channel: Channel<T>) => {
       this.messages.push(message);
-      cb(message);
+      cb(message, channel);
     });
   }
 }

@@ -5,7 +5,7 @@ import {
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
 import type { AbstractAgent } from './agent-base';
-import type { NotifierChannel } from './events/notifier';
+import type { Channel } from './events/channel-registry';
 import {
   type AgentMessagePayload,
   type AgentReasoningDeltaEvent,
@@ -161,7 +161,7 @@ const DELEGATE_CHANNEL_ID = 'delegate-call-1';
 
 /** A channel shaped like the delegating tool's, recording what reaches it. */
 function recordingDelegateChannel(): {
-  channel: NotifierChannel<ToolChannelParams>;
+  channel: Channel<ToolChannelParams>;
   forwarded: ToolChannelParams[];
 } {
   const forwarded: ToolChannelParams[] = [];

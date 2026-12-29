@@ -84,7 +84,7 @@ in core:
 - *Identity*: `AgentBase` requires a `sessionId` (public getter) and is itself a
   `SessionRef` (`{ readonly sessionId: SessionId }`, from `session.ts`). Every global
   (process-wide `eventTarget`) event emitted on an agent's behalf carries the id —
-  `REQUEST_VIEW` is the exception (UI-global). `NotifierChannel` carries the owning
+  `REQUEST_VIEW` is the exception (UI-global). `Channel` carries the owning
   `session: SessionRef` (`Notifier(session)` stamps subscribed channels); emitter
   helpers take a `SessionRef` explicitly, never read it from a global — call sites
   pass `this` (agents) or `channel.session` (tool code). `INPUT_RESPONSE`

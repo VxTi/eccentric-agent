@@ -123,23 +123,30 @@ export function makeToolSet(
  *  consume and emits it for the executing agent's session. Shared between the
  *  primary agent's toolset and sub-agents so both produce identical messages;
  *  a sub-agent's calls carry the child session id. */
-export function emitToolCallMessage(
-  agent: IAgent,
-  tool: SomeTool,
-  call: { input: unknown; toolCallId: string },
-  message: ToolChannelParams
-): void {
+export function emitToolCallMessage({
+  agent,
+  tool,
+  input,
+  toolCallId,
+  payload,
+}: {
+  agent: IAgent;
+  tool: SomeTool;
+  input: unknown;
+  toolCallId: string;
+  payload: ToolChannelParams;
+}): void {
   agent.events.emitMessage({
-    ...message,
+    ...payload,
     type: MessageType.TOOL_CALL,
     // Mark every message from a tool channel so the UI can collapse
     // consecutive completed tool calls into a single line.
     toolCallId: tool.internalName,
-    content: message.content.trim(),
-    id: call.toolCallId,
+    content: payload.content.trim(),
+    id: toolCallId,
     // Protocol surfaces (ACP rawInput) mirror the arguments on every
     // lifecycle message; never reaches the model context.
-    input: toRawValue(call.input),
+    input: toRawValue(input),
   });
 }
 
@@ -233,10 +240,10 @@ function makeTool(tool: SomeTool, agent: IAgent, host: ToolHostContext): Tool {
       // covers executions outside a stream, e.g. during teardown.
       const toolCallId = uuid();
 
-      const channel = notifier.subscribe(
+      const channel = notifier.subscribe<ToolChannelParams>(
         toolCallId,
-        (message: ToolChannelParams) =>
-          emitToolCallMessage(agent, tool, { input, toolCallId }, message)
+        payload =>
+          emitToolCallMessage({ agent, tool, input, toolCallId, payload })
       );
 
       // Safety net for a stale toolset reused after a model switch: the
