@@ -28,7 +28,7 @@ describe('use_skill', () => {
     });
     expect(Object.keys(result.data?.data ?? {})).toEqual(['skill']);
     const skill = agent.getSkillByName('caveman');
-    if (!skill.hasValue()) throw new Error('expected the skill to be loaded');
+    expect.assert(skill.hasValue(), 'expected the skill to be loaded');
     expect(skill.value().active).toBe(true);
   });
 

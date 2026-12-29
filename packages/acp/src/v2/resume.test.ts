@@ -11,8 +11,8 @@ import {
   ToolSelectionOption,
 } from '@eccentric-agent/core';
 import {
-  type MockAgent,
   type MockAgentProps,
+  requireMock,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
 import { describe, expect, it, vi } from 'vitest';
@@ -126,12 +126,6 @@ function approvalRequest(
       { label: 'Deny', value: ToolSelectionOption.DENY },
     ],
   };
-}
-
-function requireMock(mocks: MockAgent[]): MockAgent {
-  const mock = mocks[0];
-  if (!mock) throw new Error('mock agent was not created');
-  return mock;
 }
 
 function configOptionOf(

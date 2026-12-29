@@ -28,8 +28,7 @@ describe('read_file', () => {
       input: { filePath },
       toolContext,
     });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    expect.assert(result.ok);
 
     const parsed = parseNumberedLines(result.data.data.content);
     // A trailing newline terminates the last line; it opens no phantom row of
@@ -43,9 +42,7 @@ describe('read_file', () => {
       toolContext,
     });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-
+    expect.assert(result.ok);
     const parsed = parseNumberedLines(result.data.data.content);
     expect(parsed).toEqual([
       [4, 'line 4'],
@@ -126,7 +123,7 @@ describe('read_file', () => {
       input: { filePath, selection: { fromLineNumber: 4, lineCount: 3 } },
       toolContext,
     });
-    if (!readResult.ok) throw new Error('read_file failed');
+    expect.assert(readResult.ok, 'read_file failed');
 
     const lineNrs = parseNumberedLines(readResult.data.data.content);
     expect.assert(hasArrayLengthAtLeast(lineNrs, 2));
@@ -144,8 +141,7 @@ describe('read_file', () => {
       },
       toolContext,
     });
-    expect(replaceResult.ok).toBe(true);
-    if (!replaceResult.ok) return;
+    expect.assert(replaceResult.ok);
     // The exact match pins the edit to the seen content itself.
     expect(replaceResult.data.data.startLine).toBe(labeledLine);
     expect(replaceResult.data.data.matchKind).toBe('exact');
@@ -182,8 +178,8 @@ describe('read_file', () => {
       toolContext,
     });
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    expect.assert(result.ok);
+
     expect(result.data.data.content).toBe('a.txt\nb.txt\nsub/');
   });
 

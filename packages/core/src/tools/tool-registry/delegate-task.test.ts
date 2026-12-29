@@ -1,3 +1,4 @@
+import { isNotNil } from '@vxti/typed';
 import type { IAgent } from '../../agent-base';
 import type { NotifierChannel } from '../../events/notifier';
 import type { ToolChannelParams } from '../tool-definition';
@@ -125,7 +126,7 @@ function run(
 /** Resolves the agent started for `name`, Ok or Error. */
 function complete(name: string, ok = true): void {
   const resolve = subAgentMock.resolvers.get(name);
-  if (!resolve) throw new Error(`no agent was started for "${name}"`);
+  expect.assert(isNotNil(resolve), `no agent was started for "${name}"`);
   resolve(
     ok ? Result.Ok(`done:${name}`) : Result.Error(new Error(`fail:${name}`))
   );

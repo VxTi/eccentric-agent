@@ -36,7 +36,7 @@ function frame(body: string): Buffer {
 
 function parseJsonRpcMessage(message: unknown): JsonRpcMessage {
   const parsed = jsonRpcMessageSchema.safeParse(message);
-  if (!parsed.success) throw new Error('not a JSON-RPC message');
+  expect.assert(parsed.success, 'not a JSON-RPC message');
   return parsed.data;
 }
 

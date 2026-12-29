@@ -13,8 +13,8 @@ import {
   type SessionId,
 } from '@eccentric-agent/core';
 import {
-  type MockAgent,
   type MockAgentProps,
+  requireMock,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
 import { describe, expect, it, vi } from 'vitest';
@@ -87,12 +87,6 @@ function optionsRequest(
     ],
     ...updates,
   };
-}
-
-function requireMock(mocks: MockAgent[]): MockAgent {
-  const mock = mocks[0];
-  if (!mock) throw new Error('mock agent was not created');
-  return mock;
 }
 
 /** The agent only sends form elicitations; the union type just does not know. */

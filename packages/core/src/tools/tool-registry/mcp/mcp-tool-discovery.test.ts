@@ -51,7 +51,7 @@ async function handle(
   toolContext: ToolContext
 ) {
   const result = await discoverMcpTool.handle({ input, toolContext });
-  if (!result.ok) throw new Error(result.error);
+  expect.assert(result.ok);
   return result.data.data;
 }
 

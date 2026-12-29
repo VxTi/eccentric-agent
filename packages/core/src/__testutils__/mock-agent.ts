@@ -4,6 +4,7 @@ import {
   type Message,
   MessageType,
 } from '@eccentric-agent/utils';
+import { isNotNil } from '@vxti/typed';
 import { Agent } from '../agent';
 import { AgentEvents, ConfigKey, type IAgent, StatusFlag } from '../agent-base';
 import {
@@ -24,6 +25,7 @@ import type { ToolSelectionOption } from '../tools';
 // Deep import: this fixture is itself part of vi.mock module graphs, so it
 // must not pull the whole __testutils__ barrel in.
 import { mockSession } from './session-fixtures';
+import { expect } from 'vitest';
 
 /** One CONTEXT_USAGE event the mock emits while a turn runs. */
 export interface EmittedUsage {
@@ -471,4 +473,10 @@ async function runMockSubagent(
         ? SubagentStopReason.ERROR
         : SubagentStopReason.END_TURN,
   });
+}
+
+export function requireMock(mocks: MockAgent[]): MockAgent {
+  const mock = mocks[0];
+  expect.assert(isNotNil(mock), 'mock agent was not created');
+  return mock;
 }

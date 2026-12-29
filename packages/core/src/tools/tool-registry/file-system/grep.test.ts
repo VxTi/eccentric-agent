@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, type Mock } from 'vitest';
-// Deep import: keeps the __testutils__ barrel (agent/emitters chain) out of
-// this file's module graph.
 import { mockToolContext } from '../../../__testutils__/tool-fixtures';
 import { type IAgent } from '../../../agent-base';
 import { grep } from './grep';

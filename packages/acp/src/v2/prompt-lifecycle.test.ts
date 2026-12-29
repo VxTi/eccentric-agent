@@ -1,17 +1,11 @@
 import { type UpdateSessionNotification } from '@agentclientprotocol/sdk/experimental/v2';
 import { type SessionId, ToolSelectionOption } from '@eccentric-agent/core';
-import { type MockAgent } from '@eccentric-agent/core/__testutils__/mock-agent';
+import { requireMock } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
 import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
 import { initializeV2, newSession } from '../__testutils__';
 
 const scriptedMock = { script: ['Hello', ', ', 'world'] };
-
-function requireMock(mocks: MockAgent[]): MockAgent {
-  const mock = mocks[0];
-  if (!mock) throw new Error('mock agent was not created');
-  return mock;
-}
 
 type StateUpdateUpdate = Extract<
   UpdateSessionNotification['update'],

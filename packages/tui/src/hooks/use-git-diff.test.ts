@@ -49,7 +49,7 @@ function mockGit(overrides: {
 
 async function collect(cwd: string): Promise<GitDiffEntry[]> {
   const result = await buildDiffEntries(cwd, SIGNAL);
-  if (!result.hasValue()) throw new Error('expected git diff success');
+  expect.assert(result.hasValue(), 'expected git diff success');
   return result.value();
 }
 
@@ -141,7 +141,7 @@ describe('buildDiffEntries', () => {
     }
 
     const result = await pending;
-    if (!result.hasValue()) throw new Error('expected git diff success');
+    expect.assert(result.hasValue(), 'expected git diff success');
     expect(result.value().map(entry => entry.filePath)).toEqual([
       'one.txt',
       'two.txt',

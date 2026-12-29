@@ -115,7 +115,7 @@ describe('promptUserOptions', () => {
       )
     );
 
-    if (!result.ok) throw new Error('expected a successful handle result');
+    expect.assert(result.ok, 'expected a successful handle result');
     expect(result.data.data).toEqual({
       selectedOptions: [
         { selectedId: 'free-text', selectedLabel: 'use `pnpm` here' },

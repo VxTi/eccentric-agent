@@ -20,8 +20,8 @@ import {
 } from '@eccentric-agent/utils';
 import { makeSkill } from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import {
-  type MockAgent,
   type MockAgentProps,
+  requireMock,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { mockFs } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
@@ -139,12 +139,6 @@ function approvalRequest(
       { label: 'Deny', value: ToolSelectionOption.DENY },
     ],
   };
-}
-
-function requireMock(mocks: MockAgent[]): MockAgent {
-  const mock = mocks[0];
-  if (!mock) throw new Error('mock agent was not created');
-  return mock;
 }
 
 function unsupportedBlock(type: 'image' | 'audio' | 'resource'): ContentBlock {

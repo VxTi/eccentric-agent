@@ -25,7 +25,7 @@ function renderProgress(
   return Promise.resolve(
     updateTaskList.handle({ input: { updates }, toolContext })
   ).then(result => {
-    if (!result.ok) throw new Error('expected a successful handle result');
+    expect.assert(result.ok, 'expected a successful handle result');
 
     return updateTaskList.outputToString({
       output: result.data.data,
