@@ -1,5 +1,6 @@
 import type { Closable, Fn } from '@eccentric-agent/utils';
 import type { AcpClient } from './acp-client';
+import { ChildSessionRegistry } from './sub-agents/child-session-registry';
 import type { ElicitationCapability } from './types';
 import {
   createAgentInstance,
@@ -11,7 +12,6 @@ import {
 } from '@eccentric-agent/core';
 import { isNotNil, type Nullable } from '@vxti/typed';
 import { SessionPromptRegistry } from './prompt-registry';
-import { ChildSessionRegistry } from './subagents';
 
 export interface EngineConnection extends Closable {}
 
@@ -42,9 +42,9 @@ export class AgentEngine {
   private onConnectionAbort?: Nullable<Fn>;
   private _elicitationCapability?: ElicitationCapability;
 
-  constructor(params: AgentEngineParams = {}) {
+  constructor({ agentInstanceFactory }: AgentEngineParams = {}) {
     this.sessions = new SessionManager(
-      params.agentInstanceFactory ?? createAgentInstance
+      agentInstanceFactory ?? createAgentInstance
     );
   }
 

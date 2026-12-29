@@ -26,9 +26,9 @@ import {
   type PermissionPayloadBuilder,
 } from './input-requests';
 import {
-  createSubagentForwarder,
   type ChildSessionRegistry,
-} from './subagents';
+  createSubagentForwarder,
+} from './sub-agents';
 import { AcpStopReason, type ElicitationCapability } from './types';
 import {
   type ForwardMessageState,

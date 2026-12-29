@@ -1,55 +1,24 @@
 import {
-  type StreamMessageDelta,
   type Session,
+  type SessionId,
+  type StreamMessageDelta,
   SubagentState,
   type SubagentStateChangeEventDetails,
   SubagentStopReason,
-  type SessionId,
 } from '@eccentric-agent/core';
 import type { Message } from '@eccentric-agent/utils';
-import { isNil, isNotNil } from '@vxti/typed';
-import { AcpStopReason } from './types';
+import { isNil } from '@vxti/typed';
+import { type ChildSessionRegistry } from './child-session-registry';
+import { AcpStopReason } from '../types';
 import {
   type DelegateToolCall,
-  forwardMessage,
   type ForwardMessageState,
   type SessionStateSnapshot,
   type SubagentAnnouncement,
-  takeUnseenSuffix,
   type UpdateSink,
-} from './update-sink';
-
-/** Connection-lifetime registry of announced child sessions, grouped by the
- *  parent that announced them: the ACP handlers answer requests that name a
- *  child as their version prescribes, and `session/close` drops the closed
- *  parent's entries so its forgotten children stop answering as children. */
-export class ChildSessionRegistry {
-  private readonly _childrenByParent = new Map<SessionId, Set<SessionId>>();
-
-  public register(parentSessionId: SessionId, childSessionId: SessionId): void {
-    const children = this._childrenByParent.get(parentSessionId);
-    if (isNotNil(children)) {
-      children.add(childSessionId);
-      return;
-    }
-    this._childrenByParent.set(parentSessionId, new Set([childSessionId]));
-  }
-
-  public isChildSession(sessionId: SessionId): boolean {
-    return this._childrenByParent
-      .values()
-      .some(children => children.has(sessionId));
-  }
-
-  /** Forgets every child of `parentSessionId` — the `session/close` sweep. */
-  public removeParent(parentSessionId: SessionId): void {
-    this._childrenByParent.delete(parentSessionId);
-  }
-
-  public clear(): void {
-    this._childrenByParent.clear();
-  }
-}
+  forwardMessage,
+  takeUnseenSuffix,
+} from '../update-sink';
 
 /** Everything the child-session forwarder needs: it presents each delegated
  *  task as its own child session under `session` (the parent). `childSessions`

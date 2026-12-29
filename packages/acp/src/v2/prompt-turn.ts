@@ -3,7 +3,7 @@ import type {
   SessionPromptAcknowledgment,
   SessionPromptRegistry,
 } from '../common/prompt-registry';
-import type { ChildSessionRegistry } from '../common/subagents';
+import { ChildSessionRegistry }          from '../common/sub-agents/child-session-registry';
 import type { ElicitationCapability } from '../common/types';
 import type { v2 } from '../acp';
 import { type AgentInstance } from '@eccentric-agent/core';

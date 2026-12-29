@@ -1,5 +1,5 @@
 import type { SessionPromptRegistry } from './prompt-registry';
-import type { ChildSessionRegistry } from './subagents';
+import { ChildSessionRegistry }       from './sub-agents/child-session-registry';
 import { v2 } from '../acp';
 import {
   AgentEvents,
