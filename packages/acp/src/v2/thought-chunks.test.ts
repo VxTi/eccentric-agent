@@ -1,50 +1,11 @@
 import {
-  client,
   type ClientContext,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import type { SessionId } from '@eccentric-agent/core';
-import {
-  mockAgent,
-  mockAgentInstance,
-} from '@eccentric-agent/core/__testutils__/agent-fixtures';
-import {
-  type MockAgent,
-  type MockAgentProps,
-} from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
-import { AcpV2 } from './acp';
-import { connectOverPipe, initializeV2, newSession } from '../__testutils__';
-
-interface Harness {
-  agent: ClientContext;
-  updates: UpdateSessionNotification[];
-  mocks: MockAgent[];
-  close: () => void;
-}
-
-function makeHarness(configs: MockAgentProps[]): Harness {
-  const mocks: MockAgent[] = [];
-  const acp = new AcpV2({
-    agentFactory: factoryProps => {
-      const mock = mockAgent({
-        ...factoryProps,
-        ...configs[mocks.length],
-      });
-      mocks.push(mock);
-      return mockAgentInstance(mock);
-    },
-  });
-
-  const updates: UpdateSessionNotification[] = [];
-  const clientApp = client({ name: 'test-client' });
-  clientApp.onNotification('session/update', ctx => {
-    updates.push(ctx.params);
-  });
-
-  const pipe = connectOverPipe(acp, clientApp);
-  return { agent: pipe.connection.agent, updates, mocks, close: pipe.close };
-}
+import { initializeV2, newSession } from '../__testutils__';
+import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
 
 type StateUpdateUpdate = Extract<
   UpdateSessionNotification['update'],
@@ -122,16 +83,18 @@ function messageChunksOf(
 
 describe('ACP agent_thought_chunk streaming', () => {
   it('maps accumulated reasoning to incremental thought chunks with a distinct message id', async () => {
-    const { agent, updates, close } = makeHarness([
-      {
-        reasoning: [
-          { id: 'r1', content: 'a' },
-          { id: 'r1', content: 'ab' },
-          { id: 'r1', content: 'abc' },
-        ],
-        script: ['Hello', ', ', 'world'],
-      },
-    ]);
+    const { agent, updates, close } = makeAcpV2Harness({
+      sessionConfigs: [
+        {
+          reasoning: [
+            { id: 'r1', content: 'a' },
+            { id: 'r1', content: 'ab' },
+            { id: 'r1', content: 'abc' },
+          ],
+          script: ['Hello', ', ', 'world'],
+        },
+      ],
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -164,18 +127,20 @@ describe('ACP agent_thought_chunk streaming', () => {
   });
 
   it('resets the thought diff tracking when a reasoning block ends', async () => {
-    const { agent, updates, close } = makeHarness([
-      {
-        // A second block restarts from empty text; without the reset its
-        // chunks would be suppressed as already-forwarded suffixes.
-        reasoning: [
-          { id: 'r1', content: 'a' },
-          { id: 'r1', content: 'ab' },
-          { id: 'r2', content: 'a' },
-          { id: 'r2', content: 'ab' },
-        ],
-      },
-    ]);
+    const { agent, updates, close } = makeAcpV2Harness({
+      sessionConfigs: [
+        {
+          // A second block restarts from empty text; without the reset its
+          // chunks would be suppressed as already-forwarded suffixes.
+          reasoning: [
+            { id: 'r1', content: 'a' },
+            { id: 'r1', content: 'ab' },
+            { id: 'r2', content: 'a' },
+            { id: 'r2', content: 'ab' },
+          ],
+        },
+      ],
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 

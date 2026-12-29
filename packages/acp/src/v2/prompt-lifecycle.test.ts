@@ -1,77 +1,11 @@
-import {
-  client,
-  type ClientContext,
-  type RequestPermissionResponse,
-  type UpdateSessionNotification,
-} from '@agentclientprotocol/sdk/experimental/v2';
+import { type UpdateSessionNotification } from '@agentclientprotocol/sdk/experimental/v2';
 import { type SessionId, ToolSelectionOption } from '@eccentric-agent/core';
-import {
-  mockAgent,
-  mockAgentInstance,
-} from '@eccentric-agent/core/__testutils__/agent-fixtures';
-import {
-  type MockAgent,
-  type MockAgentProps,
-} from '@eccentric-agent/core/__testutils__/mock-agent';
+import { type MockAgent } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
-import { AcpV2 } from './acp';
-import { connectOverPipe, initializeV2, newSession } from '../__testutils__';
+import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
+import { initializeV2, newSession } from '../__testutils__';
 
-interface Harness {
-  acp: AcpV2;
-  agent: ClientContext;
-  updates: UpdateSessionNotification[];
-  mocks: MockAgent[];
-  elicitationRequests: unknown[];
-  permissionRequests: unknown[];
-  close: () => void;
-}
-
-function makeHarness(
-  configureMock: (mock: MockAgentProps) => MockAgentProps = mock => ({
-    ...mock,
-    script: ['Hello', ', ', 'world'],
-  })
-): Harness {
-  const mocks: MockAgent[] = [];
-  const acp = new AcpV2({
-    agentFactory: factoryProps => {
-      const mock = mockAgent(configureMock(factoryProps));
-      mocks.push(mock);
-      return mockAgentInstance(mock);
-    },
-  });
-
-  const updates: UpdateSessionNotification[] = [];
-  const clientApp = client({ name: 'test-client' });
-  clientApp.onNotification('session/update', ctx => {
-    updates.push(ctx.params);
-  });
-  const elicitationRequests: unknown[] = [];
-  clientApp.onRequest('elicitation/create', ctx => {
-    elicitationRequests.push(ctx.params);
-    return { action: 'cancel' };
-  });
-  const permissionRequests: unknown[] = [];
-  const cancelledPermission: RequestPermissionResponse = {
-    outcome: { outcome: 'cancelled' },
-  };
-  clientApp.onRequest('session/request_permission', ctx => {
-    permissionRequests.push(ctx.params);
-    return cancelledPermission;
-  });
-
-  const pipe = connectOverPipe(acp, clientApp);
-  return {
-    acp,
-    agent: pipe.connection.agent,
-    updates,
-    mocks,
-    elicitationRequests,
-    permissionRequests,
-    close: pipe.close,
-  };
-}
+const scriptedMock = { script: ['Hello', ', ', 'world'] };
 
 function requireMock(mocks: MockAgent[]): MockAgent {
   const mock = mocks[0];
@@ -147,10 +81,7 @@ async function awaitTurnEnd(
 
 describe('ACP prompt lifecycle', () => {
   it('resolves the insertion ack while the turn is still running', async () => {
-    const { agent, mocks, close } = makeHarness(mock => ({
-      ...mock,
-      hold: true,
-    }));
+    const { agent, mocks, close } = makeAcpV2Harness({ mock: { hold: true } });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -167,7 +98,7 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('reports the inserted prompt as a user_message upsert carrying the response messageId', async () => {
-    const { agent, updates, close } = makeHarness();
+    const { agent, updates, close } = makeAcpV2Harness({ mock: scriptedMock });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -188,7 +119,7 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('emits running before the user message and idle after the streamed updates', async () => {
-    const { agent, updates, close } = makeHarness();
+    const { agent, updates, close } = makeAcpV2Harness({ mock: scriptedMock });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -212,10 +143,9 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('reports idle with stopReason cancelled after a cancelled turn', async () => {
-    const { agent, mocks, updates, close } = makeHarness(mock => ({
-      ...mock,
-      hold: true,
-    }));
+    const { agent, mocks, updates, close } = makeAcpV2Harness({
+      mock: { hold: true },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
@@ -238,10 +168,9 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('reports a failed turn as idle with the error stop reason after the insertion ack', async () => {
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      failure: 'model exploded',
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { failure: 'model exploded' },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -262,10 +191,9 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('holds a prompt behind a busy session and inserts it when the running turn reports idle', async () => {
-    const { agent, mocks, updates, close } = makeHarness(mock => ({
-      ...mock,
-      hold: true,
-    }));
+    const { agent, mocks, updates, close } = makeAcpV2Harness({
+      mock: { hold: true },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
@@ -300,10 +228,7 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('answers a queued prompt with -32800 when the session is cancelled before its insertion', async () => {
-    const { agent, mocks, close } = makeHarness(mock => ({
-      ...mock,
-      hold: true,
-    }));
+    const { agent, mocks, close } = makeAcpV2Harness({ mock: { hold: true } });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
@@ -328,10 +253,7 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('answers a queued prompt when the connection closes before its insertion', async () => {
-    const { agent, mocks, close } = makeHarness(mock => ({
-      ...mock,
-      hold: true,
-    }));
+    const { agent, mocks, close } = makeAcpV2Harness({ mock: { hold: true } });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
@@ -358,10 +280,9 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('holds a prompt sent while a cancellation is in progress and inserts it after the cancelled work reports idle', async () => {
-    const { agent, mocks, updates, close } = makeHarness(mock => ({
-      ...mock,
-      hold: true,
-    }));
+    const { agent, mocks, updates, close } = makeAcpV2Harness({
+      mock: { hold: true },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
@@ -405,7 +326,9 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('reports the same lifecycle for a locally handled slash command', async () => {
-    const { agent, mocks, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeAcpV2Harness({
+      mock: scriptedMock,
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -431,17 +354,18 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('leads a turn blocked on a permission request with requires_action and reports running when it resumes', async () => {
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      inputRequestAtStart: {
-        title: 'Approval required',
-        toolCallId: 'call-1',
-        options: [
-          { label: 'Approve', value: ToolSelectionOption.ALLOW },
-          { label: 'Deny', value: ToolSelectionOption.DENY },
-        ],
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: {
+        inputRequestAtStart: {
+          title: 'Approval required',
+          toolCallId: 'call-1',
+          options: [
+            { label: 'Approve', value: ToolSelectionOption.ALLOW },
+            { label: 'Deny', value: ToolSelectionOption.DENY },
+          ],
+        },
       },
-    }));
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -460,16 +384,17 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('leads a turn blocked on an elicitation with requires_action and reports running when it resumes', async () => {
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      inputRequestAtStart: {
-        title: 'Choose',
-        options: [
-          { label: 'Door A', value: 'a' },
-          { label: 'Door B', value: 'b' },
-        ],
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: {
+        inputRequestAtStart: {
+          title: 'Choose',
+          options: [
+            { label: 'Door A', value: 'a' },
+            { label: 'Door B', value: 'b' },
+          ],
+        },
       },
-    }));
+    });
     await initializeV2(agent, { elicitation: { form: {} } });
     const sessionId = await newSession(agent);
 
@@ -488,17 +413,18 @@ describe('ACP prompt lifecycle', () => {
   });
 
   it('keeps a turn running when a permission request follows other activity', async () => {
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      inputRequest: {
-        title: 'Approval required',
-        toolCallId: 'call-1',
-        options: [
-          { label: 'Approve', value: ToolSelectionOption.ALLOW },
-          { label: 'Deny', value: ToolSelectionOption.DENY },
-        ],
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: {
+        inputRequest: {
+          title: 'Approval required',
+          toolCallId: 'call-1',
+          options: [
+            { label: 'Approve', value: ToolSelectionOption.ALLOW },
+            { label: 'Deny', value: ToolSelectionOption.DENY },
+          ],
+        },
       },
-    }));
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -518,7 +444,7 @@ describe('ACP prompt lifecycle', () => {
 
 describe('ACP prompt idempotency', () => {
   it('answers a retried idempotency key with the original messageId without submitting twice', async () => {
-    const { agent, mocks, close } = makeHarness();
+    const { agent, mocks, close } = makeAcpV2Harness({ mock: scriptedMock });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
@@ -540,10 +466,7 @@ describe('ACP prompt idempotency', () => {
   });
 
   it('shares the outcome of a held prompt when its idempotency key is retried', async () => {
-    const { agent, mocks, close } = makeHarness(mock => ({
-      ...mock,
-      hold: true,
-    }));
+    const { agent, mocks, close } = makeAcpV2Harness({ mock: { hold: true } });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
@@ -577,7 +500,9 @@ describe('ACP prompt idempotency', () => {
   });
 
   it('treats prompts without an idempotency key as independent submissions', async () => {
-    const { agent, mocks, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeAcpV2Harness({
+      mock: scriptedMock,
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
@@ -598,7 +523,9 @@ describe('ACP prompt idempotency', () => {
   });
 
   it('leaves the idempotency key unused when the prompt is rejected', async () => {
-    const { agent, mocks, updates, close } = makeHarness();
+    const { agent, mocks, updates, close } = makeAcpV2Harness({
+      mock: scriptedMock,
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     const mock = requireMock(mocks);
@@ -625,7 +552,7 @@ describe('ACP prompt idempotency', () => {
 
 describe('ACP user_message chunking', () => {
   it('streams a large prompt as user_message chunks under one messageId', async () => {
-    const { agent, updates, close } = makeHarness();
+    const { agent, updates, close } = makeAcpV2Harness({ mock: scriptedMock });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     const text = 'a'.repeat(10_000);

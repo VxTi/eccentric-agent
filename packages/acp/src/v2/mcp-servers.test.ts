@@ -1,16 +1,8 @@
-import {
-  client,
-  type ClientContext,
-  type McpServer,
-} from '@agentclientprotocol/sdk/experimental/v2';
+import { type McpServer } from '@agentclientprotocol/sdk/experimental/v2';
 import { type SessionMcpServer } from '@eccentric-agent/core';
-import {
-  mockAgent,
-  mockAgentInstance,
-} from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import { describe, expect, it, vi } from 'vitest';
-import { AcpV2 } from './acp';
-import { TEST_CWD, connectOverPipe, initializeV2 } from '../__testutils__';
+import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
+import { TEST_CWD, initializeV2 } from '../__testutils__';
 
 /** What the factory saw and what the instance registry was asked to load. */
 interface RecordedAgent {
@@ -18,23 +10,16 @@ interface RecordedAgent {
   loadCalls: SessionMcpServer[][];
 }
 
-function makeHarness(): {
-  acp: AcpV2;
-  client: ClientContext;
-  recorded: RecordedAgent[];
-  close: () => void;
-} {
+function makeRecordedHarness() {
   const recorded: RecordedAgent[] = [];
-  const acp = new AcpV2({
-    agentFactory: props => {
+  const { agent: client, close } = makeAcpV2Harness({
+    instanceUpdates: props => ({ mcpServers: props.mcpServers }),
+    configureInstance: (instance, props) => {
       const recordedAgent: RecordedAgent = {
         mcpServers: props.mcpServers,
         loadCalls: [],
       };
       recorded.push(recordedAgent);
-      const instance = mockAgentInstance(mockAgent(props), {
-        mcpServers: props.mcpServers,
-      });
       // MCP loading lives on the instance registry now; record the extra
       // servers it is initialized with instead of spawning real processes.
       vi.spyOn(instance.mcpRegistry, 'initialize').mockImplementation(
@@ -47,19 +32,12 @@ function makeHarness(): {
     },
   });
 
-  const pipe = connectOverPipe(acp, client({ name: 'test-client' }));
-
-  return {
-    acp,
-    client: pipe.connection.agent,
-    recorded,
-    close: pipe.close,
-  };
+  return { client, recorded, close };
 }
 
 describe('session/new MCP servers', () => {
   it('maps a stdio server into the factory props and loads it for the session', async () => {
-    const { client, recorded } = makeHarness();
+    const { client, recorded } = makeRecordedHarness();
     await initializeV2(client);
 
     await client.request('session/new', {
@@ -100,7 +78,7 @@ describe('session/new MCP servers', () => {
   });
 
   it('maps an http server with headers into the factory props and loads it for the session', async () => {
-    const { client, recorded } = makeHarness();
+    const { client, recorded } = makeRecordedHarness();
     await initializeV2(client);
 
     await client.request('session/new', {
@@ -140,7 +118,7 @@ describe('session/new MCP servers', () => {
   });
 
   it('rejects an sse server with -32602', async () => {
-    const { client, recorded } = makeHarness();
+    const { client, recorded } = makeRecordedHarness();
     await initializeV2(client);
 
     // v2's schema has no `sse` variant, so the wire payload is typed through
@@ -165,7 +143,7 @@ describe('session/new MCP servers', () => {
   });
 
   it('rejects a stdio server with a relative command with -32602', async () => {
-    const { client, recorded } = makeHarness();
+    const { client, recorded } = makeRecordedHarness();
     await initializeV2(client);
 
     await expect(
@@ -185,7 +163,7 @@ describe('session/new MCP servers', () => {
   });
 
   it('rejects a repeated server name with -32602', async () => {
-    const { client, recorded } = makeHarness();
+    const { client, recorded } = makeRecordedHarness();
     await initializeV2(client);
 
     await expect(
@@ -202,7 +180,7 @@ describe('session/new MCP servers', () => {
   });
 
   it('loads no client servers when the client passes none', async () => {
-    const { client, recorded } = makeHarness();
+    const { client, recorded } = makeRecordedHarness();
     await initializeV2(client);
 
     await client.request('session/new', { cwd: TEST_CWD, mcpServers: [] });
@@ -212,7 +190,7 @@ describe('session/new MCP servers', () => {
   });
 
   it('advertises the stdio and http MCP transports', async () => {
-    const { client } = makeHarness();
+    const { client } = makeRecordedHarness();
 
     const response = await client.request('initialize', {
       protocolVersion: 2,
