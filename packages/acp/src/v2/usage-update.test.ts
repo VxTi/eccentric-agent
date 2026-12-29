@@ -1,102 +1,11 @@
 import {
-  client,
-  type AnyMessage,
-  type ClientApp,
   type ClientContext,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { type Agent } from '@eccentric-agent/core';
-import {
-  FakeAgent,
-  type FakeAgentProps,
-} from '@eccentric-agent/core/__testutils__/fake-agent';
+import { createSessionId, type SessionId } from '@eccentric-agent/core';
 import { describe, expect, it, vi } from 'vitest';
-import { AcpV2 } from './acp';
-
-const TEST_CWD = '/tmp/acp-usage-test-cwd';
-
-interface Harness {
-  agent: ClientContext;
-  updates: UpdateSessionNotification[];
-  fakes: FakeAgent[];
-  close: () => void;
-}
-
-// Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes, so a dropped client could
-// never be simulated.
-function connectOverPipe(
-  acp: AcpV2,
-  clientApp: ClientApp
-): { agent: ClientContext; close: () => void } {
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => clientInputWriter.write(chunk),
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
-  return {
-    agent: connection.agent,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // The agent may already have torn this pipe down.
-      }
-    },
-  };
-}
-
-function makeHarness(configs: FakeAgentProps[]): Harness {
-  const fakes: FakeAgent[] = [];
-  const acp = new AcpV2({
-    agentFactory: factoryProps => {
-      const fake = new FakeAgent({
-        ...factoryProps,
-        ...configs[fakes.length],
-      });
-      fakes.push(fake);
-      return fake as unknown as Agent;
-    },
-  });
-
-  const updates: UpdateSessionNotification[] = [];
-  const clientApp = client({ name: 'test-client' });
-  clientApp.onNotification('session/update', ctx => {
-    updates.push(ctx.params);
-  });
-
-  const pipe = connectOverPipe(acp, clientApp);
-  return { agent: pipe.agent, updates, fakes, close: pipe.close };
-}
-
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-  });
-}
-
-async function newSession(agent: ClientContext): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd: TEST_CWD,
-    mcpServers: [],
-  });
-  return response.sessionId;
-}
+import { initializeV2, newSession } from '../__testutils__';
+import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
 
 type UsageUpdateNotification = UpdateSessionNotification & {
   update: Extract<
@@ -121,7 +30,7 @@ type StateUpdateUpdate = Extract<
 
 function stateUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): StateUpdateUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -137,7 +46,7 @@ function stateUpdatesOf(
  *  about the turn's traffic deterministic. */
 async function awaitTurnEnd(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await vi.waitFor(() =>
     expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
@@ -147,7 +56,7 @@ async function awaitTurnEnd(
 async function prompt(
   agent: ClientContext,
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await agent.request('session/prompt', {
     sessionId,
@@ -158,25 +67,27 @@ async function prompt(
 
 describe('ACP usage_update mapping', () => {
   it('maps a CONTEXT_USAGE event for session A to one usage_update on session A only', async () => {
-    const { agent, updates, fakes, close } = makeHarness([
-      {
-        hold: true,
-        contextWindow: 163_000,
-        contextUsages: [{ input: 300, output: 120 }],
-      },
-      { hold: true },
-    ]);
-    await initialize(agent);
+    const { agent, updates, mocks, close } = makeAcpV2Harness({
+      sessionConfigs: [
+        {
+          hold: true,
+          contextWindow: 163_000,
+          contextUsages: [{ input: 300, output: 120 }],
+        },
+        { hold: true },
+      ],
+    });
+    await initializeV2(agent);
     const sessionIdA = await newSession(agent);
     const sessionIdB = await newSession(agent);
 
     const turnA = prompt(agent, updates, sessionIdA);
     const turnB = prompt(agent, updates, sessionIdB);
-    await vi.waitFor(() => expect(fakes[0]!.streaming).toBe(true));
-    await vi.waitFor(() => expect(fakes[1]!.streaming).toBe(true));
+    await vi.waitFor(() => expect(mocks[0]!.streaming).toBe(true));
+    await vi.waitFor(() => expect(mocks[1]!.streaming).toBe(true));
 
-    fakes[0]!.release();
-    fakes[1]!.release();
+    mocks[0]!.release();
+    mocks[1]!.release();
     await Promise.all([turnA, turnB]);
 
     const usageUpdates = usageUpdatesOf(updates);
@@ -188,17 +99,19 @@ describe('ACP usage_update mapping', () => {
   });
 
   it('does not produce a usage_update for a sub-agent CONTEXT_USAGE event', async () => {
-    const { agent, updates, close } = makeHarness([
-      {
-        contextWindow: 163_000,
-        // A sub-agent mints its own session id; its usage never occupies
-        // the primary window.
-        contextUsages: [
-          { input: 300, output: 120, asSessionId: 'sub-agent-1' },
-        ],
-      },
-    ]);
-    await initialize(agent);
+    const { agent, updates, close } = makeAcpV2Harness({
+      sessionConfigs: [
+        {
+          contextWindow: 163_000,
+          // A sub-agent mints its own session id; its usage never occupies
+          // the primary window.
+          contextUsages: [
+            { input: 300, output: 120, asSessionId: createSessionId() },
+          ],
+        },
+      ],
+    });
+    await initializeV2(agent);
     const sessionIdA = await newSession(agent);
 
     await prompt(agent, updates, sessionIdA);
@@ -208,18 +121,20 @@ describe('ACP usage_update mapping', () => {
   });
 
   it('produces a usage_update with used and size set for each completed step, without summing snapshots', async () => {
-    const { agent, updates, close } = makeHarness([
-      {
-        contextWindow: 163_000,
-        // The second step's snapshot replaces the first instead of
-        // accumulating.
-        contextUsages: [
-          { input: 100, output: 10 },
-          { input: 210, output: 20 },
-        ],
-      },
-    ]);
-    await initialize(agent);
+    const { agent, updates, close } = makeAcpV2Harness({
+      sessionConfigs: [
+        {
+          contextWindow: 163_000,
+          // The second step's snapshot replaces the first instead of
+          // accumulating.
+          contextUsages: [
+            { input: 100, output: 10 },
+            { input: 210, output: 20 },
+          ],
+        },
+      ],
+    });
+    await initializeV2(agent);
     const sessionIdA = await newSession(agent);
 
     await prompt(agent, updates, sessionIdA);
@@ -236,13 +151,15 @@ describe('ACP usage_update mapping', () => {
   });
 
   it('sends no cost field', async () => {
-    const { agent, updates, close } = makeHarness([
-      {
-        contextWindow: 163_000,
-        contextUsages: [{ input: 300, output: 120 }],
-      },
-    ]);
-    await initialize(agent);
+    const { agent, updates, close } = makeAcpV2Harness({
+      sessionConfigs: [
+        {
+          contextWindow: 163_000,
+          contextUsages: [{ input: 300, output: 120 }],
+        },
+      ],
+    });
+    await initializeV2(agent);
     const sessionIdA = await newSession(agent);
 
     await prompt(agent, updates, sessionIdA);

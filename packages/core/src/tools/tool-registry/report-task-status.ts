@@ -23,7 +23,7 @@ export const reportTaskStatus = createTool({
     return outputSchema;
   },
 
-  handle({ input, agent }) {
+  handle({ input, toolContext: { agent } }) {
     const { onStatusReport } = agent;
     if (isNil(onStatusReport)) {
       return Result.Error(

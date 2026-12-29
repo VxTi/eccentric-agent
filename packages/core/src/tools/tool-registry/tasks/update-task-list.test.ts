@@ -1,17 +1,13 @@
-import type { NotifierChannel } from '../../../events/notifier';
-import type { ToolChannelParams } from '../../tool-definition';
 import chalk from 'chalk';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createAgent } from '../../../__testutils__/agent-fixtures';
+import { mockToolContext } from '../../../__testutils__/tool-fixtures';
 import { TaskStatus, type Task, type TaskUpdate } from '../../../tasks';
 import { updateTaskList } from './update-task-list';
 
-const channel = {
-  notify: () => {},
-  addInterceptor: () => {},
-} as unknown as NotifierChannel<ToolChannelParams>;
-
 const agent = createAgent('/virtual/cwd');
+
+const toolContext = mockToolContext({ agent });
 
 function taskOf(index: number, status: TaskStatus): Task {
   return {
@@ -27,20 +23,14 @@ function renderProgress(
 ): Promise<string> {
   agent.taskList.set(statuses.map((status, i) => taskOf(i, status)));
   return Promise.resolve(
-    updateTaskList.handle({
-      input: { updates },
-      channel,
-      signal: new AbortController().signal,
-      agent,
-    })
+    updateTaskList.handle({ input: { updates }, toolContext })
   ).then(result => {
-    if (!result.ok) throw new Error('expected a successful handle result');
+    expect.assert(result.ok, 'expected a successful handle result');
 
     return updateTaskList.outputToString({
       output: result.data.data,
-      channel,
+      toolContext,
       context: {},
-      agent,
     });
   });
 }
@@ -56,9 +46,7 @@ describe('update_task_list progress bar', () => {
   it('fails when no task list exists', async () => {
     const result = await updateTaskList.handle({
       input: { updates: [{ id: '1', status: TaskStatus.COMPLETED }] },
-      channel,
-      signal: new AbortController().signal,
-      agent,
+      toolContext,
     });
 
     expect(result.ok).toBe(false);

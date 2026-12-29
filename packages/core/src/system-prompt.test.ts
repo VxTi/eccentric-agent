@@ -8,23 +8,10 @@ import {
   constructSkillStateReminder,
   constructSystemPrompt,
 } from './system-prompt';
-
-const fsMock = vi.hoisted(() => ({
-  readdir: vi.fn<() => Promise<string[]>>(),
-  readFileSync: vi.fn(),
-}));
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  return {
-    ...actual,
-    default: {
-      ...actual,
-      promises: { ...actual.promises, readdir: fsMock.readdir },
-      readFileSync: fsMock.readFileSync,
-    },
-  };
-});
+import {
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 
 const lspMock = vi.hoisted(() => ({
   discoverLspServers: vi.fn(),
@@ -56,12 +43,13 @@ const autoSkill = makeSkill({
   inclusion: SkillInclusion.AUTO,
 });
 
-const fakeCwd = '/nonexistent/eccentric-system-prompt-test';
+const mockCwd = '/nonexistent/eccentric-system-prompt-test';
 
 beforeEach(() => {
-  fsMock.readdir.mockReset();
-  fsMock.readFileSync.mockReset();
-  fsMock.readdir.mockResolvedValue([]);
+  resetMockFs(({ readdir }) => {
+    readdir.mockResolvedValue([]);
+  });
+
   lspMock.discoverLspServers.mockReset();
   lspMock.isServerAvailable.mockReset();
   lspMock.discoverLspServers.mockResolvedValue({
@@ -76,7 +64,7 @@ describe('constructSystemPrompt', () => {
   it('lists always-included skills by name and description with a proactive-use nudge', async () => {
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd: fakeCwd,
+      cwd: mockCwd,
       gitIgnore: new Set(),
       skills: [alwaysSkill, autoSkill],
     });
@@ -90,7 +78,7 @@ describe('constructSystemPrompt', () => {
   it('lists on-demand skills by name and description without their content', async () => {
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd: fakeCwd,
+      cwd: mockCwd,
       gitIgnore: new Set(),
       skills: [alwaysSkill, autoSkill],
     });
@@ -101,35 +89,35 @@ describe('constructSystemPrompt', () => {
   });
 
   it('embeds the content of a discovered agent file', async () => {
-    fsMock.readdir.mockResolvedValue(['AGENTS.md']);
-    fsMock.readFileSync.mockReturnValue('# Project instructions');
+    mockFs.readdir.mockResolvedValue(['AGENTS.md']);
+    mockFs.files.set(resolve(mockCwd, 'AGENTS.md'), '# Project instructions');
 
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd: fakeCwd,
+      cwd: mockCwd,
       gitIgnore: new Set(),
       skills: [],
     });
 
-    expect(fsMock.readdir).toHaveBeenCalledWith(fakeCwd, {
+    expect(mockFs.readdir).toHaveBeenCalledWith(mockCwd, {
       recursive: true,
     });
     expect(prompt).toContain('# Project instructions');
   });
 
   it('reads the discovered agent file relative to the agent cwd, not the process cwd', async () => {
-    fsMock.readdir.mockResolvedValue(['AGENTS.md']);
-    fsMock.readFileSync.mockReturnValue('# Project instructions');
+    mockFs.readdir.mockResolvedValue(['AGENTS.md']);
+    mockFs.files.set(resolve(mockCwd, 'AGENTS.md'), '# Project instructions');
 
     await constructSystemPrompt({
       mcpServers: [],
-      cwd: fakeCwd,
+      cwd: mockCwd,
       gitIgnore: new Set(),
       skills: [],
     });
 
-    expect(fsMock.readFileSync).toHaveBeenCalledWith(
-      resolve(fakeCwd, 'AGENTS.md'),
+    expect(mockFs.readFileSync).toHaveBeenCalledWith(
+      resolve(mockCwd, 'AGENTS.md'),
       'utf-8'
     );
   });
@@ -139,7 +127,7 @@ describe('constructSystemPrompt memories fragment', () => {
   it('includes the title and summary of a saved memory', async () => {
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd: fakeCwd,
+      cwd: mockCwd,
       gitIgnore: new Set(),
       skills: [],
       memories: [
@@ -157,7 +145,7 @@ describe('constructSystemPrompt memories fragment', () => {
   it('omits the memories fragment when there are no memories', async () => {
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd: fakeCwd,
+      cwd: mockCwd,
       gitIgnore: new Set(),
       skills: [],
       memories: [],
@@ -169,7 +157,7 @@ describe('constructSystemPrompt memories fragment', () => {
   it('renders multiple memories as a list', async () => {
     const prompt = await constructSystemPrompt({
       mcpServers: [],
-      cwd: fakeCwd,
+      cwd: mockCwd,
       gitIgnore: new Set(),
       skills: [],
       memories: [
@@ -198,7 +186,8 @@ describe('constructSystemPrompt tool preference', () => {
     vi.unstubAllEnvs();
   });
 
-  function fakeMcpServer(name: string): MCP {
+  function mockMcpServer(updates: Partial<{ name: string }> = {}): MCP {
+    const { name = 'mock-mcp-server' } = updates;
     return {
       params: {
         name,
@@ -208,9 +197,9 @@ describe('constructSystemPrompt tool preference', () => {
     } as unknown as MCP;
   }
 
-  const jetbrainsMcp = fakeMcpServer('jetbrains');
+  const jetbrainsMcp = mockMcpServer({ name: 'jetbrains' });
   const promptProps = {
-    cwd: fakeCwd,
+    cwd: mockCwd,
     gitIgnore: new Set<string>(),
     skills: [],
   };
@@ -273,7 +262,7 @@ describe('constructSystemPrompt tool preference', () => {
 
 describe('constructSystemPrompt LSP steer', () => {
   const promptProps = {
-    cwd: fakeCwd,
+    cwd: mockCwd,
     gitIgnore: new Set<string>(),
     skills: [],
   };

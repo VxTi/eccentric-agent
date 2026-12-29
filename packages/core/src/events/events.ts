@@ -1,6 +1,11 @@
 import type { NonEmptyArray } from '@vxti/typed';
+import {
+  type EventCleanupFn,
+  type Message,
+  toDisposable,
+} from '@eccentric-agent/utils';
+import { type SessionId } from '../session/common';
 import type { AppView } from '../types/ui';
-import type { Message } from '@eccentric-agent/utils';
 
 export const eventTarget = new EventTarget();
 
@@ -11,7 +16,6 @@ export const enum EventName {
   AGENT_MESSAGE = 'agent-message',
   AGENT_REASONING = 'agent-reasoning',
   AGENT_REASONING_DELTA = 'agent-reasoning-delta',
-  RESPONSE_TOKENS = 'response-tokens',
   CONTEXT_USAGE = 'context-usage',
   SUBAGENT = 'subagent-state',
 }
@@ -51,7 +55,11 @@ export const CANCELLED_INPUT_RESULT: [CancelledOptionResult] = [
   { cancelled: true },
 ];
 
-export interface UserInputRequest<T = string> {
+interface SessionPayload {
+  sessionId: SessionId;
+}
+
+export interface UserInputRequest<T = string> extends SessionPayload {
   title?: string;
   description?: string;
   allowMultiple?: boolean;
@@ -60,8 +68,6 @@ export interface UserInputRequest<T = string> {
   /** When true, the dialog shows a search field that filters the options as the user types. */
   search?: boolean;
   channelId: string;
-  /** The session that issued the request; responses must carry it back. */
-  sessionId: string;
   /** Set when the request gates a tool call: the id its messages carry. */
   toolCallId?: string;
   options: InputOption<T>[];
@@ -76,19 +82,20 @@ export class UserInputRequestEvent<T = any> extends CustomEvent<
   }
 }
 
-export class UserInputResponseEvent<T = string> extends CustomEvent<{
-  options:
-    | NonEmptyArray<SelectedInputOptionResult<T>>
-    | [CancelledOptionResult];
-  channelId: string;
-  sessionId: string;
-}> {
+export class UserInputResponseEvent<T = string> extends CustomEvent<
+  {
+    options:
+      | NonEmptyArray<SelectedInputOptionResult<T>>
+      | [CancelledOptionResult];
+    channelId: string;
+  } & SessionPayload
+> {
   constructor(
     options:
       | NonEmptyArray<SelectedInputOptionResult<T>>
       | [CancelledOptionResult],
     channelId: string,
-    sessionId: string
+    sessionId: SessionId
   ) {
     super(EventName.INPUT_RESPONSE, {
       detail: { options, channelId, sessionId },
@@ -110,13 +117,12 @@ export function requestAppView(view: AppView) {
  * The payload of a global `AGENT_MESSAGE`: the message plus the session that
  * produced it, so consumers can filter by session.
  */
-export interface AgentMessagePayload {
+export interface AgentMessagePayload extends SessionPayload {
   message: Message;
-  sessionId: string;
 }
 
 export class AgentMessageEvent extends CustomEvent<AgentMessagePayload> {
-  constructor(sessionId: string, message: Message) {
+  constructor(sessionId: SessionId, message: Message) {
     super(EventName.AGENT_MESSAGE, { detail: { message, sessionId } });
   }
 }
@@ -130,9 +136,9 @@ export interface ReasoningState {
 }
 
 export class AgentReasoningEvent extends CustomEvent<
-  ReasoningState & { sessionId: string }
+  ReasoningState & SessionPayload
 > {
-  constructor(sessionId: string, detail: ReasoningState) {
+  constructor(sessionId: SessionId, detail: ReasoningState) {
     super(EventName.AGENT_REASONING, { detail: { ...detail, sessionId } });
   }
 }
@@ -147,9 +153,9 @@ export interface ReasoningText {
 }
 
 export class AgentReasoningDeltaEvent extends CustomEvent<
-  ReasoningText & { sessionId: string }
+  ReasoningText & SessionPayload
 > {
-  constructor(sessionId: string, detail: ReasoningText) {
+  constructor(sessionId: SessionId, detail: ReasoningText) {
     super(EventName.AGENT_REASONING_DELTA, {
       detail: { ...detail, sessionId },
     });
@@ -170,11 +176,9 @@ export const enum SubagentStopReason {
 /** Lifecycle state of a sub-agent session, announced on the process-wide bus
  *  so consumers can present each delegated task as its own session under its
  *  parent. */
-export interface SubagentStateChangeEventDetails {
-  /** The child session the record describes. */
-  sessionId: string;
+export interface SubagentStateChangeEventDetails extends SessionPayload {
   /** The session whose delegated task spawned the child. */
-  parentSessionId: string;
+  parentSessionId: SessionId;
   /** The delegating tool execution's id (its per-call channel id). */
   toolCallId: string;
   title: string;
@@ -190,21 +194,9 @@ export class SubagentStateEvent extends CustomEvent<SubagentStateChangeEventDeta
   }
 }
 
-/**
- * Response tokens produced since the last reset, summed across every agent
- * (primary and sub-agents). Cumulative — consumers add to their running total;
- * `reset` zeroes it.
- */
-export interface ResponseTokensProps {
-  output: number;
-  reset?: boolean;
-}
-export class ResponseTokensEvent extends CustomEvent<
-  ResponseTokensProps & { sessionId: string }
-> {
-  constructor(sessionId: string, detail: ResponseTokensProps) {
-    super(EventName.RESPONSE_TOKENS, { detail: { ...detail, sessionId } });
-  }
+export interface StepUsage {
+  inputTokens?: number;
+  outputTokens?: number;
 }
 
 /**
@@ -215,14 +207,14 @@ export class ResponseTokensEvent extends CustomEvent<
  * summing per-request figures would multiply the same tokens. Sub-agent work
  * never contributes here; it does not occupy the main window.
  */
-export interface ContextUsageProps {
-  input: number;
-  output: number;
+export interface ContextUsageProps extends StepUsage {
+  reset?: boolean;
 }
+
 export class ContextUsageEvent extends CustomEvent<
-  ContextUsageProps & { sessionId: string }
+  ContextUsageProps & SessionPayload
 > {
-  constructor(sessionId: string, detail: ContextUsageProps) {
+  constructor(sessionId: SessionId, detail: ContextUsageProps) {
     super(EventName.CONTEXT_USAGE, { detail: { ...detail, sessionId } });
   }
 }
@@ -234,7 +226,6 @@ const EventConstructorRegistry = {
   [EventName.AGENT_MESSAGE]: AgentMessageEvent,
   [EventName.AGENT_REASONING]: AgentReasoningEvent,
   [EventName.AGENT_REASONING_DELTA]: AgentReasoningDeltaEvent,
-  [EventName.RESPONSE_TOKENS]: ResponseTokensEvent,
   [EventName.CONTEXT_USAGE]: ContextUsageEvent,
   [EventName.SUBAGENT]: SubagentStateEvent,
 } as const satisfies Record<EventName, any>;
@@ -246,7 +237,6 @@ type EventRegistry = {
   [EventName.AGENT_MESSAGE]: AgentMessageEvent;
   [EventName.AGENT_REASONING]: AgentReasoningEvent;
   [EventName.AGENT_REASONING_DELTA]: AgentReasoningDeltaEvent;
-  [EventName.RESPONSE_TOKENS]: ResponseTokensEvent;
   [EventName.CONTEXT_USAGE]: ContextUsageEvent;
   [EventName.SUBAGENT]: SubagentStateEvent;
 };
@@ -267,11 +257,24 @@ export function unsubscribeEvent<TEventName extends EventName>(
 
 export function eventOn<TEventName extends EventName>(
   name: TEventName,
-  handler: (event: EventRegistry[TEventName]) => any
-): () => void {
+  handler: (event: EventRegistry[TEventName]) => any,
+  signal?: AbortSignal
+): EventCleanupFn {
+  // An already-aborted signal never fires `abort`, so subscribing here would
+  // leave the handler attached with no way to remove it through any path.
+  if (signal?.aborted) return toDisposable(() => {});
+
   subscribeEvent(name, handler);
 
-  return () => unsubscribeEvent(name, handler);
+  const teardown = (): void => {
+    // Unregister from the signal too, so a manual cleanup before any abort
+    // does not keep the closure (and with it the handler) alive forever.
+    signal?.removeEventListener('abort', teardown);
+    unsubscribeEvent(name, handler);
+  };
+  signal?.addEventListener('abort', teardown);
+
+  return toDisposable(teardown);
 }
 
 export function emitEvent<TEventName extends EventName>(

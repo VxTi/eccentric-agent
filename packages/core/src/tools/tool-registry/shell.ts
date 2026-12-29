@@ -29,6 +29,8 @@ export const shell = createTool({
     ' failure) or `;` (always continue) — e.g. `npm run build && npm test` —' +
     ' instead of one call per command, and issue independent commands as parallel' +
     ' calls in the same step. Pass a `cwd` rather than prefixing `cd`.' +
+    ' Check `--help`, the package manifest, or a web search for non-obvious' +
+    ' command syntax or versions rather than guessing flags.' +
     ' Commands the user has not trusted yet are safety-checked and may require' +
     ' approval.',
 
@@ -39,7 +41,10 @@ export const shell = createTool({
     return outputSchema;
   },
 
-  async handle({ input: { command, timeoutMs, cwd, description }, channel }) {
+  async handle({
+    input: { command, timeoutMs, cwd, description },
+    toolContext: { channel },
+  }) {
     const { stdout, stderr, exitCode } = await new Promise<{
       stdout: string;
       stderr: string;
@@ -75,7 +80,7 @@ export const shell = createTool({
     });
   },
 
-  async requiresApproval({ input: { command }, agent }) {
+  async requiresApproval({ input: { command }, toolContext: { agent } }) {
     if (isAllowedCommand(command)) return false;
 
     if (!agent.getConfigValue(ConfigKey.AUTO_APPROVE, false)) return true;

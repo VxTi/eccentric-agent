@@ -1,102 +1,13 @@
 import {
-  client,
-  type AnyMessage,
-  type ClientApp,
   type ClientContext,
   type TextContent,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { type Agent } from '@eccentric-agent/core';
+import { type SessionId } from '@eccentric-agent/core';
 import { type Message, MessageType } from '@eccentric-agent/utils';
-import {
-  FakeAgent,
-  type FakeAgentProps,
-} from '@eccentric-agent/core/__testutils__/fake-agent';
 import { describe, expect, it, vi } from 'vitest';
-import { AcpV2 } from './acp';
-
-const TEST_CWD = '/tmp/acp-notices-test-cwd';
-
-interface Harness {
-  agent: ClientContext;
-  updates: UpdateSessionNotification[];
-  fakes: FakeAgent[];
-  close: () => void;
-}
-
-// Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes.
-function connectOverPipe(
-  acp: AcpV2,
-  clientApp: ClientApp
-): { agent: ClientContext; close: () => void } {
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => clientInputWriter.write(chunk),
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
-  return {
-    agent: connection.agent,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // The agent may already have torn this pipe down.
-      }
-    },
-  };
-}
-
-function makeHarness(
-  configureFake: (props: FakeAgentProps) => FakeAgentProps = fake => fake
-): Harness {
-  const fakes: FakeAgent[] = [];
-  const acp = new AcpV2({
-    agentFactory: factoryProps => {
-      const fake = new FakeAgent(configureFake(factoryProps));
-      fakes.push(fake);
-      return fake as unknown as Agent;
-    },
-  });
-
-  const updates: UpdateSessionNotification[] = [];
-  const clientApp = client({ name: 'test-client' });
-  clientApp.onNotification('session/update', ctx => {
-    updates.push(ctx.params);
-  });
-
-  const pipe = connectOverPipe(acp, clientApp);
-  return { agent: pipe.agent, updates, fakes, close: pipe.close };
-}
-
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-  });
-}
-
-async function newSession(agent: ClientContext): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd: TEST_CWD,
-    mcpServers: [],
-  });
-  return response.sessionId;
-}
+import { initializeV2, newSession } from '../__testutils__';
+import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
 
 type StateUpdateUpdate = Extract<
   UpdateSessionNotification['update'],
@@ -105,7 +16,7 @@ type StateUpdateUpdate = Extract<
 
 function stateUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): StateUpdateUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -121,7 +32,7 @@ function stateUpdatesOf(
  *  about the turn's traffic deterministic. */
 async function awaitTurnEnd(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await vi.waitFor(() =>
     expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
@@ -131,7 +42,7 @@ async function awaitTurnEnd(
 async function prompt(
   agent: ClientContext,
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await agent.request('session/prompt', {
     sessionId,
@@ -183,12 +94,11 @@ function compactionUpdatesOf(
 
 describe('ACP notices', () => {
   it('sends a compaction failure as an error notice', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
-      compaction: 'failed',
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { compaction: 'failed' },
+    });
 
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, updates, sessionId);
 
@@ -209,13 +119,14 @@ describe('ACP notices', () => {
       id: 'interrupt-1',
       content: 'Interrupted',
     };
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
-      script: ['Hello', ', ', 'world'],
-      noise: [interruption],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: {
+        script: ['Hello', ', ', 'world'],
+        noise: [interruption],
+      },
+    });
 
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, updates, sessionId);
 
@@ -232,12 +143,11 @@ describe('ACP notices', () => {
       id: 'notice-1',
       content: 'mind the gap',
     };
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
-      noise: [notice, notice],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { noise: [notice, notice] },
+    });
 
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, updates, sessionId);
 
@@ -250,12 +160,11 @@ describe('ACP notices', () => {
 
 describe('ACP compaction updates', () => {
   it('reports compaction start and end as compaction_update', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
-      compaction: 'succeeded',
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { compaction: 'succeeded' },
+    });
 
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, updates, sessionId);
 
@@ -279,12 +188,11 @@ describe('ACP compaction updates', () => {
   });
 
   it('reports a failed compaction with the failed status and error details', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
-      compaction: 'failed',
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { compaction: 'failed' },
+    });
 
-    await initialize(agent);
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, updates, sessionId);
 

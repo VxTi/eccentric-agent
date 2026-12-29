@@ -1,97 +1,43 @@
-import { client, type ClientContext } from '@agentclientprotocol/sdk';
-import { EventEmitter } from 'node:events';
-import { type Agent, type SessionMcpServer } from '@eccentric-agent/core';
-import { type FilePath } from '@eccentric-agent/utils';
-import { describe, expect, it } from 'vitest';
-import { AcpV1 } from './acp';
-import { connectOverPipe } from '../__testutils__';
+import { type SessionMcpServer } from '@eccentric-agent/core';
+import { describe, expect, it, vi } from 'vitest';
+import { makeAcpV1Harness } from '../__testutils__/acp-fixtures';
+import { TEST_CWD, initializeV1 } from '../__testutils__';
 
-const TEST_CWD = '/tmp/acp-mcp-test-cwd';
-
-class RecordingAgent extends EventEmitter {
-  readonly sessionId = crypto.randomUUID();
-  readonly mcpServers?: SessionMcpServer[];
-  readonly loadCalls: SessionMcpServer[][] = [];
-
-  constructor(props: { mcpServers?: SessionMcpServer[] }) {
-    super();
-    this.mcpServers = props.mcpServers;
-  }
-
-  // `session/new` reads the advertised command list and config options from
-  // the agent surface.
-  get model(): { id: string; label: string } {
-    return { id: 'fake-model', label: 'Fake model' };
-  }
-
-  get reasoningEffort(): string {
-    return 'medium';
-  }
-
-  get autoApprove(): boolean {
-    return false;
-  }
-
-  get skills(): [] {
-    return [];
-  }
-
-  get streaming(): boolean {
-    return false;
-  }
-
-  loadMcpServers(): Promise<boolean> {
-    this.loadCalls.push(this.mcpServers ?? []);
-    return Promise.resolve(true);
-  }
-
-  loadSkills(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-
-  async submitMessage(
-    _message: string,
-    _options?: { referencedFiles?: FilePath[] }
-  ): Promise<void> {}
-
-  cancelStreaming(): void {}
+/** What the factory saw and what the instance registry was asked to load. */
+interface RecordedAgent {
+  mcpServers?: SessionMcpServer[];
+  loadCalls: SessionMcpServer[][];
 }
 
-function makeHarness(): {
-  agent: ClientContext;
-  recorded: RecordingAgent[];
-  close: () => void;
-} {
-  const recorded: RecordingAgent[] = [];
-  const acp = new AcpV1({
-    agentFactory: props => {
-      const fake = new RecordingAgent(props);
-      recorded.push(fake);
-      return fake as unknown as Agent;
+function makeRecordedHarness() {
+  const recorded: RecordedAgent[] = [];
+  const { agent, close } = makeAcpV1Harness({
+    instanceUpdates: props => ({ mcpServers: props.mcpServers }),
+    configureInstance: (instance, props) => {
+      const recordedAgent: RecordedAgent = {
+        mcpServers: props.mcpServers,
+        loadCalls: [],
+      };
+      recorded.push(recordedAgent);
+      // MCP loading lives on the instance registry now; record the extra
+      // servers it is initialized with instead of spawning real processes.
+      vi.spyOn(instance.mcpRegistry, 'initialize').mockImplementation(
+        ({ extraServers }) => {
+          recordedAgent.loadCalls.push(extraServers ?? []);
+          return Promise.resolve({ failures: [] });
+        }
+      );
+      return instance;
     },
   });
 
-  const pipe = connectOverPipe(acp, client({ name: 'test-client' }));
-
-  return {
-    agent: pipe.connection.agent,
-    recorded,
-    close: pipe.close,
-  };
-}
-
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 1,
-    clientInfo: { name: 'test-client', version: '1.0.0' },
-    clientCapabilities: {},
-  });
+  return { agent, recorded, close };
 }
 
 describe('session/new MCP servers', () => {
   it('maps an sse server into the factory props and loads it for the session', async () => {
-    const { agent, recorded, close } = makeHarness();
-    await initialize(agent);
+    const { agent, recorded, close } = makeRecordedHarness();
+    await initializeV1(agent, {});
 
     await agent.request('session/new', {
       cwd: TEST_CWD,

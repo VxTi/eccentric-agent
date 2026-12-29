@@ -6,6 +6,14 @@ import {
   unsubscribeEvent,
   type UserInputRequest,
 } from '../../events/events';
+import { requestUserInput } from '../../events/emitters/user-input';
+import type { IAgent } from '../../agent-base';
+import type { ToolContext } from '../common';
+// Deep import: this file is part of a vi.mock module graph, so it must not
+// pull the whole __testutils__ barrel in.
+import { createSessionId, type SessionId } from '../../session/common';
+import { createSessionEventEmitter } from '../../session/session-event-emitter';
+import { mockToolContext } from '../../__testutils__/tool-fixtures';
 import { promptUserOptions } from './prompt-user-options';
 
 const requestUserInputMock = vi.hoisted(() => vi.fn());
@@ -16,7 +24,6 @@ vi.mock('../../events/emitters/user-input', async importOriginal => {
   return { ...actual, requestUserInput: requestUserInputMock };
 });
 
-type HandleInput = Parameters<typeof promptUserOptions.handle>[0];
 const input = {
   question: 'Which approach?',
   options: [
@@ -26,29 +33,45 @@ const input = {
   selectMultiple: false,
 };
 
-const cancelStreaming = vi.fn();
-const handleProps: Omit<HandleInput, 'input'> = {
-  channel: { session: { sessionId: 'test-session' } } as never,
-  signal: new AbortController().signal,
-  agent: { cancelStreaming } as never,
+const interrupt = vi.fn();
+const sessionId = createSessionId();
+const eventEmitter = createSessionEventEmitter(sessionId);
+
+const baseContext = mockToolContext({
+  agent: { interrupt } as unknown as IAgent,
+});
+
+// The tool requests input through the host, so the fixture's host routes the
+// request through this session's `requestUserInput` emitter.
+const toolContext: ToolContext = {
+  ...baseContext,
+  host: {
+    ...baseContext.host,
+    sessionId,
+    requestInput: (request, options) =>
+      requestUserInput({
+        ...request,
+        sessionId,
+        eventEmitter,
+        signal: options.signal,
+        timeoutMs: options.timeoutMs,
+      }),
+  },
 };
 
 async function runTool(
-  emitResponse: (channelId: string, sessionId: string) => void
+  emitResponse: (channelId: string, sessionId: SessionId) => void
 ) {
   let channelId = '';
-  let sessionId = '';
+  let responseSessionId: SessionId = createSessionId();
   const capture = (event: CustomEvent<UserInputRequest>) => {
     channelId = event.detail.channelId;
-    sessionId = event.detail.sessionId;
+    responseSessionId = event.detail.sessionId;
   };
   subscribeEvent(EventName.REQUEST_INPUT, capture);
   try {
-    const pending = promptUserOptions.handle({
-      input,
-      ...handleProps,
-    });
-    emitResponse(channelId, sessionId);
+    const pending = promptUserOptions.handle({ input, toolContext });
+    emitResponse(channelId, responseSessionId);
     return await pending;
   } finally {
     unsubscribeEvent(EventName.REQUEST_INPUT, capture);
@@ -57,17 +80,16 @@ async function runTool(
 
 describe('promptUserOptions', () => {
   afterEach(() => {
-    handleProps.signal = new AbortController().signal;
-    cancelStreaming.mockClear();
+    interrupt.mockClear();
   });
 
   it('returns the selected id and label', async () => {
-    const result = await runTool((channelId, sessionId) =>
+    const result = await runTool((channelId, responseSessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [{ value: 'a', label: 'Option A' }],
         channelId,
-        sessionId
+        responseSessionId
       )
     );
 
@@ -80,20 +102,20 @@ describe('promptUserOptions', () => {
         context: { question: 'Which approach?' },
       },
     });
-    expect(cancelStreaming).not.toHaveBeenCalled();
+    expect(interrupt).not.toHaveBeenCalled();
   });
 
   it('keeps raw free text in the result but sanitizes it in the output string', async () => {
-    const result = await runTool((channelId, sessionId) =>
+    const result = await runTool((channelId, responseSessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [{ value: 'free-text', label: 'use `pnpm` here' }],
         channelId,
-        sessionId
+        responseSessionId
       )
     );
 
-    if (!result.ok) throw new Error('expected a successful handle result');
+    expect.assert(result.ok, 'expected a successful handle result');
     expect(result.data.data).toEqual({
       selectedOptions: [
         { selectedId: 'free-text', selectedLabel: 'use `pnpm` here' },
@@ -102,20 +124,19 @@ describe('promptUserOptions', () => {
     expect(
       promptUserOptions.outputToString({
         output: result.data.data,
-        channel: handleProps.channel,
+        toolContext,
         context: { question: input.question },
-        agent: handleProps.agent,
       })
     ).toBe("Which approach?:\n`use 'pnpm' here`");
   });
 
   it('leaves predefined option labels untouched', async () => {
-    const result = await runTool((channelId, sessionId) =>
+    const result = await runTool((channelId, responseSessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [{ value: 'a', label: 'Option `A`' }],
         channelId,
-        sessionId
+        responseSessionId
       )
     );
 
@@ -130,12 +151,12 @@ describe('promptUserOptions', () => {
   });
 
   it('interrupts the agent stream when the user cancels the dialog', async () => {
-    const result = await runTool((channelId, sessionId) =>
+    const result = await runTool((channelId, responseSessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [{ cancelled: true }],
         channelId,
-        sessionId
+        responseSessionId
       )
     );
 
@@ -143,16 +164,15 @@ describe('promptUserOptions', () => {
       ok: false,
       error: 'User cancelled the input request.',
     });
-    expect(cancelStreaming).toHaveBeenCalledOnce();
+    expect(interrupt).toHaveBeenCalledOnce();
   });
 
   it('returns an error result when the signal aborts', async () => {
     const controller = new AbortController();
-    handleProps.signal = controller.signal;
 
     const pending = promptUserOptions.handle({
       input,
-      ...handleProps,
+      toolContext: { ...toolContext, signal: controller.signal },
     });
     controller.abort();
     const result = await pending;
@@ -168,17 +188,17 @@ describe('promptUserOptions', () => {
     requestUserInputMock.mockRejectedValueOnce(new Error('listener crashed'));
 
     await expect(
-      promptUserOptions.handle({ input, ...handleProps })
+      promptUserOptions.handle({ input, toolContext })
     ).rejects.toThrow('listener crashed');
   });
 
   it('rejects a response containing an undefined entry without crashing', async () => {
-    const result = await runTool((channelId, sessionId) =>
+    const result = await runTool((channelId, responseSessionId) =>
       emitEvent(
         EventName.INPUT_RESPONSE,
         [undefined as never],
         channelId,
-        sessionId
+        responseSessionId
       )
     );
 
@@ -186,6 +206,6 @@ describe('promptUserOptions', () => {
       ok: false,
       error: 'The input dialog returned an invalid selection.',
     });
-    expect(cancelStreaming).not.toHaveBeenCalled();
+    expect(interrupt).not.toHaveBeenCalled();
   });
 });

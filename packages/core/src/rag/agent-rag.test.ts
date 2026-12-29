@@ -3,9 +3,9 @@ import type { ModelMessage } from 'ai';
 import * as ai from 'ai';
 import { createAgent, mockSuccessfulStream } from '../__testutils__';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { type Agent } from '../agent';
 import { AgentEvents } from '../agent-base';
 import { type ContextStore } from '../context-store';
@@ -14,20 +14,6 @@ import {
   MessageType,
   type UserMessage,
 } from '@eccentric-agent/utils';
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
 
 const streamTextMock = vi.spyOn(ai, 'streamText');
 const discoverSkillFilesMock = vi.hoisted(() => vi.fn());
@@ -44,8 +30,8 @@ vi.mock('../system-prompt', () => ({
 const fixtureDir = '/agent-rag-test';
 
 beforeEach(() => {
-  resetFakeFs();
-  fakeFs.files.set(
+  resetMockFs();
+  mockFs.files.set(
     `${fixtureDir}/notes.md`,
     'wombat husbandry notes\nthe counter increments each day'
   );

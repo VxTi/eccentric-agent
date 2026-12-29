@@ -1,26 +1,23 @@
 import {
-  AgentEvents,
   CommandAvailability,
   ConfigKey,
-  emitContextUsageEvent,
-  emitMessage,
   getAgentCommands,
   getModelCatalog,
   isAlwaysIncluded,
   isActiveSkill,
   ReasoningEffort,
-  type Agent,
-  type AgentBase,
+  type AbstractAgent,
   Command,
+  type Agent,
+  type Capabilities,
 } from '@eccentric-agent/core';
 import {
-  type EventCleanupFn,
   MessageType,
+  type EmittableMessage,
   type Optional,
   optional,
 } from '@eccentric-agent/utils';
 import { isNil, isNonEmptyString } from '@vxti/typed';
-import { logSession } from '../logger';
 
 /** A session command as the versions share it: v2's `AvailableCommand` adds
  *  the `type: 'command'` discriminator on top. */
@@ -33,37 +30,10 @@ export interface AgentCommand {
  *  the agent-level commands shared with the TUI plus one command per
  *  toggleable skill. TUI-only commands stay out, since this front end has no
  *  handler for them. */
-export function toAgentCommands(agent: AgentBase): AgentCommand[] {
-  return getAgentCommands(agent, CommandAvailability.ACP).map(
+export function toAgentCommands(capabilities: Capabilities): AgentCommand[] {
+  return getAgentCommands(capabilities, CommandAvailability.ACP).map(
     ({ name, description }) => ({ name, description })
   );
-}
-
-/** Re-delivers the command list whenever the agent's skills change, so the
- *  advertised list follows `SKILL_LOADED` / `SKILL_ACTIVATED` /
- *  `SKILL_DEACTIVATED`. Returns the detach function. */
-export function watchSkillCommands(
-  agent: AgentBase,
-  sessionId: string,
-  send: () => Promise<void>
-): EventCleanupFn {
-  const events = [
-    AgentEvents.SKILL_LOADED,
-    AgentEvents.SKILL_ACTIVATED,
-    AgentEvents.SKILL_DEACTIVATED,
-  ];
-  const onSkillChange = (): void => {
-    void send().catch(error =>
-      logSession(
-        sessionId,
-        'failed to deliver available_commands_update to client',
-        'error',
-        error
-      )
-    );
-  };
-  events.forEach(event => agent.on(event, onSkillChange));
-  return () => events.forEach(event => agent.off(event, onSkillChange));
 }
 
 /** A `/command` line of a prompt: the name up to the first whitespace, with
@@ -90,7 +60,10 @@ export function parseSlashCommand(text: string): Optional<SlashCommand> {
 
 /** Whether `name` is one of the session's advertised commands; only those are
  *  run, any other slash-prefixed prompt stays an ordinary prompt. */
-export function isAdvertisedCommand(agent: AgentBase, name: string): boolean {
+export function isAdvertisedCommand(
+  agent: AbstractAgent,
+  name: string
+): boolean {
   return getAgentCommands(agent, CommandAvailability.ACP).some(
     command => command.name === name
   );
@@ -105,7 +78,7 @@ export async function executeAgentCommand(
   switch (command.name) {
     case Command.CLEAR:
       agent.clear();
-      emitContextUsageEvent(agent, { input: 0, output: 0 });
+      agent.eventEmitter.emitContextUsage({ reset: true });
       return;
     case Command.COMPACT:
       await agent.compact();
@@ -124,7 +97,7 @@ export async function executeAgentCommand(
 /** Without input the effort cycles to the next level, wrapping around; with
  *  input it names the level to set. The TUI offers the same command behind a
  *  picker. */
-function applyReasoningEffort(agent: AgentBase, args: string): void {
+function applyReasoningEffort(agent: AbstractAgent, args: string): void {
   const efforts = Object.values(ReasoningEffort);
   if (!isNonEmptyString(args, true)) {
     const index = efforts.indexOf(agent.reasoningEffort);
@@ -144,7 +117,15 @@ function applyReasoningEffort(agent: AgentBase, args: string): void {
   setReasoningEffort(agent, args as ReasoningEffort);
 }
 
-function setReasoningEffort(agent: AgentBase, effort: ReasoningEffort): void {
+/** Emits a notice on the agent's session bus. */
+function emitMessage(agent: AbstractAgent, message: EmittableMessage): void {
+  agent.eventEmitter.emitMessage(message);
+}
+
+function setReasoningEffort(
+  agent: AbstractAgent,
+  effort: ReasoningEffort
+): void {
   agent.setConfigValue(ConfigKey.REASONING_EFFORT, effort);
   emitMessage(agent, {
     type: MessageType.GENERIC,
@@ -154,7 +135,7 @@ function setReasoningEffort(agent: AgentBase, effort: ReasoningEffort): void {
 
 /** The input names a model from the catalog by id; without input the current
  *  model is reported, since the TUI's picker has no protocol equivalent. */
-function applyModel(agent: AgentBase, args: string): void {
+function applyModel(agent: AbstractAgent, args: string): void {
   if (args === '') {
     emitMessage(agent, {
       type: MessageType.GENERIC,
@@ -181,7 +162,7 @@ function applyModel(agent: AgentBase, args: string): void {
 }
 
 /** A skill name toggles the skill, exactly like the TUI's command. */
-function toggleSkill(agent: AgentBase, name: string): void {
+function toggleSkill(agent: AbstractAgent, name: string): void {
   const skill = agent.skills.find(
     candidate => candidate.name === name && !isAlwaysIncluded(candidate)
   );

@@ -1,57 +1,17 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { NotifierChannel } from '../../../events/notifier';
-import { type ToolChannelParams } from '../../tool-definition';
+import { beforeEach, describe, expect, it, type Mock } from 'vitest';
+import { mockToolContext } from '../../../__testutils__/tool-fixtures';
+import { type IAgent } from '../../../agent-base';
 import { grep } from './grep';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
-
-vi.mock('node:fs', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs')>();
-  const { fakeFs, fakeNodeFsModule, fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  // `grep.ts` imports the namespace (`import * as fs from 'node:fs'`), so its
-  // `fs.promises.*` calls resolve through the named `promises` export — which
-  // `fakeNodeFsModule` leaves real (it only fakes `default.promises.glob`).
-  // Fake the promise surface on both paths: `glob` for the file walk, `stat`
-  // and `readFile` for the per-file scan.
-  const promises = {
-    ...fakeNodeFsPromisesModule(actual.promises),
-    glob: fakeFs.glob,
-  };
-  const fake = fakeNodeFsModule(actual) as Record<string, unknown> & {
-    default: Record<string, unknown>;
-  };
-  return {
-    ...fake,
-    promises,
-    default: { ...fake.default, promises },
-  };
-});
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  { sessionId: 'test-session' },
-  () => {}
-);
-const signal = new AbortController().signal;
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 
 const fixtureDir = '/grep-test';
+
+const toolContext = mockToolContext({
+  agent: { cwd: fixtureDir } as IAgent,
+});
 
 interface GlobOptions {
   cwd?: string;
@@ -59,7 +19,7 @@ interface GlobOptions {
 }
 
 /**
- * Minimal stand-in for `fs.promises.glob`: walks the fake tree under `cwd`,
+ * Minimal stand-in for `fs.promises.glob`: walks the mock tree under `cwd`,
  * yields paths relative to `cwd` matching the pattern, and honours `exclude`
  * on every ancestor directory first (like the real walker pruning a directory)
  * and then on the entry itself.
@@ -67,7 +27,7 @@ interface GlobOptions {
 function globFixture(pattern: string, options?: GlobOptions): Iterable<string> {
   const cwd = options?.cwd ?? process.cwd();
   const prefix = cwd.endsWith('/') ? cwd : `${cwd}/`;
-  return [...fakeFs.files.keys()]
+  return [...mockFs.files.keys()]
     .filter(filePath => filePath.startsWith(prefix))
     .map(filePath => filePath.slice(prefix.length))
     .filter(relativePath => !isExcluded(relativePath, options?.exclude))
@@ -99,25 +59,25 @@ function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${source}$`);
 }
 
-const globMock = fakeFs.glob as unknown as Mock<
+const globMock = mockFs.glob as unknown as Mock<
   (pattern: string, options?: GlobOptions) => Iterable<string>
 >;
 
 beforeEach(() => {
-  resetFakeFs();
-  fakeFs.directories.add(`${fixtureDir}/src/nested`);
-  fakeFs.directories.add(`${fixtureDir}/node_modules/dep`);
-  fakeFs.files.set(
+  resetMockFs();
+  mockFs.directories.add(`${fixtureDir}/src/nested`);
+  mockFs.directories.add(`${fixtureDir}/node_modules/dep`);
+  mockFs.files.set(
     `${fixtureDir}/src/nested/a.ts`,
     'export function alpha() {}\nconst beta = alpha(1);\n'
   );
-  fakeFs.files.set(`${fixtureDir}/src/b.md`, 'alpha in docs\n');
-  fakeFs.files.set(`${fixtureDir}/src/dup.txt`, 'alpha alpha alpha\n');
-  fakeFs.files.set(
+  mockFs.files.set(`${fixtureDir}/src/b.md`, 'alpha in docs\n');
+  mockFs.files.set(`${fixtureDir}/src/dup.txt`, 'alpha alpha alpha\n');
+  mockFs.files.set(
     `${fixtureDir}/src/many.txt`,
     `${Array.from({ length: 25 }, (_, i) => `alpha ${i}`).join('\n')}\n`
   );
-  fakeFs.files.set(
+  mockFs.files.set(
     `${fixtureDir}/node_modules/dep/index.ts`,
     'export function alpha() {}\n'
   );
@@ -131,13 +91,7 @@ async function matchLocations(
 ): Promise<string[]> {
   const result = await grep.handle({
     input: { ...input, directoryPath },
-    channel: new NotifierChannel<ToolChannelParams>(
-      'test',
-      { sessionId: 'test-session' },
-      () => {}
-    ),
-    signal: new AbortController().signal,
-    agent: { cwd: fixtureDir } as never,
+    toolContext,
   });
   if (!result.ok) throw new Error(result.error);
   return result.data.data.matches
@@ -155,9 +109,7 @@ describe('grep', () => {
   it('resolves a relative directoryPath against the agent cwd', async () => {
     const result = await grep.handle({
       input: { directoryPath: 'grep-test', pattern: 'alpha' },
-      channel,
-      signal,
-      agent: { cwd: '/' } as never,
+      toolContext: mockToolContext({ agent: { cwd: '/' } as IAgent }),
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).not.toEqual([]);
@@ -175,9 +127,7 @@ describe('grep', () => {
   it('returns an actionable error for an invalid regex', async () => {
     const result = await grep.handle({
       input: { directoryPath: fixtureDir, pattern: 'alpha(' },
-      channel,
-      signal,
-      agent: { cwd: fixtureDir } as never,
+      toolContext,
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -218,9 +168,7 @@ describe('grep', () => {
         pattern: 'alpha',
         filePattern: 'many.txt',
       },
-      channel,
-      signal,
-      agent: { cwd: fixtureDir } as never,
+      toolContext,
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toHaveLength(20);
@@ -230,9 +178,7 @@ describe('grep', () => {
   it('flags truncation when maxResults is hit', async () => {
     const result = await grep.handle({
       input: { directoryPath: fixtureDir, pattern: 'alpha', maxResults: 2 },
-      channel,
-      signal,
-      agent: { cwd: fixtureDir } as never,
+      toolContext,
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toHaveLength(2);
@@ -246,9 +192,7 @@ describe('grep', () => {
         pattern: 'alpha',
         outputMode: 'files_with_matches',
       },
-      channel,
-      signal,
-      agent: { cwd: fixtureDir } as never,
+      toolContext,
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.data.data.matches).toEqual([]);

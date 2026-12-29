@@ -25,7 +25,8 @@ export interface Pipe<Connection> {
  *  structurally. */
 export function connectOverPipe<Connection>(
   agentApp: Connectable<unknown>,
-  clientApp: Connectable<Connection>
+  clientApp: Connectable<Connection>,
+  onAgentMessage?: (message: AnyMessage) => void
 ): Pipe<Connection> {
   let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
   const agentInput = new ReadableStream<AnyMessage>({
@@ -36,7 +37,10 @@ export function connectOverPipe<Connection>(
   const clientInput = new TransformStream<AnyMessage, AnyMessage>();
   const clientInputWriter = clientInput.writable.getWriter();
   const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => clientInputWriter.write(chunk),
+    write: chunk => {
+      onAgentMessage?.(chunk);
+      return clientInputWriter.write(chunk);
+    },
   });
   const clientOutput = new WritableStream<AnyMessage>({
     write: chunk => agentInputController.enqueue(chunk),

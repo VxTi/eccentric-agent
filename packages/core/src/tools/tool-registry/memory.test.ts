@@ -1,12 +1,13 @@
-import type { NotifierChannel } from '../../events';
 import { ConfigScope } from '../../config/types';
-import type { ToolChannelParams } from '../tool-definition';
+import type { IAgent } from '../../agent-base';
+import { createAgentInstance } from '../../agent-instance';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgent } from '../../__testutils__';
+import { mockToolContext } from '../../__testutils__/tool-fixtures';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { saveMemory } from './memory';
 
 const configDiscovery = vi.hoisted(() => ({
@@ -41,44 +42,30 @@ vi.mock('../../config/discovery', async importOriginal => {
   };
 });
 
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
 type HandleResult = Awaited<ReturnType<typeof saveMemory.handle>>;
 
-const channel = {
-  notify: () => {},
-  addInterceptor: () => {},
-} as unknown as NotifierChannel<ToolChannelParams>;
-
-const fakeCwd = '/memory-tool-test';
+const mockCwd = '/memory-tool-test';
 
 function run(
-  agent: Parameters<typeof saveMemory.handle>[0]['agent'],
+  agent: IAgent,
   input: { title: string; summary: string; scope?: ConfigScope }
 ): Promise<HandleResult> {
   return Promise.resolve(
     saveMemory.handle({
       input,
-      channel,
-      signal: new AbortController().signal,
-      agent,
+      toolContext: mockToolContext({ agent }),
     })
   );
 }
 
 beforeEach(() => {
-  resetFakeFs();
-  configDiscovery.baseDir = fakeCwd;
+  resetMockFs();
+  configDiscovery.baseDir = mockCwd;
 });
 
 describe('save_memory', () => {
   it('stores the memory on the agent and returns it', async () => {
-    const agent = createAgent(fakeCwd);
+    const agent = createAgent(mockCwd);
     const result = await run(agent, { title: 'X', summary: 'Y' });
 
     expect(result.ok).toBe(true);
@@ -88,7 +75,7 @@ describe('save_memory', () => {
   });
 
   it('accumulates sequential saves in order', async () => {
-    const agent = createAgent(fakeCwd);
+    const agent = createAgent(mockCwd);
     await run(agent, { title: 'first', summary: 'one' });
     await run(agent, { title: 'second', summary: 'two' });
 
@@ -99,22 +86,22 @@ describe('save_memory', () => {
   });
 
   it('mentions the title in its output string', async () => {
-    const agent = createAgent(fakeCwd);
+    const agent = createAgent(mockCwd);
+    const toolContext = mockToolContext({ agent });
     const result = await run(agent, { title: 'alpha', summary: 'sum' });
 
     if (!result.ok) throw new Error('expected a successful handle result');
     expect(
       saveMemory.outputToString({
         output: result.data.data,
-        channel,
         context: {},
-        agent,
+        toolContext,
       })
     ).toContain('alpha');
   });
 
   it('does not invalidate the cached system prompt', async () => {
-    const promptAgent = createAgent(fakeCwd);
+    const promptAgent = createAgent(mockCwd);
     const before = await promptAgent.getSystemPrompt();
 
     await promptAgent.memory.save({ title: 'T', summary: 'S' });
@@ -126,26 +113,31 @@ describe('save_memory', () => {
 
 describe('save_memory across sessions', () => {
   it('persists the memory to MEMORY.md on disk', async () => {
-    const agent = createAgent(fakeCwd);
+    const agent = createAgent(mockCwd);
 
     await run(agent, {
       title: 'Prefers pnpm',
       summary: 'Uses pnpm, never npm.',
     });
 
-    const content = fakeFs.files.get(`${fakeCwd}/MEMORY.md`);
+    const content = mockFs.files.get(`${mockCwd}/MEMORY.md`);
     expect(content).toContain('Prefers pnpm');
     expect(content).toContain('Uses pnpm, never npm.');
   });
 
   it('a new agent on the same config dir loads the memory and renders it in the system prompt', async () => {
-    const agent = createAgent(fakeCwd);
+    const agent = createAgent(mockCwd);
     await run(agent, {
       title: 'Prefers pnpm',
       summary: 'Uses pnpm, never npm.',
     });
 
-    const agent2 = createAgent(fakeCwd);
+    // The system prompt hook is registered by the instance factory, not by a
+    // bare Agent.
+    const agent2 = createAgentInstance({
+      cwd: mockCwd,
+      lifetimeController: new AbortController(),
+    }).agent;
     await agent2.loadMemories();
     expect(agent2.memory.memories).toContainEqual({
       title: 'Prefers pnpm',
@@ -158,19 +150,19 @@ describe('save_memory across sessions', () => {
   });
 
   it('appends a second save by the same agent to the file', async () => {
-    const agent = createAgent(fakeCwd);
+    const agent = createAgent(mockCwd);
 
     await run(agent, { title: 'first', summary: 'one' });
     await run(agent, { title: 'second', summary: 'two' });
 
-    const content = fakeFs.files.get(`${fakeCwd}/MEMORY.md`);
+    const content = mockFs.files.get(`${mockCwd}/MEMORY.md`);
     expect(content).toContain('first');
     expect(content).toContain('second');
   });
 
   it('saves to the user-level file when the scope is user', async () => {
     configDiscovery.userDir = '/user-memory-tool-test';
-    const agent = createAgent(fakeCwd);
+    const agent = createAgent(mockCwd);
 
     await run(agent, {
       title: 'Global',
@@ -178,21 +170,21 @@ describe('save_memory across sessions', () => {
       scope: ConfigScope.USER,
     });
 
-    expect(fakeFs.files.get('/user-memory-tool-test/MEMORY.md')).toContain(
+    expect(mockFs.files.get('/user-memory-tool-test/MEMORY.md')).toContain(
       'required to be global'
     );
-    expect(fakeFs.files.get(`${fakeCwd}/MEMORY.md`)).toBeUndefined();
+    expect(mockFs.files.get(`${mockCwd}/MEMORY.md`)).toBeUndefined();
   });
 
   it('saves to the project file when the scope is omitted', async () => {
     configDiscovery.userDir = '/user-memory-tool-test';
-    const agent = createAgent(fakeCwd);
+    const agent = createAgent(mockCwd);
 
     await run(agent, { title: 'Local', summary: 'project only' });
 
-    expect(fakeFs.files.get(`${fakeCwd}/MEMORY.md`)).toContain('project only');
+    expect(mockFs.files.get(`${mockCwd}/MEMORY.md`)).toContain('project only');
     expect(
-      fakeFs.files.get('/user-memory-tool-test/MEMORY.md')
+      mockFs.files.get('/user-memory-tool-test/MEMORY.md')
     ).toBeUndefined();
   });
 });

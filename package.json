@@ -2,6 +2,7 @@
   "name": "eccentric-agent",
   "version": "0.0.0",
   "type": "module",
+  "engines": { "node": ">=24.0.0" },
   "bin": {
     "eca": "./packages/tui/dist/index.js",
     "eccentric-agent": "./packages/tui/dist/index.js",

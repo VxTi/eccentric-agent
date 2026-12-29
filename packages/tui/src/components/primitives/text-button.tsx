@@ -8,6 +8,7 @@ interface TextButtonProps {
   label: string;
   onPress?: Nullable<Fn>;
   active?: boolean;
+  backgroundColor?: Color;
   children?: ReactNode;
 }
 
@@ -15,13 +16,16 @@ export function TextButton({
   label,
   onPress,
   active = false,
+  backgroundColor,
   children,
 }: TextButtonProps) {
   const { ref, hovering } = useButtonState();
   return (
     <Button
       ref={ref}
-      backgroundColor={hovering ? Color.HOVER_BG : Color.BG}
+      backgroundColor={
+        backgroundColor ?? (hovering ? Color.HOVER_BG : Color.BG)
+      }
       onMousePress={onPress}
       paddingX={1}
     >

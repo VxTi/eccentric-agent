@@ -1,5 +1,8 @@
-import { EventEmitter } from 'node:events';
-import { describe, expect, it, vi, type Mock } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  mockChildProcess,
+  type MockChildProcess,
+} from '../__testutils__/child-process-fixtures';
 import {
   encodeLspMessage,
   jsonRpcMessageSchema,
@@ -33,7 +36,7 @@ function frame(body: string): Buffer {
 
 function parseJsonRpcMessage(message: unknown): JsonRpcMessage {
   const parsed = jsonRpcMessageSchema.safeParse(message);
-  if (!parsed.success) throw new Error('not a JSON-RPC message');
+  expect.assert(parsed.success, 'not a JSON-RPC message');
   return parsed.data;
 }
 
@@ -134,34 +137,21 @@ describe('LspFrameDecoder', () => {
   });
 });
 
-type FakeStdin = EventEmitter & { write: Mock<(frame: Buffer) => void> };
-
-class FakeChildProcess extends EventEmitter {
-  public stdout = new EventEmitter();
-  public stderr = new EventEmitter();
-  public stdin: FakeStdin = Object.assign(new EventEmitter(), {
-    write: vi.fn<(frame: Buffer) => void>(),
-  });
-  public exitCode: number | null = null;
-  public signalCode: string | null = null;
-  public kill = vi.fn();
-}
-
 function createServer(
   name = 'typescript',
   onFailure?: (err: Error) => void,
   signal = new AbortController().signal
 ) {
-  const child = new FakeChildProcess();
+  const child = mockChildProcess();
   const server = new LanguageServer(name, child, signal, onFailure);
   return { child, server };
 }
 
-function respond(child: FakeChildProcess, message: JsonRpcMessage): void {
+function respond(child: MockChildProcess, message: JsonRpcMessage): void {
   child.stdout.emit('data', frame(JSON.stringify(message)));
 }
 
-function respondRaw(child: FakeChildProcess, body: unknown): void {
+function respondRaw(child: MockChildProcess, body: unknown): void {
   child.stdout.emit('data', frame(JSON.stringify(body)));
 }
 
@@ -171,7 +161,7 @@ function flushAsync(): Promise<void> {
   });
 }
 
-function sentMessages(child: FakeChildProcess): JsonRpcMessage[] {
+function sentMessages(child: MockChildProcess): JsonRpcMessage[] {
   const frames = child.stdin.write.mock.calls.map(call => call[0]);
   return decodeAll(frames);
 }
@@ -669,7 +659,7 @@ describe('LanguageServer lifecycle', () => {
 
 describe('LanguageServer.start', () => {
   it('fails without spawning when the activation signal is already aborted', async () => {
-    spawnMock.mockReset().mockReturnValue(new FakeChildProcess());
+    spawnMock.mockReset().mockReturnValue(mockChildProcess());
     const controller = new AbortController();
     controller.abort();
 
@@ -690,7 +680,7 @@ describe('LanguageServer.start', () => {
   });
 
   it('declares the push-diagnostics capability during initialization', async () => {
-    const child = new FakeChildProcess();
+    const child = mockChildProcess();
     spawnMock.mockReset().mockReturnValue(child);
 
     const pending = LanguageServer.start(

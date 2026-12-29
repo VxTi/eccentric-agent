@@ -1,14 +1,11 @@
-import type { ToolChannelParams } from '../tool-definition';
 import type { Result, SuccessResult } from '@eccentric-agent/utils';
-import type { AgentBase } from '../../agent-base';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as path from 'node:path';
-import { NotifierChannel } from '../../events/notifier';
-import { createAgent } from '../../__testutils__/agent-fixtures';
+import { mockToolContext } from '../../__testutils__/tool-fixtures';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { ToolSelectionOption } from '../tool-definition';
 import { captureScreen } from '../../screen-capture/capturer';
 import { DarwinScreenCapturer } from '../../screen-capture/darwin-screen-capturer';
@@ -21,46 +18,30 @@ import {
 import { WindowsScreenCapturer } from '../../screen-capture/windows-screen-capturer';
 import { screenCapture } from './screen-capture';
 
-const { execFileMock, unlinkMock, FAKE_TMP_DIR, FAKE_UUID } = vi.hoisted(
-  () => ({
-    execFileMock: vi.fn(),
-    unlinkMock: vi.fn(),
-    FAKE_TMP_DIR: '/screen-capture-test',
-    FAKE_UUID: '0123abcd-7',
-  })
-);
+const { execFileMock, MOCK_TMP_DIR, MOCK_UUID } = vi.hoisted(() => ({
+  execFileMock: vi.fn(),
+  MOCK_TMP_DIR: '/screen-capture-test',
+  MOCK_UUID: '0123abcd-7',
+}));
 
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return { ...actual, execFile: execFileMock };
 });
 
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return { ...fakeNodeFsPromisesModule(actual), unlink: unlinkMock };
-});
-
 vi.mock('node:os', async importOriginal => {
   const actual = await importOriginal<typeof import('node:os')>();
-  const tmpdir = (): string => FAKE_TMP_DIR;
+  const tmpdir = (): string => MOCK_TMP_DIR;
   return { ...actual, tmpdir, default: { ...actual, tmpdir } };
 });
 
-vi.mock('uuid', () => ({ v7: () => FAKE_UUID }));
+vi.mock('uuid', () => ({ v7: () => MOCK_UUID }));
 
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  { sessionId: 'test-session' },
-  () => {}
-);
-const signal = new AbortController().signal;
-const agent: AgentBase = createAgent('/screen-capture-test');
+const toolContext = mockToolContext();
 
 const TEMP_PATH = path.join(
-  FAKE_TMP_DIR,
-  `eccentric-screen-capture-${FAKE_UUID}.png`
+  MOCK_TMP_DIR,
+  `eccentric-screen-capture-${MOCK_UUID}.png`
 );
 const PNG_CONTENT = 'binary-png-bytes';
 
@@ -101,7 +82,7 @@ function stageCapture(
   responses: ExecResponse[]
 ): void {
   setPlatform(platform);
-  fakeFs.files.set(TEMP_PATH, PNG_CONTENT);
+  mockFs.files.set(TEMP_PATH, PNG_CONTENT);
   respondInOrder(responses);
 }
 
@@ -129,12 +110,8 @@ function expectError<T, E = string>(result: Result<T, E>): E {
 }
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
   execFileMock.mockReset();
-  unlinkMock.mockReset();
-  unlinkMock.mockImplementation((filePath: string) => {
-    fakeFs.files.delete(filePath);
-  });
 });
 
 const REAL_PLATFORM = process.platform;
@@ -285,7 +262,7 @@ describe('screen_capture', () => {
     stageCapture('darwin', [{ command: 'screencapture', stdout: '' }]);
 
     const result = expectOk(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(calledCommands()).toEqual([
@@ -310,9 +287,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -335,9 +310,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -362,9 +335,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -388,9 +359,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -415,9 +384,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -438,9 +405,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -462,7 +427,7 @@ describe('screen_capture', () => {
     ]);
 
     const result = expectOk(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(calledCommands()).toEqual([
@@ -484,9 +449,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -503,9 +466,7 @@ describe('screen_capture', () => {
     const result = expectOk(
       await screenCapture.handle({
         input: { pid: 4242 },
-        channel,
-        signal,
-        agent,
+        toolContext,
       })
     );
 
@@ -526,20 +487,20 @@ describe('screen_capture', () => {
     ]);
 
     const error = expectError(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(error).toContain('gnome-screenshot');
     expect(error).toContain('scrot');
     expect(error).toContain('import');
-    expect(unlinkMock).toHaveBeenCalledWith(TEMP_PATH);
+    expect(mockFs.unlink).toHaveBeenCalledWith(TEMP_PATH);
   });
 
   it('errors on an unsupported platform', async () => {
     setPlatform('freebsd');
 
     const error = expectError(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(error).toContain('freebsd');
@@ -551,11 +512,11 @@ describe('screen_capture', () => {
     respondInOrder([{ command: 'screencapture', stdout: '' }]);
 
     const error = expectError(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(error).toContain('could not be read');
-    expect(unlinkMock).toHaveBeenCalledWith(TEMP_PATH);
+    expect(mockFs.unlink).toHaveBeenCalledWith(TEMP_PATH);
   });
 
   it('reports the underlying failure when the whole-screen capture fails', async () => {
@@ -565,16 +526,16 @@ describe('screen_capture', () => {
     ]);
 
     const error = expectError(
-      await screenCapture.handle({ input: {}, channel, signal, agent })
+      await screenCapture.handle({ input: {}, toolContext })
     );
 
     expect(error).toContain('screencapture');
     expect(error).toContain('operation not permitted');
-    expect(unlinkMock).toHaveBeenCalledWith(TEMP_PATH);
+    expect(mockFs.unlink).toHaveBeenCalledWith(TEMP_PATH);
   });
 
   it('always requires approval', () => {
-    expect(screenCapture.requiresApproval({ input: {}, channel, agent })).toBe(
+    expect(screenCapture.requiresApproval({ input: {}, toolContext })).toBe(
       true
     );
   });
@@ -582,8 +543,7 @@ describe('screen_capture', () => {
   it('offers only Approve and Deny — never always-allow', async () => {
     const approval = await screenCapture.approvalOptions({
       input: { pid: 4242 },
-      channel,
-      agent,
+      toolContext,
     });
 
     expect(approval.title).toContain('Screen capture permission');
@@ -597,8 +557,7 @@ describe('screen_capture', () => {
   it('describes a whole-screen capture in the approval request', async () => {
     const approval = await screenCapture.approvalOptions({
       input: {},
-      channel,
-      agent,
+      toolContext,
     });
 
     expect(approval.description).toContain('entire screen');
@@ -606,18 +565,17 @@ describe('screen_capture', () => {
 
   it('summarizes input and output meaningfully', () => {
     expect(
-      screenCapture.inputToString({ input: { pid: 4242 }, channel, agent })
+      screenCapture.inputToString({ input: { pid: 4242 }, toolContext })
     ).toContain('4242');
     expect(
       screenCapture.inputToString({
         input: { processName: 'chrome' },
-        channel,
-        agent,
+        toolContext,
       })
     ).toContain('chrome');
-    expect(
-      screenCapture.inputToString({ input: {}, channel, agent })
-    ).toContain('screen');
+    expect(screenCapture.inputToString({ input: {}, toolContext })).toContain(
+      'screen'
+    );
 
     const fallbackOutput = screenCapture.outputToString({
       output: {
@@ -625,26 +583,23 @@ describe('screen_capture', () => {
         pid: 4242,
         note: 'PID 4242 had no visible window.',
       },
-      channel,
+      toolContext,
       context: {},
-      agent,
     });
     expect(fallbackOutput).toContain('entire screen');
     expect(fallbackOutput).toContain('PID 4242 had no visible window');
     expect(
       screenCapture.outputToString({
         output: { mode: 'window', pid: 4242 },
-        channel,
+        toolContext,
         context: {},
-        agent,
       })
     ).toContain('window of process 4242');
     expect(
       screenCapture.outputToString({
         output: { mode: 'window', processName: 'chrome' },
-        channel,
+        toolContext,
         context: {},
-        agent,
       })
     ).toContain("window of process 'chrome'");
   });

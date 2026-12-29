@@ -19,7 +19,7 @@ import {
 
 export function LspScreen(): ReactNode {
   const { rows, columns } = useWindowSize();
-  const { agent } = useAgent();
+  const { instance } = useAgent();
   const { entries, loading } = useLspEntries();
   const { closeView } = useAppView();
 
@@ -31,8 +31,9 @@ export function LspScreen(): ReactNode {
   const activate = (entry: LspServerEntry | undefined): void => {
     if (isNil(entry) || !canActivate(entry)) return;
     // Swallowing is safe: the registry records the failure and emits
-    // LSP_STATE_CHANGE, so the refetched entry renders as failed with its reason.
-    void agent.activateLspServer(entry.name).catch(() => undefined);
+    // LSP_SERVER_STATE_CHANGE, so the refetched entry renders as failed with
+    // its reason.
+    void instance.activateLspServer(entry.name).catch(() => undefined);
   };
 
   const activateSelected = (): void => {

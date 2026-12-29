@@ -1,29 +1,25 @@
-import type { AgentBase } from '../../agent-base';
-import type { NotifierChannel } from '../../events/notifier';
-import type { ToolChannelParams } from '../tool-definition';
+import { isNotNil } from '@vxti/typed';
+import type { IAgent } from '../../agent-base';
+import type { Channel } from '../../events/channel-registry';
+import type { ToolChannelParams } from '../common';
 import {
   type DeferredTask,
-  type EmittableMessage,
   DeferredTaskStatus,
   MessageType,
   Result,
 } from '@eccentric-agent/utils';
-// Imported before delegate-task below: importing delegate-task evaluates the
-// module graph that reaches emitters/messaging, whose vi.mock factory (hoisted
-// to run during that evaluation) needs this binding to already be initialized.
-import { recordEmitMessage } from '../../__testutils__/messaging-mock';
+import { EventName, eventOn, type AgentMessagePayload } from '../../events';
+import { mockNotifierChannel } from '../../__testutils__/message-fixtures';
+import { mockToolContext } from '../../__testutils__/tool-fixtures';
 import { createAgent } from '../../__testutils__/agent-fixtures';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaskComplexity } from '../../inference';
 import { delegateTask } from './delegate-task';
 
-const { emitted } = vi.hoisted(() => ({
-  emitted: [] as { sessionId: string; message: EmittableMessage }[],
-}));
-
-vi.mock('../../events/emitters/messaging', importOriginal =>
-  recordEmitMessage(emitted, importOriginal)
-);
+// The deferred-task record is emitted on the process-wide bus through the
+// session emitter, so the tests observe it with a bus listener.
+const emitted: AgentMessagePayload[] = [];
+let cleanups = new DisposableStack();
 
 /** One recorded `SubAgent` construction, in arrival order. */
 interface SubAgentCall {
@@ -41,19 +37,9 @@ interface MockSubAgentOptions {
   cwd: string;
   skills: string[] | undefined;
   signal: AbortSignal;
-  callback: (result: unknown) => void;
-  // The real option name; the real class re-exposes it as `onStatusReport`.
   onStatusChange: ((report: string) => void) | undefined;
 }
 
-/**
- * Recording state for the mocked `SubAgent`: every construction is appended
- * to `calls`, its options are kept under its goal, and each pending agent
- * registers its resolver in `resolvers` so a test decides when (and whether)
- * it completes. Created with `vi.hoisted` because `vi.mock` factories are
- * hoisted above top-level declarations and run during the import phase,
- * before this file's own statements execute.
- */
 const subAgentMock: {
   calls: SubAgentCall[];
   options: Map<string, MockSubAgentOptions>;
@@ -64,9 +50,6 @@ const subAgentMock: {
   resolvers: new Map(),
 }));
 
-// Control SubAgent from the test: record each construction and hand back a
-// resolver so a test decides when (and whether) an agent succeeds. Mocking it
-// also keeps the real inference/model chain out of these tests.
 vi.mock('../../sub-agent', () => ({
   SubAgent: class {
     private options: MockSubAgentOptions;
@@ -83,11 +66,11 @@ vi.mock('../../sub-agent', () => ({
       subAgentMock.options.set(options.goal, options);
     }
 
-    start(): void {
+    run(): Promise<unknown> {
       const { options } = this;
-      void new Promise<unknown>(resolve => {
+      return new Promise<unknown>(resolve => {
         subAgentMock.resolvers.set(options.goal, resolve);
-      }).then(options.callback);
+      });
     }
   },
 }));
@@ -102,12 +85,9 @@ type Task = {
 
 type HandleResult = Awaited<ReturnType<typeof delegateTask.handle>>;
 
-const channel = {
-  notify: () => {},
-  addInterceptor: () => {},
+const channel = mockNotifierChannel<ToolChannelParams>({
   channelId: 'test-channel',
-  session: { sessionId: 'test-session' },
-} as unknown as NotifierChannel<ToolChannelParams>;
+});
 
 /** Yields to the macrotask queue so pending agent promises can settle. */
 function tick(): Promise<void> {
@@ -119,17 +99,15 @@ function tick(): Promise<void> {
  * assert against `agent.cwd` and friends.
  */
 function run(
-  agent: AgentBase,
+  agent: IAgent,
   tasks: Task[],
-  runChannel: NotifierChannel<ToolChannelParams> = channel,
+  runChannel: Channel<ToolChannelParams> = channel,
   signal: AbortSignal = new AbortController().signal
 ): Promise<HandleResult> {
   return Promise.resolve(
     delegateTask.handle({
       input: { tasks },
-      channel: runChannel,
-      signal,
-      agent,
+      toolContext: mockToolContext({ agent, channel: runChannel, signal }),
     })
   );
 }
@@ -137,7 +115,7 @@ function run(
 /** Resolves the agent started for `name`, Ok or Error. */
 function complete(name: string, ok = true): void {
   const resolve = subAgentMock.resolvers.get(name);
-  if (!resolve) throw new Error(`no agent was started for "${name}"`);
+  expect.assert(isNotNil(resolve), `no agent was started for "${name}"`);
   resolve(
     ok ? Result.Ok(`done:${name}`) : Result.Error(new Error(`fail:${name}`))
   );
@@ -178,6 +156,14 @@ beforeEach(() => {
   subAgentMock.options.clear();
   subAgentMock.resolvers.clear();
   emitted.length = 0;
+  cleanups.use(
+    eventOn(EventName.AGENT_MESSAGE, event => emitted.push(event.detail))
+  );
+});
+
+afterEach(() => {
+  cleanups.dispose();
+  cleanups = new DisposableStack();
 });
 
 describe('delegate_task scheduler', () => {

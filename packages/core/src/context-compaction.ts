@@ -1,7 +1,7 @@
-import { isNonEmptyString } from '@vxti/typed';
 import type { ModelMessage, ToolCallPart, ToolResultPart } from 'ai';
+import type { StepUsage } from './events';
+import { isNonEmptyString } from '@vxti/typed';
 import * as z from 'zod';
-import type { StepUsage } from './events/emitters/token-usage';
 import { generateText, TaskComplexity } from './inference';
 
 /**
@@ -12,6 +12,10 @@ const COMPACTION_THRESHOLD = 0.8;
 
 /** Long tool results are truncated in the transcript; exact file bodies are re-readable from disk. */
 const MAX_TOOL_RESULT_CHARS = 2_000;
+
+/** Below either bound the prompt itself is a good enough conversation title. */
+const MIN_SUMMARY_PROMPT_CHARS = 50;
+const MIN_SUMMARY_PROMPT_WORDS = 10;
 
 const SUMMARY_SCHEMA = z.object({
   summary: z
@@ -78,6 +82,14 @@ export class ContextCompactor {
   }
 }
 
+export function shouldGenerateConversationSummary(prompt: string): boolean {
+  const trimmed = prompt.trim();
+  return (
+    trimmed.length >= MIN_SUMMARY_PROMPT_CHARS &&
+    trimmed.split(/\s+/).length >= MIN_SUMMARY_PROMPT_WORDS
+  );
+}
+
 /**
  * Produces a short conversation title (e.g. an ACP session name) from the
  * conversation history. Independent of compaction: it never mutates the
@@ -85,7 +97,7 @@ export class ContextCompactor {
  */
 export async function generateConversationSummary(
   messages: readonly ModelMessage[],
-  signal?: AbortSignal
+  signal: AbortSignal
 ): Promise<string> {
   const transcript = messages
     .filter(m => m.role === 'user')

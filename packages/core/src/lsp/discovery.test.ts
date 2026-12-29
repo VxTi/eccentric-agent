@@ -1,17 +1,10 @@
 import os from 'node:os';
 import path from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 
 import { discoverLspServers, resolveCommandPath } from './discovery';
 
@@ -22,12 +15,12 @@ const userLspPath = path.join(userHome, '.agents', 'lsp.json');
 const claudeLspPath = path.join(testCwd, '.claude', 'lsp.json');
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
 });
 
 function writeLspConfig(filePath: string, servers: unknown): void {
-  fakeFs.directories.add(path.dirname(filePath));
-  fakeFs.files.set(filePath, JSON.stringify({ languageServers: servers }));
+  mockFs.directories.add(path.dirname(filePath));
+  mockFs.files.set(filePath, JSON.stringify({ languageServers: servers }));
 }
 
 describe('discoverLspServers', () => {
@@ -100,8 +93,8 @@ describe('discoverLspServers', () => {
   });
 
   it('collects a failure entry for invalid JSON', async () => {
-    fakeFs.directories.add(path.dirname(projectLspPath));
-    fakeFs.files.set(projectLspPath, 'not json');
+    mockFs.directories.add(path.dirname(projectLspPath));
+    mockFs.files.set(projectLspPath, 'not json');
 
     const result = await discoverLspServers(testCwd);
 
@@ -182,8 +175,8 @@ describe('discoverLspServers', () => {
 describe('resolveCommandPath', () => {
   it('resolves a binary in the cwd node_modules/.bin', () => {
     const binPath = path.join(testCwd, 'node_modules', '.bin', 'tsserver');
-    fakeFs.directories.add(path.join(testCwd, 'node_modules', '.bin'));
-    fakeFs.files.set(binPath, '');
+    mockFs.directories.add(path.join(testCwd, 'node_modules', '.bin'));
+    mockFs.files.set(binPath, '');
 
     expect(resolveCommandPath('tsserver', testCwd)).toBe(binPath);
   });
@@ -191,20 +184,20 @@ describe('resolveCommandPath', () => {
   it('walks up parent directories looking for node_modules/.bin', () => {
     const nestedCwd = path.join(testCwd, 'packages', 'app');
     const binPath = path.join(testCwd, 'node_modules', '.bin', 'tsserver');
-    fakeFs.directories.add(binPath.slice(0, binPath.lastIndexOf('/')));
-    fakeFs.files.set(binPath, '');
+    mockFs.directories.add(binPath.slice(0, binPath.lastIndexOf('/')));
+    mockFs.files.set(binPath, '');
 
     expect(resolveCommandPath('tsserver', nestedCwd)).toBe(binPath);
   });
 
   it('falls back to directories on the PATH env var', () => {
     const originalPath = process.env.PATH;
-    process.env.PATH = '/fake-tools';
+    process.env.PATH = '/mock-tools';
     try {
-      fakeFs.files.set('/fake-tools/gopls', '');
+      mockFs.files.set('/mock-tools/gopls', '');
 
       expect(resolveCommandPath('gopls', testCwd)).toBe(
-        path.join('/fake-tools', 'gopls')
+        path.join('/mock-tools', 'gopls')
       );
     } finally {
       process.env.PATH = originalPath;
@@ -212,7 +205,7 @@ describe('resolveCommandPath', () => {
   });
 
   it('counts an absolute command that exists on disk', () => {
-    fakeFs.files.set('/opt/bin/gopls', '');
+    mockFs.files.set('/opt/bin/gopls', '');
 
     expect(resolveCommandPath('/opt/bin/gopls', testCwd)).toBe(
       '/opt/bin/gopls'
@@ -221,7 +214,7 @@ describe('resolveCommandPath', () => {
 
   it('returns undefined when the command cannot be resolved', () => {
     const originalPath = process.env.PATH;
-    process.env.PATH = '/fake-tools';
+    process.env.PATH = '/mock-tools';
     try {
       expect(resolveCommandPath('missing-server', testCwd)).toBeUndefined();
     } finally {

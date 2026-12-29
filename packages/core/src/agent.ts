@@ -2,7 +2,9 @@ import {
   type EmittableMessage,
   type FilePath,
   MessageType,
+  type Optional,
   Queue,
+  optional,
 } from '@eccentric-agent/utils';
 import {
   isNil,
@@ -23,26 +25,19 @@ import {
 import chalk from 'chalk';
 import { v7 as uuid } from 'uuid';
 import {
-  emitReasoningState,
-  emitPrimaryStepUsage,
-  type StepUsage,
-} from './events';
-import { constructSystemPrompt } from './system-prompt';
-import { makeToolSet } from './tools/core';
-import {
-  AgentBase,
+  type AbstractAgentProps,
+  AbstractAgent,
   AgentEvents,
   ConfigKey,
-  HookType,
   StatusFlag,
 } from './agent-base';
 import {
   contextCompactionNotice,
   generateConversationSummary,
+  shouldGenerateConversationSummary,
 } from './context-compaction';
+import type { StepUsage } from './events';
 import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
-import { toolRegistry } from './tools/registry';
-import type { SessionMcpServer } from './mcp/registry';
 import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
 
 const STREAMING_LINES_PER_SECOND = 10;
@@ -61,50 +56,26 @@ interface QueuedMessage extends SubmitMessageOptions {
   message: string;
 }
 
-interface AgentProps {
-  signal: AbortSignal;
-  cwd: string;
-  gitIgnore?: Set<string>;
-  sessionId?: string;
-  mcpServers?: SessionMcpServer[];
-}
+export interface AgentProps extends AbstractAgentProps {}
 
-export class Agent extends AgentBase {
+export class Agent extends AbstractAgent {
   // Per-turn abort signal: lets the UI interrupt the active request without
   // tearing down the process, which the app-lifetime signal does.
   private readonly _messageQueue: Queue<QueuedMessage> =
     new Queue<QueuedMessage>();
 
   private _conversationSummary: Nullable<string>;
-  private _conversationSummaryController = new AbortController();
+  private _conversationSummaryController: AbortController | undefined;
 
-  public constructor({
-    sessionId = uuid(),
-    signal,
-    gitIgnore = new Set(),
-    cwd,
-    mcpServers,
-  }: AgentProps) {
-    super({ signal, cwd, sessionId, toolset: {}, mcpServers });
-    this._toolset = makeToolSet(
-      toolRegistry,
-      this._notifier,
-      this._signal,
-      this
-    );
+  public constructor({ gitIgnore = new Set(), toolset, ...props }: AgentProps) {
+    super({ ...props, toolset: toolset ?? {} });
+
     this.setConfigValue(ConfigKey.IGNORED_FILES, gitIgnore);
-    this.registerHook(HookType.SYSTEM_PROMPT_INITIALIZATION, () =>
-      constructSystemPrompt({
-        mcpServers: this.mcpRegistry.servers,
-        cwd: this.cwd,
-        gitIgnore: this.getConfigValue(ConfigKey.IGNORED_FILES, new Set()),
-        skills: this.skills,
-        memories: this.memory.memories,
-      })
+    this.session.lifetimeController.signal.addEventListener(
+      'abort',
+      () => this._requestController?.abort(),
+      { once: true }
     );
-    signal.addEventListener('abort', () => this._requestController?.abort(), {
-      once: true,
-    });
   }
 
   public clear(): void {
@@ -112,12 +83,12 @@ export class Agent extends AgentBase {
     this.clearMessageQueue();
     this.status.clear(StatusFlag.STREAMING);
     this._conversationSummary = undefined;
-    this._conversationSummaryController.abort();
-    this._conversationSummaryController = new AbortController();
+    this._conversationSummaryController?.abort();
+    this._conversationSummaryController = undefined;
   }
 
-  public get conversationSummary(): Nullable<string> {
-    return this._conversationSummary;
+  public get conversationSummary(): Optional<string> {
+    return optional(this._conversationSummary ?? undefined);
   }
 
   /**
@@ -126,13 +97,22 @@ export class Agent extends AgentBase {
    */
   public compact(): Promise<void> {
     return this.compactContext(
-      this._signal,
+      this.session.lifetimeController.signal,
       'Context compacted — earlier conversation summarized.'
     );
   }
 
-  public get streaming(): boolean {
+  public get isStreaming(): boolean {
     return this.status.has(StatusFlag.STREAMING);
+  }
+
+  /** Compatibility alias for `isStreaming`. */
+  public get streaming(): boolean {
+    return this.isStreaming;
+  }
+
+  public get queuedMessageCount(): number {
+    return this._messageQueue.remaining();
   }
 
   public async submitMessage(
@@ -141,7 +121,7 @@ export class Agent extends AgentBase {
   ): Promise<void> {
     // A turn is already running: queue the message and let the active turn
     // drain it once it finishes, preserving submission order.
-    if (this.streaming) {
+    if (this.isStreaming) {
       this.queueMessage(message, options?.referencedFiles);
       return;
     }
@@ -197,8 +177,8 @@ export class Agent extends AgentBase {
     const { message, messageId, referencedFiles } = props;
     // Created before the loading flag flips so a `cancel()` racing in right
     // after the status change still finds a controller to abort.
-    const controller = new AbortController();
-    this._requestController = controller;
+    const requestController = new AbortController();
+    this._requestController = requestController;
     this.status.update({
       set: [StatusFlag.STREAMING],
       clear: [StatusFlag.ERROR_STREAMING],
@@ -229,7 +209,7 @@ export class Agent extends AgentBase {
     try {
       const result = streamText({
         allowSystemInMessages: true,
-        abortSignal: controller.signal,
+        abortSignal: requestController.signal,
         model: this.model.id,
         experimental_transform: TRANSFORM_STREAM,
         messages: [
@@ -245,25 +225,23 @@ export class Agent extends AgentBase {
         }),
         reasoning: this.reasoningEffort,
         tools: this._toolset,
-        onStepEnd: step => {
-          emitPrimaryStepUsage(this, step.usage);
-          finishedStepMessages.push(...step.response.messages);
+        onStepEnd: ({ response, usage }) => {
+          const { inputTokens, outputTokens } = usage;
+
+          finishedStepMessages.push(...response.messages);
+          if (isNil(inputTokens) && isNil(outputTokens)) return; // No empty events
+
+          this.eventEmitter.emitContextUsage({ inputTokens, outputTokens });
         },
         onStepStart: () => {},
         stopWhen: isLoopFinished(),
         onError: ({ error }) => {
-          if (controller.signal.aborted) return;
+          if (requestController.signal.aborted) return;
 
           this.emitMessageEvent({
             type: MessageType.ASSISTANT,
             content: String(error),
           });
-        },
-
-        providerOptions: {
-          gateway: {
-            order: ['cerebras'],
-          },
         },
       });
 
@@ -271,7 +249,7 @@ export class Agent extends AgentBase {
 
       // Interrupted: finished steps are committed so a resumed turn continues
       // from their tool results; text that was still streaming is discarded.
-      if (controller.signal.aborted) {
+      if (requestController.signal.aborted) {
         this.finishInterruptedTurn(finishedStepMessages);
         return;
       }
@@ -283,18 +261,20 @@ export class Agent extends AgentBase {
       const finalStep = await result.finalStep;
       // The final step's occupancy snapshot was already emitted by
       // `onStepEnd`, which fires for every step including the last one.
-      await this.compactContextIfOverloaded(finalStep.usage, controller.signal);
+      await this.compactContextIfOverloaded(
+        finalStep.usage,
+        requestController.signal
+      );
 
-      if (isNil(this._conversationSummary)) {
-        this.generateConversationSummaryDeferred();
-      }
+      // deferred; do not await
+      void this.generateConversationSummaryDeferred(message);
     } catch (err: unknown) {
       this.status.update({
         clear: [StatusFlag.STREAMING],
         set: [StatusFlag.ERROR_STREAMING],
       });
 
-      if (controller.signal.aborted) {
+      if (requestController.signal.aborted) {
         this.finishInterruptedTurn(finishedStepMessages);
         return;
       }
@@ -311,17 +291,44 @@ export class Agent extends AgentBase {
     }
   }
 
-  private generateConversationSummaryDeferred(): void {
-    void generateConversationSummary(
+  private async generateConversationSummaryDeferred(
+    prompt: string
+  ): Promise<void> {
+    if (
+      isNotNil(this._conversationSummary) ||
+      isNotNil(this._conversationSummaryController)
+    ) {
+      return;
+    }
+
+    // A tiny prompt describes the conversation better than a model call would.
+    if (
+      isNonEmptyString(prompt, true) &&
+      !shouldGenerateConversationSummary(prompt)
+    ) {
+      this._conversationSummary = prompt.trim();
+      this.emit(AgentEvents.CONVERSATION_SUMMARY, this._conversationSummary);
+      return;
+    }
+
+    const controller = new AbortController();
+    this._conversationSummaryController = controller;
+    const summary = await generateConversationSummary(
       this._context.messages,
-      this._conversationSummaryController.signal
-    )
-      .then(title => {
-        if (!isNonEmptyString(title)) return;
-        this._conversationSummary = title;
-        this.emit(AgentEvents.CONVERSATION_SUMMARY, title);
-      })
-      .catch(() => {});
+      controller.signal
+    ).catch(() => {
+      this.logger.log('Failed to generate conversation summary');
+      return prompt.trim();
+    });
+
+    // `clear()` aborts and drops the controller; a generation superseded that
+    // way must not resurrect a summary the user removed.
+    if (this._conversationSummaryController !== controller) return;
+
+    if (!isNonEmptyString(summary, true)) return;
+
+    this._conversationSummary = summary;
+    this.emit(AgentEvents.CONVERSATION_SUMMARY, summary);
   }
 
   private finishInterruptedTurn(finishedStepMessages: ModelMessage[]): void {
@@ -406,7 +413,7 @@ export class Agent extends AgentBase {
     const stopReasoning = (): void => {
       if (!reasoningActive) return;
       reasoningActive = false;
-      emitReasoningState(this, { active: reasoningActive });
+      this.eventEmitter.emitReasoningState({ active: reasoningActive });
     };
 
     try {
@@ -438,7 +445,9 @@ export class Agent extends AgentBase {
           case 'reasoning-start':
             reasoningActive = true;
             reasoningBlocks.set(part.id, { id: uuid(), content: '' });
-            emitReasoningState(this, { active: reasoningActive });
+            this.eventEmitter.emitReasoningState({
+              active: reasoningActive,
+            });
             break;
           case 'reasoning-delta': {
             const { id, content } = aggregateStreamDelta(

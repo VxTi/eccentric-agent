@@ -1,4 +1,6 @@
-import { chmodSync, statSync } from 'node:fs';
+import { chmodSync, lstatSync, readlinkSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import * as path from 'node:path';
 import * as esbuild from 'esbuild';
 
 const DEV_PACKAGES = ['react-devtools-core'];
@@ -45,6 +47,37 @@ const bundles: Bundle[] = [
   },
 ];
 
+const globalBins: Record<string, string> = {
+  eca: './packages/tui/dist/index.js',
+  'eccentric-agent': './packages/tui/dist/index.js',
+  'eca-acp': './packages/acp/dist/acp.js',
+};
+
+// Global installs are symlinked into the npm prefix, so a rebuilt bundle only
+// takes effect there once the bin symlinks point at the fresh output.
+async function refreshGlobalBins() {
+  const binDir = path.join(
+    execFileSync('npm', ['prefix', '-g'], { encoding: 'utf8' }).trim(),
+    'bin'
+  );
+
+  for (const [name, outfile] of Object.entries(globalBins)) {
+    const link = path.join(binDir, name);
+    const lstat = lstatSync(link, { throwIfNoEntry: false });
+    if (!lstat) {
+      console.log(`Global bin ${name} not linked, skipping`);
+      continue;
+    }
+
+    const target = path.resolve(outfile);
+    if (lstat.isSymbolicLink() && readlinkSync(link) === target) continue;
+
+    unlinkSync(link);
+    symlinkSync(target, link);
+    console.log(`Refreshed global bin: ${link} -> ${target}`);
+  }
+}
+
 await Promise.all(
   bundles.map(async ({ entryPoint, outfile, banner }) => {
     await esbuild.build({
@@ -66,4 +99,6 @@ await Promise.all(
     );
   })
 );
+
+await refreshGlobalBins();
 

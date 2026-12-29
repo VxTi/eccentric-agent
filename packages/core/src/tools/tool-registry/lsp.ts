@@ -67,17 +67,17 @@ export const lsp = createTool({
     return outputSchema;
   },
 
-  async handle({ input, signal, agent }) {
+  async handle({ input, toolContext: { agent, host, signal } }) {
     const { action, filePath } = input;
     const absolutePath = isAbsolute(filePath)
       ? filePath
       : join(agent.cwd, filePath);
 
-    let server = agent.lspRegistry.activeServer(TYPESCRIPT_SERVER_NAME);
+    let server = host.getActiveLspServer(TYPESCRIPT_SERVER_NAME);
     if (!server.hasValue()) {
       try {
-        await agent.activateLspServer(TYPESCRIPT_SERVER_NAME);
-        server = agent.lspRegistry.activeServer(TYPESCRIPT_SERVER_NAME);
+        await host.activateLspServer(TYPESCRIPT_SERVER_NAME);
+        server = host.getActiveLspServer(TYPESCRIPT_SERVER_NAME);
       } catch (err) {
         return Result.Error(makeErrorMessage(err));
       }

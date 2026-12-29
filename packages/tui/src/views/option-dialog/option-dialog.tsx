@@ -422,7 +422,7 @@ function SelectionRow({
   highlightedIndex: number;
   index: number;
   textRowIndex: number;
-  onToggleRow: Fn<[number]>;
+  onToggleRow: Fn<[rowIndex: number]>;
 }) {
   if (row.kind === 'text-input') {
     return (

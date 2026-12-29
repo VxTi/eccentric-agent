@@ -1,14 +1,8 @@
-import {
-  type FilePath,
-  requiredEnv,
-  MessageType,
-} from '@eccentric-agent/utils';
+import { type FilePath, requiredEnv } from '@eccentric-agent/utils';
 import { isNil, isNotNil } from '@vxti/typed';
 import { mapValues } from 'lodash-es';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { emitMessage } from '../events';
-import type { SessionRef } from '../session';
 import { getMcpFilePaths, type ScopedConfigPaths } from '../config/discovery';
 import {
   mcpConfigSchema,
@@ -252,17 +246,4 @@ function isErrorLike(value: unknown): value is ErrorLike {
     value !== null &&
     typeof (value as ErrorLike).message === 'string'
   );
-}
-
-export function emitFailedConfigs(
-  session: SessionRef,
-  failed: McpInitFailure[]
-): void {
-  if (failed.length === 0) return;
-
-  emitMessage(session, {
-    type: MessageType.GENERIC,
-    failure: true,
-    content: `Failed to initialize the following MCPs:\n${failed.map(f => `- ${f.name}: ${f.reason}`).join('\n')}`,
-  });
 }

@@ -8,6 +8,7 @@ import {
   type UnifiedDiffRows,
   parseUnifiedDiffRows,
   getChangedFiles,
+  getRepoRoot,
   getTrackedFiles,
   getWorkingTreeDiff,
   type FilePath,
@@ -73,16 +74,17 @@ export async function buildDiffEntries(
     // Nothing changed in the repo means there is no diff to show.
     if (isEmptyArray(filePaths)) return [];
 
-    const [trackedFiles, diffText] = await Promise.all([
+    const [trackedFiles, diffText, repoRoot] = await Promise.all([
       getTrackedFiles(cwd, filePaths, signal),
       getWorkingTreeDiff(cwd, signal),
+      getRepoRoot(cwd, signal),
     ]);
 
     const rowsByPath = indexParsedFiles(diffText, trackedFiles);
     const entries = await Promise.all(
       filePaths.map(filePath =>
         buildDiffEntry({
-          cwd,
+          repoRoot,
           filePath,
           trackedFilePaths: trackedFiles,
           rowsByPath,
@@ -107,7 +109,7 @@ function indexParsedFiles(
 }
 
 interface DiffEntrySource {
-  cwd: FilePath;
+  repoRoot: FilePath;
   filePath: FilePath;
   trackedFilePaths: Set<FilePath>;
   rowsByPath: Map<string, UnifiedDiffRows>;
@@ -147,16 +149,16 @@ async function buildDiffPart(
       );
     }
 
-    return await readUntrackedPart(source.cwd, source.filePath);
+    return await readUntrackedPart(source.repoRoot, source.filePath);
   });
 }
 
 async function readUntrackedPart(
-  cwd: string,
+  repoRoot: string,
   filePath: string
 ): AsyncOptional<DiffMessagePart> {
   return await wrapOptionalAsync(async () => {
-    const absolutePath = path.resolve(cwd, filePath);
+    const absolutePath = path.resolve(repoRoot, filePath);
 
     if ((await stat(absolutePath)).size > MAX_UNTRACKED_FILE_BYTES) {
       return undefined;

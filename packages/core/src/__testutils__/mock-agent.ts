@@ -1,17 +1,12 @@
-import { EventEmitter } from 'node:events';
 import {
-  BitSet,
   type DeferredTaskStatus,
   type FilePath,
   type Message,
   MessageType,
 } from '@eccentric-agent/utils';
-import {
-  AgentEvents,
-  ConfigKey,
-  ReasoningEffort,
-  StatusFlag,
-} from '../agent-base';
+import { isNotNil } from '@vxti/typed';
+import { Agent } from '../agent';
+import { AgentEvents, ConfigKey, type IAgent, StatusFlag } from '../agent-base';
 import {
   emitEvent,
   EventName,
@@ -21,16 +16,23 @@ import {
   type UserInputRequest,
 } from '../events';
 import { requestUserInput } from '../events';
+import { createSessionEventEmitter } from '../session/session-event-emitter';
+import { createSessionId, type SessionId } from '../session/common';
 import type { AgentSkill, StatefulAgentSkill } from '../skills/model';
+import { Modality, type ModelDefinition } from '../models/types';
 import type { StreamMessageDelta } from '../stream-blocks';
 import type { ToolSelectionOption } from '../tools';
+// Deep import: this fixture is itself part of vi.mock module graphs, so it
+// must not pull the whole __testutils__ barrel in.
+import { mockSession } from './session-fixtures';
+import { expect } from 'vitest';
 
-/** One CONTEXT_USAGE event the fake emits while a turn runs. */
+/** One CONTEXT_USAGE event the mock emits while a turn runs. */
 export interface EmittedUsage {
   input: number;
   output: number;
   /** Emitted under another session's id, as a sub-agent would. */
-  asSessionId?: string;
+  asSessionId?: SessionId;
 }
 
 export interface DeferredTaskSpec {
@@ -40,9 +42,9 @@ export interface DeferredTaskSpec {
 }
 
 /** The scripted traffic of one delegated task, emitted when the turn runs. */
-export interface FakeSubagent {
+export interface MockSubagent {
   /** Defaults to a fresh id, like core's SubAgent. */
-  sessionId?: string;
+  sessionId?: SessionId;
   /** The delegating tool execution; all children of a batch share it. */
   toolCallId?: string;
   title: string;
@@ -68,11 +70,14 @@ export interface FakeSubagent {
   answers?: SelectedInputOption<ToolSelectionOption>[];
 }
 
-export interface FakeAgentProps {
+export interface MockAgentProps extends Partial<IAgent> {
   /** Supplied by the harness merge with the factory props. */
   signal?: AbortSignal;
   cwd?: string;
-  sessionId?: string;
+  sessionId?: SessionId;
+  /** Adopted by the mock's session, mirroring the factory contract: tearing
+   *  the session down aborts the signal the agent was built with. */
+  lifetimeController?: AbortController;
   /** Deltas emitted as cumulative ASSISTANT messages under one id. */
   script?: string[];
   /** GENERIC messages emitted on the agent bus before the script. */
@@ -87,8 +92,10 @@ export interface FakeAgentProps {
   deferred?: Record<string, DeferredTaskSpec>[];
   /** Drives the compaction status flags like core's compaction does. */
   compaction?: 'succeeded' | 'failed';
-  /** Context window of the fake model the agent reports. */
+  /** Context window of the mock model the agent reports. */
   contextWindow?: number;
+  /** The model the agent reports; defaults to the mock model. */
+  model?: ModelDefinition;
   /** One entry is consumed per turn's `submitMessage`. */
   contextUsages?: EmittedUsage[];
   /** Keeps `submitMessage` pending until `release` resolves it. */
@@ -103,42 +110,61 @@ export interface FakeAgentProps {
   /** Skills preloaded by `loadSkills`, as discovery would return them. */
   skills?: AgentSkill[];
   /** The scripted traffic of delegated tasks, emitted when the turn runs. */
-  subagents?: FakeSubagent[];
+  subagents?: MockSubagent[];
 }
 
-const FAKE_MODEL = {
-  id: 'fake-model',
-  label: 'Fake model',
+const MOCK_MODEL: ModelDefinition = {
+  id: 'mock-model',
+  label: 'Mock model',
   contextWindow: 1_000_000,
+  modalities: [Modality.TEXT],
 };
 
-export class FakeAgent extends EventEmitter {
-  readonly sessionId: string;
-  /** Mirrors AgentBase's `cwd`: protocol handlers read it back (e.g.
-   *  `session/list`). */
-  readonly cwd: string;
+/** A real `Agent` whose external interactions are scripted: the inherited
+ *  agent surface (config, model, skills, status, emissions) is untouched,
+ *  and only the boundaries a turn crosses — model streaming, skill discovery,
+ *  memory loading — are replaced with the test's script. */
+export class MockAgent extends Agent {
+  public get sessionId(): SessionId {
+    return this.session.id;
+  }
+
+  /** The skills loaded through `loadSkill` always carry the runtime `active`
+   *  flag the base getter's `AgentSkill[]` return type erases. */
+  get skills(): StatefulAgentSkill[] {
+    return super.skills;
+  }
+
+  /** The scripted turn state, not the inherited status bit: a fixture turn
+   *  never flips the real BitSet's STREAMING flag. */
+  public get isStreaming(): boolean {
+    return this._streaming;
+  }
+
+  /** Compatibility alias for `isStreaming`. */
+  public get streaming(): boolean {
+    return this.isStreaming;
+  }
+
   readonly received: string[] = [];
   readonly receivedFiles: FilePath[][] = [];
-  readonly status = new BitSet<StatusFlag>(StatusFlag.NONE);
   inputAnswer?: SelectedInputOption[];
   cleared = false;
   compacted = false;
-  private readonly _config = new Map<ConfigKey, unknown>();
   private readonly _preloadedSkills: AgentSkill[];
-  private readonly _skills: StatefulAgentSkill[] = [];
-  private _streaming = false;
   private readonly _script: string[];
   private readonly _noise: Message[];
   private readonly _tools: Message[];
   private readonly _reasoning: StreamMessageDelta[];
   private readonly _deferred: Record<string, DeferredTaskSpec>[];
-  private readonly _compaction?: FakeAgentProps['compaction'];
+  private readonly _compaction?: MockAgentProps['compaction'];
   private readonly _contextUsages: EmittedUsage[];
   private _hold: boolean;
+  private _streaming = false;
   private readonly _failure?: string;
-  private readonly _inputRequest?: FakeAgentProps['inputRequest'];
-  private readonly _inputRequestAtStart?: FakeAgentProps['inputRequestAtStart'];
-  private readonly _subagents: FakeSubagent[];
+  private readonly _inputRequest?: MockAgentProps['inputRequest'];
+  private readonly _inputRequestAtStart?: MockAgentProps['inputRequestAtStart'];
+  private readonly _subagents: MockSubagent[];
   private _release?: () => void;
   private _pendingInput?: AbortController;
   private readonly _pendingChildSettles: Array<() => void> = [];
@@ -147,6 +173,7 @@ export class FakeAgent extends EventEmitter {
     signal,
     cwd = '',
     sessionId,
+    lifetimeController,
     script = [],
     noise = [],
     tools = [],
@@ -154,6 +181,7 @@ export class FakeAgent extends EventEmitter {
     deferred = [],
     compaction,
     contextWindow,
+    model = MOCK_MODEL,
     contextUsages = [],
     hold = false,
     failure,
@@ -161,10 +189,11 @@ export class FakeAgent extends EventEmitter {
     inputRequestAtStart,
     skills = [],
     subagents = [],
-  }: FakeAgentProps) {
-    super();
-    this.sessionId = sessionId ?? crypto.randomUUID();
-    this.cwd = cwd;
+  }: MockAgentProps) {
+    super({
+      cwd,
+      session: mockSession({ sessionId, lifetimeController }),
+    });
     this._script = script;
     this._noise = noise;
     this._tools = tools;
@@ -178,81 +207,31 @@ export class FakeAgent extends EventEmitter {
     this._inputRequestAtStart = inputRequestAtStart;
     this._subagents = subagents;
     this._preloadedSkills = skills;
-    if (contextWindow !== undefined) {
-      this._config.set(ConfigKey.MODEL, { ...FAKE_MODEL, contextWindow });
-    }
-    signal?.addEventListener('abort', () => this.interrupt(), { once: true });
-  }
-
-  get streaming(): boolean {
-    return this._streaming;
-  }
-
-  get skills(): StatefulAgentSkill[] {
-    return this._skills;
-  }
-
-  /** The mapper reads the active model's context window for `size`. */
-  get model(): { id: string; label: string; contextWindow: number } {
-    return this.getConfigValue(ConfigKey.MODEL, FAKE_MODEL);
-  }
-
-  set model(model: { id: string; label: string; contextWindow: number }) {
-    this._config.set(ConfigKey.MODEL, model);
-    this.emit(AgentEvents.MODEL_CHANGE, model);
-  }
-
-  get reasoningEffort(): ReasoningEffort {
-    return this.getConfigValue(
-      ConfigKey.REASONING_EFFORT,
-      ReasoningEffort.MEDIUM
+    this.setConfigValue(
+      ConfigKey.MODEL,
+      contextWindow === undefined ? model : { ...model, contextWindow }
     );
-  }
-
-  get autoApprove(): boolean {
-    return this.getConfigValue(ConfigKey.AUTO_APPROVE, false);
-  }
-
-  getConfigValue<T>(key: ConfigKey, defaultValue: T): T {
-    return (this._config.get(key) ?? defaultValue) as T;
-  }
-
-  setConfigValue(key: ConfigKey, value: unknown): void {
-    this._config.set(key, value);
-    this.emit(AgentEvents.CONFIG_CHANGE, key, value);
+    // The real Agent defaults to auto-approval; tests must stay manual.
+    this.setConfigValue(ConfigKey.AUTO_APPROVE, false);
+    signal?.addEventListener('abort', () => this.interrupt(), {
+      once: true,
+    });
   }
 
   loadSkills(): Promise<boolean> {
+    // Tests preload skills instead of running discovery off the filesystem.
     this._preloadedSkills.forEach(skill => this.loadSkill(skill));
     return Promise.resolve(true);
   }
 
-  loadSkill(skill: AgentSkill): void {
-    const stateful: StatefulAgentSkill = { ...skill, active: false };
-    this._skills.push(stateful);
-    this.emit(AgentEvents.SKILL_LOADED, stateful);
-  }
-
-  activateSkill(name: string): void {
-    const skill = this.requireSkill(name);
-    skill.active = true;
-    this.emit(AgentEvents.SKILL_ACTIVATED, skill);
-  }
-
-  deactivateSkill(name: string): void {
-    const skill = this.requireSkill(name);
-    skill.active = false;
-    this.emit(AgentEvents.SKILL_DEACTIVATED, skill);
-  }
-
-  private requireSkill(name: string): StatefulAgentSkill {
-    const skill = this._skills.find(candidate => candidate.name === name);
-    if (!skill) throw new Error(`Skill \`${name}\` not found`);
-    return skill;
+  loadMemories(): Promise<boolean> {
+    // Memory loading reads the filesystem; tests have none.
+    return Promise.resolve(true);
   }
 
   clear(): void {
     this.cleared = true;
+    super.clear();
   }
 
   compact(): Promise<void> {
@@ -283,7 +262,7 @@ export class FakeAgent extends EventEmitter {
     );
     this._noise.forEach(noise => this.emit(AgentEvents.MESSAGE, noise));
     // Tool channels emit on the process-wide bus, not the agent instance, so
-    // the fakes mirror that split.
+    // the mocks mirror that split.
     this._tools.forEach(tool =>
       emitEvent(EventName.AGENT_MESSAGE, this.sessionId, tool)
     );
@@ -309,17 +288,17 @@ export class FakeAgent extends EventEmitter {
     const usage = this._contextUsages.shift();
     if (usage) {
       // Usage channels emit on the process-wide bus, not the agent instance,
-      // so the fake mirrors that split.
+      // so the mock mirrors that split.
       emitEvent(EventName.CONTEXT_USAGE, usage.asSessionId ?? this.sessionId, {
-        input: usage.input,
-        output: usage.output,
+        inputTokens: usage.input,
+        outputTokens: usage.output,
       });
     }
     for (const child of this._subagents) {
       if (child.hangsUntilCancel) {
         await this.runHangingSubagent(child);
       } else {
-        await runFakeSubagent(this.sessionId, child);
+        await runMockSubagent(this.sessionId, child);
       }
     }
     // Core keys every snapshot of one delegate batch under the execution's
@@ -377,7 +356,9 @@ export class FakeAgent extends EventEmitter {
     this._streaming = false;
   }
 
-  interrupt(): void {
+  public interrupt(): void {
+    this._pendingChildSettles.forEach(resolve => resolve());
+    super.interrupt();
     this.emit(AgentEvents.TURN_INTERRUPTED);
     // Mirrors core: the aborted turn aborts the input request it waits on, so
     // the pending `requestUserInput` rejects instead of blocking forever.
@@ -390,23 +371,19 @@ export class FakeAgent extends EventEmitter {
     this._release?.();
   }
 
-  cancelStreaming(): void {
-    this._pendingChildSettles.splice(0).forEach(resolve => resolve());
-    this.interrupt();
-  }
-
   /** Awaits the scripted input request. An interrupted turn aborts it, which
    *  rejects the promise; like core's approval flow, an aborted request is a
    *  denial that unwinds the turn, so `undefined` ends the script here. */
   private async awaitInputRequest(
-    request: NonNullable<FakeAgentProps['inputRequest']>
+    request: NonNullable<MockAgentProps['inputRequest']>
   ): Promise<SelectedInputOption[] | undefined> {
     const abort = new AbortController();
     this._pendingInput = abort;
     try {
       return await requestUserInput({
         ...request,
-        session: this,
+        sessionId: this.sessionId,
+        eventEmitter: this.eventEmitter,
         cancellable: true,
         signal: abort.signal,
       });
@@ -420,8 +397,8 @@ export class FakeAgent extends EventEmitter {
   /** Announces the child, then blocks the turn on the cancel: the terminal
    *  event is emitted in a later macrotask, after the turn has already begun
    *  to finish — the race the forwarder's settle window covers. */
-  private runHangingSubagent(child: FakeSubagent): Promise<void> {
-    const childId = child.sessionId ?? crypto.randomUUID();
+  private runHangingSubagent(child: MockSubagent): Promise<void> {
+    const childId = createSessionId(child.sessionId);
     const base = {
       sessionId: childId,
       parentSessionId: this.sessionId,
@@ -446,11 +423,11 @@ export class FakeAgent extends EventEmitter {
   }
 }
 
-async function runFakeSubagent(
-  parentSessionId: string,
-  child: FakeSubagent
+async function runMockSubagent(
+  parentSessionId: SessionId,
+  child: MockSubagent
 ): Promise<void> {
-  const childId = child.sessionId ?? crypto.randomUUID();
+  const childId = child.sessionId ?? createSessionId();
   const toolCallId = child.toolCallId ?? 'delegate-call-1';
   const base = {
     sessionId: childId,
@@ -479,7 +456,8 @@ async function runFakeSubagent(
   if (child.request) {
     await requestUserInput({
       ...child.request,
-      session: { sessionId: childId },
+      sessionId: childId,
+      eventEmitter: createSessionEventEmitter(childId),
       cancellable: true,
     })
       .then(answer => {
@@ -495,4 +473,10 @@ async function runFakeSubagent(
         ? SubagentStopReason.ERROR
         : SubagentStopReason.END_TURN,
   });
+}
+
+export function requireMock(mocks: MockAgent[]): MockAgent {
+  const mock = mocks[0];
+  expect.assert(isNotNil(mock), 'mock agent was not created');
+  return mock;
 }

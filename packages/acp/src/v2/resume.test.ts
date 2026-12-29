@@ -2,39 +2,28 @@ import {
   client,
   type AnyMessage,
   type CancelRequestNotification,
-  type ClientApp,
-  type ClientContext,
-  type RequestPermissionRequest,
-  type RequestPermissionResponse,
   type SessionConfigOption,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
-  type Agent,
   ReasoningEffort,
+  type SessionId,
   ToolSelectionOption,
 } from '@eccentric-agent/core';
 import {
-  FakeAgent,
-  type FakeAgentProps,
-} from '@eccentric-agent/core/__testutils__/fake-agent';
+  type MockAgentProps,
+  requireMock,
+} from '@eccentric-agent/core/__testutils__/mock-agent';
+import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
 import { describe, expect, it, vi } from 'vitest';
-import { AcpV2 } from './acp';
+import {
+  TEST_CWD,
+  connectOverPipe,
+  initializeV2,
+  newSession,
+} from '../__testutils__';
 
-const TEST_CWD = '/tmp/acp-test-cwd';
 const OTHER_CWD = '/tmp/acp-other-cwd';
-
-interface Harness {
-  acp: AcpV2;
-  agent: ClientContext;
-  updates: UpdateSessionNotification[];
-  /** Raw agent→client messages, so tests can observe notifications the SDK
-   *  client consumes internally (such as `$/cancel_request`). */
-  wire: AnyMessage[];
-  fakes: FakeAgent[];
-  props: Array<{ cwd: string; signal: AbortSignal }>;
-  close: () => void;
-}
 
 /** The `$/cancel_request` notifications on the wire, in order. */
 function cancelRequestsOf(wire: AnyMessage[]): CancelRequestNotification[] {
@@ -46,130 +35,6 @@ function cancelRequestsOf(wire: AnyMessage[]): CancelRequestNotification[] {
     .map(message => message.params as CancelRequestNotification);
 }
 
-// Manually pumped pipe instead of two TransformStreams: a TransformStream
-// side stays open when the peer connection closes, so a dropped client could
-// never be simulated. Ending the agent's incoming stream is what a real
-// transport does when the client disconnects.
-function connectOverPipe(
-  acp: AcpV2,
-  clientApp: ClientApp,
-  onAgentMessage?: (message: AnyMessage) => void
-): { agent: ClientContext; close: () => void } {
-  let agentInputController!: ReadableStreamDefaultController<AnyMessage>;
-  const agentInput = new ReadableStream<AnyMessage>({
-    start: controller => {
-      agentInputController = controller;
-    },
-  });
-  const clientInput = new TransformStream<AnyMessage, AnyMessage>();
-  const clientInputWriter = clientInput.writable.getWriter();
-  const agentOutput = new WritableStream<AnyMessage>({
-    write: chunk => {
-      onAgentMessage?.(chunk);
-      return clientInputWriter.write(chunk);
-    },
-  });
-  const clientOutput = new WritableStream<AnyMessage>({
-    write: chunk => agentInputController.enqueue(chunk),
-  });
-  acp.connect({ writable: agentOutput, readable: agentInput });
-  const connection = clientApp.connect({
-    writable: clientOutput,
-    readable: clientInput.readable,
-  });
-  return {
-    agent: connection.agent,
-    close: () => {
-      try {
-        agentInputController.close();
-      } catch {
-        // The agent may already have torn this pipe down.
-      }
-    },
-  };
-}
-
-const CANCELLED_PERMISSION: RequestPermissionResponse = {
-  outcome: { outcome: 'cancelled' },
-};
-
-/** Resolves once the client-side request signal aborts — the SDK aborts it
- *  when the agent cancels the request with `$/cancel_request`. */
-function holdUntilCancelled(signal: AbortSignal): Promise<void> {
-  return new Promise(resolve => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    signal.addEventListener('abort', () => resolve(), { once: true });
-  });
-}
-
-function makeHarness(
-  configureFake: (props: FakeAgentProps) => FakeAgentProps = fake => ({
-    ...fake,
-  }),
-  holdPendingRequests = false
-): Harness {
-  const fakes: FakeAgent[] = [];
-  const props: Array<{ cwd: string; signal: AbortSignal }> = [];
-  const acp = new AcpV2({
-    agentFactory: factoryProps => {
-      const fake = new FakeAgent(configureFake(factoryProps));
-      fakes.push(fake);
-      props.push({ cwd: factoryProps.cwd, signal: factoryProps.signal });
-      return fake as unknown as Agent;
-    },
-  });
-
-  const updates: UpdateSessionNotification[] = [];
-  const clientApp = client({ name: 'test-client' });
-  clientApp.onNotification('session/update', ctx => {
-    updates.push(ctx.params);
-  });
-  const permissionRequests: RequestPermissionRequest[] = [];
-  clientApp.onRequest('session/request_permission', ctx => {
-    permissionRequests.push(ctx.params);
-    if (holdPendingRequests) {
-      return holdUntilCancelled(ctx.signal).then(() => CANCELLED_PERMISSION);
-    }
-    return CANCELLED_PERMISSION;
-  });
-
-  // Every raw agent→client message, so the tests can observe notifications
-  // the SDK client consumes internally (such as `$/cancel_request`).
-  const wire: AnyMessage[] = [];
-  const pipe = connectOverPipe(acp, clientApp, message => wire.push(message));
-
-  return {
-    acp,
-    agent: pipe.agent,
-    updates,
-    wire,
-    fakes,
-    props,
-    close: pipe.close,
-  };
-}
-
-async function initialize(agent: ClientContext): Promise<void> {
-  await agent.request('initialize', {
-    protocolVersion: 2,
-    info: { name: 'test-client', version: '1.0.0' },
-  });
-}
-
-async function newSession(
-  agent: ClientContext,
-  cwd: string = TEST_CWD
-): Promise<string> {
-  const response = await agent.request('session/new', {
-    cwd,
-    mcpServers: [],
-  });
-  return response.sessionId;
-}
-
 type StateUpdateUpdate = Extract<
   UpdateSessionNotification['update'],
   { sessionUpdate: 'state_update' }
@@ -177,7 +42,7 @@ type StateUpdateUpdate = Extract<
 
 function stateUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): StateUpdateUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -195,7 +60,7 @@ type ReplayCompleteUpdate = Extract<
 
 function replayCompleteUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): ReplayCompleteUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -208,7 +73,7 @@ function replayCompleteUpdatesOf(
 
 function conversationUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): UpdateSessionNotification[] {
   return updates.filter(
     update =>
@@ -226,7 +91,7 @@ type SubagentUpdateUpdate = Extract<
 
 function subagentUpdatesOf(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): SubagentUpdateUpdate[] {
   return updates
     .filter(update => update.sessionId === sessionId)
@@ -242,7 +107,7 @@ function subagentUpdatesOf(
  *  about the turn's traffic deterministic. */
 async function awaitTurnEnd(
   updates: UpdateSessionNotification[],
-  sessionId: string
+  sessionId: SessionId
 ): Promise<void> {
   await vi.waitFor(() =>
     expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('idle')
@@ -251,7 +116,7 @@ async function awaitTurnEnd(
 
 function approvalRequest(
   toolCallId: string
-): NonNullable<FakeAgentProps['inputRequest']> {
+): NonNullable<MockAgentProps['inputRequest']> {
   return {
     title: 'Approval required',
     toolCallId,
@@ -263,12 +128,6 @@ function approvalRequest(
   };
 }
 
-function requireFake(fakes: FakeAgent[]): FakeAgent {
-  const fake = fakes[0];
-  if (!fake) throw new Error('fake agent was not created');
-  return fake;
-}
-
 function configOptionOf(
   options: SessionConfigOption[],
   configId: string
@@ -278,8 +137,8 @@ function configOptionOf(
 
 describe('ACP.session/list', () => {
   it('lists the sessions this process holds with their cwd', async () => {
-    const { agent, close } = makeHarness();
-    await initialize(agent);
+    const { agent, close } = makeAcpV2Harness();
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     const response = await agent.request('session/list', {});
@@ -289,8 +148,8 @@ describe('ACP.session/list', () => {
   });
 
   it('keeps a session in another cwd out of a filtered list', async () => {
-    const { agent, close } = makeHarness();
-    await initialize(agent);
+    const { agent, close } = makeAcpV2Harness();
+    await initializeV2(agent);
     await newSession(agent, TEST_CWD);
     await newSession(agent, OTHER_CWD);
 
@@ -302,8 +161,8 @@ describe('ACP.session/list', () => {
   });
 
   it('lists no sessions after the connection dropped and a client reconnects', async () => {
-    const { acp, agent, props, close } = makeHarness();
-    await initialize(agent);
+    const { acp, agent, props, close } = makeAcpV2Harness();
+    await initializeV2(agent);
     await newSession(agent);
     close();
     await vi.waitFor(() => expect(props[0]?.signal.aborted).toBe(true));
@@ -311,8 +170,11 @@ describe('ACP.session/list', () => {
     // Sessions from a prior connection (or process run) are never
     // restorable, so the reconnecting client is served an empty list.
     const reconnect = connectOverPipe(acp, client({ name: 'test-client' }));
-    await initialize(reconnect.agent);
-    const response = await reconnect.agent.request('session/list', {});
+    await initializeV2(reconnect.connection.agent);
+    const response = await reconnect.connection.agent.request(
+      'session/list',
+      {}
+    );
 
     expect(response.sessions).toEqual([]);
     reconnect.close();
@@ -321,8 +183,8 @@ describe('ACP.session/list', () => {
 
 describe('ACP.session/close', () => {
   it('closes an idle session and stops serving it', async () => {
-    const { agent, close } = makeHarness();
-    await initialize(agent);
+    const { agent, close } = makeAcpV2Harness();
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     await agent.request('session/close', { sessionId });
@@ -337,8 +199,8 @@ describe('ACP.session/close', () => {
   });
 
   it('succeeds when closing a session this process does not hold', async () => {
-    const { agent, close } = makeHarness();
-    await initialize(agent);
+    const { agent, close } = makeAcpV2Harness();
+    await initializeV2(agent);
 
     await expect(
       agent.request('session/close', { sessionId: 'missing-session' })
@@ -347,19 +209,18 @@ describe('ACP.session/close', () => {
   });
 
   it('cancels an active turn, reports its final idle, and tears the session down', async () => {
-    const { agent, updates, fakes, close } = makeHarness(fake => ({
-      ...fake,
-      hold: true,
-    }));
-    await initialize(agent);
+    const { agent, updates, mocks, close } = makeAcpV2Harness({
+      mock: { hold: true },
+    });
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
 
     const turn = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
-    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    await vi.waitFor(() => expect(mock.streaming).toBe(true));
 
     await agent.request('session/close', { sessionId });
 
@@ -377,15 +238,12 @@ describe('ACP.session/close', () => {
   });
 
   it('cancels a pending permission request with $/cancel_request when closing', async () => {
-    const { agent, updates, wire, close } = makeHarness(
-      fake => ({
-        ...fake,
-        inputRequestAtStart: approvalRequest('call-1'),
-      }),
+    const { agent, updates, wire, close } = makeAcpV2Harness({
+      mock: { inputRequestAtStart: approvalRequest('call-1') },
       // The permission stays pending until the close cancels it.
-      true
-    );
-    await initialize(agent);
+      holdPendingRequests: true,
+    });
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
 
     const turn = agent.request('session/prompt', {
@@ -410,19 +268,16 @@ describe('ACP.session/close', () => {
   });
 
   it('answers a queued prompt with -32800 when the session closes', async () => {
-    const { agent, fakes, close } = makeHarness(fake => ({
-      ...fake,
-      hold: true,
-    }));
-    await initialize(agent);
+    const { agent, mocks, close } = makeAcpV2Harness({ mock: { hold: true } });
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
 
     const first = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'first' }],
     });
-    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    await vi.waitFor(() => expect(mock.streaming).toBe(true));
     const second = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'second' }],
@@ -444,16 +299,17 @@ describe('ACP.session/close', () => {
   });
 
   it('forgets the closed session’s child sessions', async () => {
-    const { agent, updates, close } = makeHarness(fake => ({
-      ...fake,
-      subagents: [
-        {
-          title: 'Researcher',
-          goal: 'research the thing',
-        },
-      ],
-    }));
-    await initialize(agent);
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: {
+        subagents: [
+          {
+            title: 'Researcher',
+            goal: 'research the thing',
+          },
+        ],
+      },
+    });
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const turn = agent.request('session/prompt', {
       sessionId,
@@ -483,8 +339,8 @@ describe('ACP.session/close', () => {
 
 describe('ACP.session/resume', () => {
   it('resumes a held session with its current config options and commands after a state snapshot', async () => {
-    const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    const { agent, updates, close } = makeAcpV2Harness();
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     await agent.request('session/set_config_option', {
       sessionId,
@@ -514,18 +370,17 @@ describe('ACP.session/resume', () => {
   });
 
   it('reports running on resume while foreground work is active', async () => {
-    const { agent, updates, fakes, close } = makeHarness(fake => ({
-      ...fake,
-      hold: true,
-    }));
-    await initialize(agent);
+    const { agent, updates, mocks, close } = makeAcpV2Harness({
+      mock: { hold: true },
+    });
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
-    const fake = requireFake(fakes);
+    const mock = requireMock(mocks);
     const turn = agent.request('session/prompt', {
       sessionId,
       prompt: [{ type: 'text', text: 'hi' }],
     });
-    await vi.waitFor(() => expect(fake.streaming).toBe(true));
+    await vi.waitFor(() => expect(mock.streaming).toBe(true));
 
     const response = await agent.request('session/resume', {
       sessionId,
@@ -533,15 +388,15 @@ describe('ACP.session/resume', () => {
     });
 
     expect(stateUpdatesOf(updates, sessionId).at(-1)?.state).toBe('running');
-    fake.release();
+    mock.release();
     await turn;
     close();
     void response;
   });
 
   it('rejects a session this process does not hold with -32002 and its id', async () => {
-    const { agent, close } = makeHarness();
-    await initialize(agent);
+    const { agent, close } = makeAcpV2Harness();
+    await initializeV2(agent);
 
     await expect(
       agent.request('session/resume', {
@@ -562,8 +417,8 @@ describe('ACP.session/resume', () => {
   `(
     'rejects an unsupported $cursorType replay cursor with -32602 and sends no snapshot',
     async ({ cursorType }) => {
-      const { agent, updates, close } = makeHarness();
-      await initialize(agent);
+      const { agent, updates, close } = makeAcpV2Harness();
+      await initializeV2(agent);
       const sessionId = await newSession(agent);
 
       await expect(
@@ -580,8 +435,8 @@ describe('ACP.session/resume', () => {
   );
 
   it('resumes with a start cursor without replaying history and without replay_complete', async () => {
-    const { agent, updates, close } = makeHarness();
-    await initialize(agent);
+    const { agent, updates, close } = makeAcpV2Harness();
+    await initializeV2(agent);
     const sessionId = await newSession(agent);
     const turn = agent.request('session/prompt', {
       sessionId,

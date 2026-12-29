@@ -49,7 +49,8 @@ function discovered(...names: string[]) {
   };
 }
 
-function fakeServer(name: string) {
+function mockServer(updates: Partial<{ name: string }> = {}) {
+  const { name = 'mock-server' } = updates;
   return {
     name,
     status: 'active',
@@ -64,7 +65,9 @@ beforeEach(() => {
   resolveMock
     .mockReset()
     .mockImplementation((command: string) => `/bin/${command}`);
-  startMock.mockReset().mockResolvedValue(okResult(fakeServer('typescript')));
+  startMock
+    .mockReset()
+    .mockResolvedValue(okResult(mockServer({ name: 'typescript' })));
 });
 
 function okResult(server: unknown) {
@@ -123,7 +126,7 @@ describe('LspRegistry', () => {
     // Spread avoids max-params: StartCall mirrors the LanguageServer.start signature.
     startMock.mockImplementation((...args: StartCall) => {
       onFailure = args[4];
-      return Promise.resolve(okResult(fakeServer(args[0])));
+      return Promise.resolve(okResult(mockServer({ name: args[0] })));
     });
 
     const onStateChange = vi.fn();
@@ -156,7 +159,7 @@ describe('LspRegistry', () => {
     // Spread avoids max-params: StartCall mirrors the LanguageServer.start signature.
     startMock.mockImplementation((...args: StartCall) => {
       onFailure = args[4];
-      return Promise.resolve(okResult(fakeServer(args[0])));
+      return Promise.resolve(okResult(mockServer({ name: args[0] })));
     });
 
     const registry = new LspRegistry();
@@ -212,7 +215,7 @@ describe('LspRegistry', () => {
     expect(registry.isActive('typescript')).toBe(false);
     expect(registry.isRunning('typescript')).toBe(false);
 
-    resolveStart(okResult(fakeServer('typescript')));
+    resolveStart(okResult(mockServer({ name: 'typescript' })));
     await activation;
 
     expect(registry.isActive('typescript')).toBe(true);
@@ -222,7 +225,7 @@ describe('LspRegistry', () => {
 
   it('is a no-op while already active', async () => {
     discoverMock.mockResolvedValue(discovered('typescript'));
-    startMock.mockResolvedValue(okResult(fakeServer('typescript')));
+    startMock.mockResolvedValue(okResult(mockServer({ name: 'typescript' })));
 
     const registry = new LspRegistry();
     await registry.activate('typescript', testCwd, signal);
@@ -243,7 +246,7 @@ describe('LspRegistry', () => {
     const second = registry.activate('typescript', testCwd, signal);
 
     await flushMicrotasks();
-    resolveStart(okResult(fakeServer('typescript')));
+    resolveStart(okResult(mockServer({ name: 'typescript' })));
     await Promise.all([first, second]);
 
     expect(startMock).toHaveBeenCalledTimes(1);
@@ -271,7 +274,7 @@ describe('LspRegistry', () => {
     await flushMicrotasks();
     expect(secondSettled).toBe(false);
 
-    resolveStart(okResult(fakeServer('typescript')));
+    resolveStart(okResult(mockServer({ name: 'typescript' })));
     await Promise.all([first, second]);
 
     expect(secondSettled).toBe(true);
@@ -282,8 +285,8 @@ describe('LspRegistry', () => {
     discoverMock.mockResolvedValue(discovered('typescript', 'gopls'));
 
     const registry = new LspRegistry();
-    const typescript = fakeServer('typescript');
-    const gopls = fakeServer('gopls');
+    const typescript = mockServer({ name: 'typescript' });
+    const gopls = mockServer({ name: 'gopls' });
     startMock
       .mockResolvedValueOnce(okResult(typescript))
       .mockResolvedValueOnce(okResult(gopls));
@@ -302,7 +305,7 @@ describe('LspRegistry', () => {
     it('starts every available inactive server', async () => {
       discoverMock.mockResolvedValue(discovered('typescript', 'gopls'));
       startMock.mockImplementation((name: string) =>
-        Promise.resolve(okResult(fakeServer(name)))
+        Promise.resolve(okResult(mockServer({ name })))
       );
 
       const registry = new LspRegistry();
@@ -316,7 +319,7 @@ describe('LspRegistry', () => {
     it('is a no-op for servers that are already active', async () => {
       discoverMock.mockResolvedValue(discovered('typescript', 'gopls'));
       startMock.mockImplementation((name: string) =>
-        Promise.resolve(okResult(fakeServer(name)))
+        Promise.resolve(okResult(mockServer({ name })))
       );
 
       const registry = new LspRegistry();

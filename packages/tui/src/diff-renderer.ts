@@ -11,7 +11,6 @@ import {
   type DiffMessagePart,
   type DiffLine,
   type SideBySideDiff,
-  Position,
   type Optional,
   wrapOptional,
 } from '@eccentric-agent/utils';
@@ -56,7 +55,6 @@ const DIFF_REMOVED_MARKER = '- ';
 const DIFF_ADDED_MARKER = '+ ';
 const DIFF_NEUTRAL_MARKER = '  ';
 
-const DIFF_TRUNCATION_MARK = '...';
 export const DIFF_ELLISION = '—';
 export const DIFF_SEPARATOR = '│';
 
@@ -201,9 +199,9 @@ export class DiffRenderer {
 
     let leftLine = 0;
     let rightLine = 0;
-    const lines = rows.map(([left, right]) => {
+    const lines = rows.flatMap(([left, right]) => {
       if (left.collapsed || right.collapsed) {
-        return this.collapsedRow(layout);
+        return [this.collapsedRow(layout)];
       }
 
       const oldText = isNotNil(left.lineNumberOriginal)
@@ -213,9 +211,10 @@ export class DiffRenderer {
         ? (newLines[rightLine++] ?? '')
         : '';
 
-      return this.finishDiffRow(
-        this.sideBySideDiffRow({ left, right, oldText, newText }, layout)
-      );
+      return this.sideBySideDiffRow(
+        { left, right, oldText, newText },
+        layout
+      ).map(row => this.finishDiffRow(row));
     });
 
     return lines.join('\n');
@@ -248,25 +247,22 @@ export class DiffRenderer {
     const highlighted = this.highlightDiffSideCached(source, language);
 
     let lineIndex = 0;
-    const lines = rows.map(row => {
+    const lines = rows.flatMap(row => {
       const line = sideLineOf(row);
 
-      if (line.collapsed) return this.collapsedColumnRow(layout);
+      if (line.collapsed) return [this.collapsedColumnRow(layout)];
 
       const text = isNotNil(lineNumberOf(line))
         ? (highlighted[lineIndex++] ?? '')
         : '';
-      const cell = this.diffCell(
-        text,
-        line,
-        layout.colWidth,
-        isCurrent ? Position.START : Position.END
-      );
 
-      return this.finishDiffRow(
-        [this.diffNumber(lineNumberOf(line), layout.numberWidth), cell].join(
-          ' '
-        )
+      return this.diffCellSegments(text, line, layout.colWidth).map(
+        (cell, index) => {
+          const number = index === 0 ? lineNumberOf(line) : undefined;
+          return this.finishDiffRow(
+            [this.diffNumber(number, layout.numberWidth), cell].join(' ')
+          );
+        }
       );
     });
 
@@ -295,33 +291,44 @@ export class DiffRenderer {
     return chalk.dim(String(lineNumber).padStart(width, ' '));
   }
 
-  private diffCell(
+  private markerOf(line: DiffLine): string {
+    if (line.removed) return DIFF_REMOVED_MARKER;
+    if (line.added) return DIFF_ADDED_MARKER;
+    return DIFF_NEUTRAL_MARKER;
+  }
+
+  private tintOf(line: DiffLine): Optional<DiffTint> {
+    return wrapOptional(() => {
+      if (line.removed) return diffRemovedTint();
+      if (line.added) return diffAddedTint();
+      return undefined;
+    });
+  }
+
+  /**
+   * Builds the physical cell lines for one diff line: the first carries the
+   * change marker, every wrapped continuation a blank one. Wrapped after
+   * highlighting — the escape sequences are zero-width, so wrapping is the
+   * only step that both preserves color and fills the column.
+   */
+  private diffCellSegments(
     source: string,
     line: DiffLine,
-    width: number,
-    at: Position
-  ): string {
-    const marker = line.removed
-      ? DIFF_REMOVED_MARKER
-      : line.added
-        ? DIFF_ADDED_MARKER
-        : DIFF_NEUTRAL_MARKER;
-    const tint = line.removed
-      ? diffRemovedTint()
-      : line.added
-        ? diffAddedTint()
-        : undefined;
+    width: number
+  ): string[] {
+    const marker = this.markerOf(line);
+    const tint = this.tintOf(line);
 
-    // Clip after highlighting: the escape sequences are zero-width, so this is
-    // the only order that both preserves color and fills the column.
-    const content = marker + this.clipAnsi(source, width - marker.length, at);
-    const cell = this.padRight(
-      tint ? this.tint(tint, content) : content,
-      width
+    return this.wrapAnsi(source, width - marker.length).map(
+      (segment, index) => {
+        const content = (index === 0 ? marker : DIFF_NEUTRAL_MARKER) + segment;
+        const cell = this.padRight(
+          tint.hasValue() ? this.tint(tint.value(), content) : content,
+          width
+        );
+        return tint.hasValue() ? tint.value().background(cell) : cell;
+      }
     );
-
-    if (tint) return tint.background(cell);
-    return cell;
   }
 
   /**
@@ -361,24 +368,43 @@ export class DiffRenderer {
   private sideBySideDiffRow(
     { left, right, oldText, newText }: SideBySideRowParams,
     layout: DiffRowLayout
-  ): string {
+  ): string[] {
     // Mirrors `collapsedRow`'s '<num> <cell> | <num> <cell>' layout: the
-    // column separator sits between the two halves, not inside them.
-    const oldHalf = [
-      this.diffNumber(left.lineNumberOriginal, layout.numberWidth),
-      this.diffCell(oldText, left, layout.colWidth, Position.END),
-    ].join(' ');
-    const newHalf = [
-      this.diffNumber(right.lineNumberModified, layout.numberWidth),
-      this.diffCell(newText, right, layout.colWidth, Position.START),
-    ].join(' ');
-    return `${oldHalf} ${this.verticalSeparator()} ${newHalf}`;
+    // column separator sits between the two halves, not inside them. The row
+    // is as tall as its taller half; the shorter one pads with blank cells so
+    // the separator stays aligned across every physical row.
+    const oldSegments = this.diffCellSegments(oldText, left, layout.colWidth);
+    const newSegments = this.diffCellSegments(newText, right, layout.colWidth);
+    const blankCell = ' '.repeat(layout.colWidth);
+    const height = Math.max(oldSegments.length, newSegments.length);
+
+    const rows: string[] = [];
+    for (let index = 0; index < height; index++) {
+      const first = index === 0;
+      const oldHalf = [
+        this.diffNumber(
+          first ? left.lineNumberOriginal : undefined,
+          layout.numberWidth
+        ),
+        oldSegments[index] ?? blankCell,
+      ].join(' ');
+      const newHalf = [
+        this.diffNumber(
+          first ? right.lineNumberModified : undefined,
+          layout.numberWidth
+        ),
+        newSegments[index] ?? blankCell,
+      ].join(' ');
+      rows.push(`${oldHalf} ${this.verticalSeparator()} ${newHalf}`);
+    }
+
+    return rows;
   }
 
   private finishDiffRow(row: string): string {
-    // Clipping can cut a highlighted line inside an escape sequence, and the
-    // background wrappers only close their own background. Terminate the row
-    // so nothing bleeds into the next one or into the rest of the frame.
+    // The background wrappers only close their own background, so terminate
+    // the row to keep nothing from bleeding into the next one or into the
+    // rest of the frame.
     return row.includes(ESC) ? `${row}${ANSI_RESET}` : row;
   }
 
@@ -438,64 +464,49 @@ export class DiffRenderer {
   }
 
   /**
-   * Truncates to `maxWidth` *display* characters while keeping the escape
-   * sequences attached to the text they decorate.
+   * Splits `text` into chunks of at most `maxWidth` display characters while
+   * keeping the escape sequences attached to the text they decorate. A chunk
+   * starting inside an open style re-opens that style, so wrapped text keeps
+   * the color it was rendered with.
    */
-  private clipAnsi(text: string, maxWidth: number, at: Position): string {
-    if (maxWidth <= 0) return '';
-    if (this.textLength(text) <= maxWidth) return text;
+  private wrapAnsi(text: string, maxWidth: number): string[] {
+    if (maxWidth <= 0) return [''];
+    if (this.textLength(text) <= maxWidth) return [text];
 
-    const budget = maxWidth - DIFF_TRUNCATION_MARK.length;
-    const fragments = text.split(ANSI_FRAGMENT_RE);
-    const kept: string[] = [];
-
-    if (at === Position.START) {
-      // Retain the tail, but carry the escapes that preceded it so the
-      // surviving text keeps the colors it was rendered with.
-      let skip = this.textLength(text) - budget;
-      const pending: string[] = [];
-
-      for (const fragment of fragments) {
-        if (this.textLength(fragment) === 0) {
-          if (skip > 0) pending.push(fragment);
-          continue;
-        }
-
-        const characters = [...fragment];
-
-        if (skip > 0) {
-          if (characters.length <= skip) {
-            skip -= characters.length;
-            continue;
-          }
-
-          kept.push(...pending, ...characters.slice(skip));
-          skip = 0;
-          continue;
-        }
-
-        kept.push(...characters);
-      }
-
-      return `${DIFF_TRUNCATION_MARK}${kept.join('')}`;
-    }
-
+    const chunks: string[] = [];
+    let chunk = '';
     let used = 0;
+    let openStyles: string[] = [];
 
-    for (const fragment of fragments) {
-      if (used >= budget) break;
-
+    for (const fragment of text.split(ANSI_FRAGMENT_RE)) {
       if (this.textLength(fragment) === 0) {
-        kept.push(fragment);
+        chunk += fragment;
+        if (fragment === ANSI_RESET) openStyles = [];
+        else if (fragment.startsWith(ESC)) openStyles.push(fragment);
         continue;
       }
 
-      const characters = [...fragment].slice(0, budget - used);
-      kept.push(...characters);
-      used += characters.length;
+      for (const character of [...fragment]) {
+        if (used === maxWidth) {
+          chunks.push(chunk);
+          chunk = openStyles.join('');
+          used = 0;
+        }
+        chunk += character;
+        used++;
+      }
     }
 
-    return `${kept.join('')}${DIFF_TRUNCATION_MARK}`;
+    // A chunk holding no visible text is a trailing escape run; it belongs to
+    // the chunk before it rather than to an empty extra row.
+    if (this.textLength(chunk) > 0 || chunks.length === 0) {
+      chunks.push(chunk);
+      return chunks;
+    }
+
+    const last = chunks[chunks.length - 1] ?? '';
+    chunks[chunks.length - 1] = last + chunk;
+    return chunks;
   }
 
   private padRight(input: string, length: number): string {

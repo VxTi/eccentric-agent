@@ -11,8 +11,8 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import path from 'node:path';
-import { debug } from '../events/emitters/messaging';
 import { StatusCode } from '@eccentric-agent/utils';
+import { GlobalLogger } from '../logger';
 
 const CALLBACK_PORT = 3006;
 const CALLBACK_PATH = '/callback';
@@ -126,7 +126,7 @@ export class LocalFileOAuthProvider implements OAuthClientProvider {
 
     this._codePromise = this.listenForCode();
 
-    debug(
+    GlobalLogger.debug(
       `\n[MCP ${this.serverName}] Opening browser for authorization. If it does not open, visit:\n${authorizationUrl.toString()}\n`
     );
     openBrowser(authorizationUrl.toString());

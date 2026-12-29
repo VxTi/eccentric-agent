@@ -1,45 +1,24 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NotifierChannel } from '../../../events';
-import { type ToolChannelParams } from '../../tool-definition';
-import { ConfigKey, type AgentBase } from '../../../agent-base';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ConfigKey } from '../../../agent-base';
 import { createAgent } from '../../../__testutils__';
+import { mockToolContext } from '../../../__testutils__/tool-fixtures';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { createFile } from './create-file';
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-vi.mock('fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  { sessionId: 'test-session' },
-  () => {}
-);
-const signal = new AbortController().signal;
 
 const fixtureDir = '/create-file-test';
 const filePath = `${fixtureDir}/fixture.txt`;
 const EXISTING_CONTENT = 'existing';
 const NEW_CONTENT = 'replacement';
 
-const agent: AgentBase = createAgent(fixtureDir);
+const agent = createAgent(fixtureDir);
+const toolContext = mockToolContext({ agent });
 
 beforeEach(() => {
-  resetFakeFs();
-  fakeFs.files.set(filePath, EXISTING_CONTENT);
+  resetMockFs();
+  mockFs.files.set(filePath, EXISTING_CONTENT);
 });
 
 describe('create_file', () => {
@@ -71,30 +50,26 @@ describe('create_file', () => {
 
       const result = await createFile.handle({
         input: { path: filePath, content: NEW_CONTENT, overwrite },
-        channel,
-        signal,
-        agent,
+        toolContext,
       });
 
       const rejected = overwrite !== true && !autoApprove;
       expect(result.ok).toBe(!rejected);
-      expect(await fakeFs.readFile(filePath)).toBe(expectedContent);
+      expect(await mockFs.readFile(filePath)).toBe(expectedContent);
     }
   );
 
   it('creates a missing file regardless of overwrite and auto-approve', async () => {
-    fakeFs.files.delete(filePath);
+    mockFs.files.delete(filePath);
     agent.setConfigValue(ConfigKey.AUTO_APPROVE, false);
 
     const result = await createFile.handle({
       input: { path: filePath, content: NEW_CONTENT },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
 
     expect(result.ok).toBe(true);
-    expect(await fakeFs.readFile(filePath)).toBe(NEW_CONTENT);
+    expect(await mockFs.readFile(filePath)).toBe(NEW_CONTENT);
   });
 
   it.each([
@@ -108,8 +83,7 @@ describe('create_file', () => {
       expect(
         createFile.requiresApproval({
           input: { path: filePath, content: NEW_CONTENT },
-          agent,
-          channel: {} as never,
+          toolContext,
         })
       ).toBe(requiresApproval);
     }

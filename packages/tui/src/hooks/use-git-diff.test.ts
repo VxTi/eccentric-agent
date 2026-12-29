@@ -1,32 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 import {
   buildDiffEntries,
   getLinesChanged,
   type GitDiffEntry,
 } from './use-git-diff';
+import { scheduler } from 'node:timers/promises';
 
 const gitMocks = vi.hoisted(() => ({
   getChangedFiles: vi.fn(),
   getTrackedFiles: vi.fn(),
   getWorkingTreeDiff: vi.fn(),
+  getRepoRoot: vi.fn(),
 }));
 
 vi.mock('@eccentric-agent/utils', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   ...gitMocks,
 }));
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
-
 const MODIFIED_FILE_DIFF = [
   'diff --git a/sample.ts b/sample.ts',
   'index 1a2b3c4..5d6e7f8 100644',
@@ -50,20 +44,17 @@ function mockGit(overrides: {
   gitMocks.getChangedFiles.mockResolvedValue(overrides.changed);
   gitMocks.getTrackedFiles.mockResolvedValue(new Set(overrides.tracked));
   gitMocks.getWorkingTreeDiff.mockResolvedValue(overrides.diff);
+  gitMocks.getRepoRoot.mockResolvedValue('/repo');
 }
 
 async function collect(cwd: string): Promise<GitDiffEntry[]> {
   const result = await buildDiffEntries(cwd, SIGNAL);
-  if (!result.hasValue()) throw new Error('expected git diff success');
+  expect.assert(result.hasValue(), 'expected git diff success');
   return result.value();
 }
 
-function flushTasks(): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, 0));
-}
-
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
   vi.resetAllMocks();
 });
 
@@ -87,7 +78,7 @@ describe('buildDiffEntries', () => {
 
   it('shows an untracked file exactly at the size limit', async () => {
     mockGit({ changed: ['new.txt'], tracked: [], diff: '' });
-    fakeFs.files.set('/repo/new.txt', 'a'.repeat(MAX_UNTRACKED_FILE_BYTES));
+    mockFs.files.set('/repo/new.txt', 'a'.repeat(MAX_UNTRACKED_FILE_BYTES));
 
     const entries = await collect('/repo');
 
@@ -97,7 +88,7 @@ describe('buildDiffEntries', () => {
 
   it('skips an untracked file larger than the size limit', async () => {
     mockGit({ changed: ['new.txt'], tracked: [], diff: '' });
-    fakeFs.files.set('/repo/new.txt', 'a'.repeat(MAX_UNTRACKED_FILE_BYTES + 1));
+    mockFs.files.set('/repo/new.txt', 'a'.repeat(MAX_UNTRACKED_FILE_BYTES + 1));
 
     const entries = await collect('/repo');
 
@@ -118,7 +109,7 @@ describe('buildDiffEntries', () => {
     const pending = buildDiffEntries('/repo', SIGNAL);
 
     try {
-      await flushTasks();
+      await scheduler.yield();
       expect(gitMocks.getTrackedFiles).toHaveBeenCalled();
       expect(gitMocks.getWorkingTreeDiff).toHaveBeenCalled();
     } finally {
@@ -132,28 +123,41 @@ describe('buildDiffEntries', () => {
 
   it('reads untracked files concurrently and keeps the file order', async () => {
     mockGit({ changed: ['one.txt', 'two.txt'], tracked: [], diff: '' });
-    fakeFs.files.set('/repo/one.txt', 'one');
-    fakeFs.files.set('/repo/two.txt', 'two');
+    mockFs.files.set('/repo/one.txt', 'one');
+    mockFs.files.set('/repo/two.txt', 'two');
     let resolveFirstRead: ((content: string) => void) | undefined;
     const firstRead = new Promise<string>(resolve => {
       resolveFirstRead = resolve;
     });
-    fakeFs.readFile.mockImplementationOnce(() => firstRead);
+    mockFs.readFile.mockImplementationOnce(() => firstRead);
 
     const pending = buildDiffEntries('/repo', SIGNAL);
 
     try {
-      await flushTasks();
-      expect(fakeFs.readFile).toHaveBeenCalledWith('/repo/two.txt', 'utf8');
+      await scheduler.yield();
+      expect(mockFs.readFile).toHaveBeenCalledWith('/repo/two.txt', 'utf8');
     } finally {
       resolveFirstRead?.('one');
     }
 
     const result = await pending;
-    if (!result.hasValue()) throw new Error('expected git diff success');
+    expect.assert(result.hasValue(), 'expected git diff success');
     expect(result.value().map(entry => entry.filePath)).toEqual([
       'one.txt',
       'two.txt',
+    ]);
+  });
+
+  it('resolves untracked files against the repository root, not the cwd', async () => {
+    // The app can run with its cwd inside the repo (e.g. `pnpm --filter` from
+    // the root), while git reports every path repo-root-relative.
+    mockGit({ changed: ['packages/app/new.txt'], tracked: [], diff: '' });
+    mockFs.files.set('/repo/packages/app/new.txt', 'created');
+
+    const entries = await collect('/repo/packages/app');
+
+    expect(entries.map(entry => entry.filePath)).toEqual([
+      'packages/app/new.txt',
     ]);
   });
 });

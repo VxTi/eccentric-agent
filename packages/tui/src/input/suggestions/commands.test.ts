@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createAgent,
   makeSkill,
+  mockAgentInstance,
 } from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import type { Agent } from '@eccentric-agent/core';
 import { getCommandSuggestions, processCommand } from './commands';
@@ -63,7 +64,7 @@ describe('processCommand', () => {
     const agent: Agent = createAgent();
     const compact = vi.spyOn(agent, 'compact').mockResolvedValue(undefined);
 
-    await processCommand('compact', agent);
+    await processCommand('compact', mockAgentInstance(agent));
 
     expect(compact).toHaveBeenCalledOnce();
   });
@@ -72,7 +73,7 @@ describe('processCommand', () => {
     const agent: Agent = createAgent();
     const compact = vi.spyOn(agent, 'compact');
 
-    await processCommand('nonsense-command', agent);
+    await processCommand('nonsense-command', mockAgentInstance(agent));
 
     expect(compact).not.toHaveBeenCalled();
   });

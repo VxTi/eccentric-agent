@@ -7,7 +7,7 @@ export default defineConfig({
     environment: 'node',
     isolate: true,
     maxWorkers: 8,
-    setupFiles: '../../vitest.setup.ts',
+    setupFiles: ['../../vitest.setup.ts', './vitest.setup.ts'],
     reporters: [['minimal', { summary: false }]],
   },
 });

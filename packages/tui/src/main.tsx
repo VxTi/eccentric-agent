@@ -1,10 +1,15 @@
-import { Agent } from '@eccentric-agent/core';
+import {
+  createAgentInstance,
+  createSessionId,
+  type SessionId,
+  SessionManager,
+} from '@eccentric-agent/core';
 import { loadEnv, getGitInfo, getProjectRoot } from '@eccentric-agent/utils';
 import { marked } from 'marked';
 import { stdin, stdout } from 'node:process';
 import { render } from 'ink';
 import { Provider } from 'react-redux';
-import { defaultController, store } from './state';
+import { appLifetimeController, store } from './state';
 import { AgentProvider } from './context/agent-context';
 import { GitInfoProvider } from './context/git-info-context';
 import { ViewProvider } from './context/app-view-context';
@@ -12,7 +17,6 @@ import { EventWrapperProvider } from './context/input-event-context';
 import { App } from './components/app';
 import { terminalRenderer } from './terminal-markdown-renderer/markdown-renderer';
 import { createInkStdin } from './utils/mouse-input';
-import { v7 as uuid } from 'uuid';
 import chalk from 'chalk';
 
 const workingDirectory = getProjectRoot();
@@ -34,27 +38,29 @@ async function main(): Promise<void> {
     throw new Error('stdin not a TTY. CLI need interactive terminal.\n');
   }
 
-  const sessionId = process.env.ECA_SESSION_ID ?? uuid();
+  // TODO: Add session resuming if ECA_SESSION_ID was set, or if
+  //       CLI flag `--session=<id>` was set.
+  const sessionId = (process.env.ECA_SESSION_ID ??
+    createSessionId()) as SessionId;
 
-  // `getGitInfo` never rejects (each inner promise has a `.catch`), so the
-  // ignore set is always available before the agent is constructed.
-  const { ignored } = await getGitInfo(workingDirectory);
+  const { ignored: gitIgnore } = await getGitInfo(workingDirectory);
 
-  const agent = new Agent({
-    signal: defaultController.signal,
+  const sessionManager = new SessionManager(createAgentInstance);
+  const instance = sessionManager.create({
+    lifetimeController: appLifetimeController,
     cwd: workingDirectory,
     sessionId,
-    gitIgnore: ignored,
+    gitIgnore,
   });
 
-  defaultController.signal.addEventListener('abort', () => {
-    void exitGracefully(agent);
+  appLifetimeController.signal.addEventListener('abort', () => {
+    void exitGracefully(sessionManager);
   });
 
   const { waitUntilExit } = render(
     <Provider store={store}>
       <EventWrapperProvider>
-        <AgentProvider agent={agent}>
+        <AgentProvider activeInstance={instance}>
           <GitInfoProvider cwd={workingDirectory}>
             <ViewProvider>
               <App />
@@ -78,6 +84,17 @@ async function main(): Promise<void> {
     }
   );
 
+  // Render first, bring the instance up in the background: initialize() awaits
+  // skills, memories, LSP and MCP loading (MCP connect timeout is 30s) and
+  // would otherwise hold back the first paint. The agent's LOADING_* status
+  // flags, set as each load starts, drive the UI's loading indicators instead.
+  // initialize() reports load failures itself; the catch only logs unexpected
+  // rejections so the fire-and-forget call cannot turn them into unhandled
+  // promise rejections.
+  void instance.initialize().catch(err => {
+    console.trace(`Startup failed: \n${chalk.red(String(err))}\n`);
+  });
+
   // Written after `render()` so it lands behind Ink's own setup escapes
   // (alternate-screen entry and the kitty keyboard push), keeping this mode
   // active for the whole session rather than being reset by them.
@@ -88,10 +105,10 @@ async function main(): Promise<void> {
 }
 
 process.on('SIGINT', () => {
-  defaultController.abort();
+  appLifetimeController.abort();
 });
 process.on('SIGTERM', () => {
-  defaultController.abort();
+  appLifetimeController.abort();
 });
 
 main()
@@ -114,18 +131,14 @@ main()
 // work — a stdio server would otherwise be left running.
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
-async function exitGracefully(agent: Agent): Promise<void> {
+async function exitGracefully(sessionManager: SessionManager): Promise<void> {
   // Signal-driven exits skip the post-`waitUntilExit()` reset above.
   stdout.write(DISABLE_MOUSE_REPORTING);
 
-  const closeAll = Promise.all([
-    agent.mcpRegistry.close(),
-    agent.lspRegistry.close(),
-  ]);
   const timeout = new Promise<void>(resolve => {
     setTimeout(resolve, SHUTDOWN_TIMEOUT_MS).unref();
   });
 
-  await Promise.race([closeAll, timeout]);
+  await Promise.race([sessionManager.terminateAllSessions(), timeout]);
   process.exit(0);
 }

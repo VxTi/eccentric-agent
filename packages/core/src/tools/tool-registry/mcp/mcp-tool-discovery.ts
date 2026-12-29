@@ -1,8 +1,9 @@
+import type { McpTool } from '../../../mcp';
 import { hasArrayLength, isEmptyArray, isNil, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
 import { Result } from '@eccentric-agent/utils';
 import { DECISION_MODEL_ID, decide } from '../../../inference';
-import { getMCPServer, type MCP, type McpTool } from '../../../mcp/mcp';
+import { getMcpToolServer, type McpToolServer } from '../../common';
 import { createTool } from '../../tool-definition';
 
 const DECISION_TIMEOUT_MS = 10_000;
@@ -26,9 +27,9 @@ export const discoverMcpTool = createTool({
 
   quiet: true,
 
-  async handle({ input: { mcpServer, task }, signal, agent }) {
+  async handle({ input: { mcpServer, task }, toolContext: { host, signal } }) {
     const tools = await listMcpServerTools(
-      getMCPServer(mcpServer, agent.mcpRegistry.servers)
+      getMcpToolServer(mcpServer, host.mcpServers)
     );
 
     if (isEmptyArray(tools)) {
@@ -208,7 +209,9 @@ async function selectToolWithDecisionModel({
   };
 }
 
-export async function listMcpServerTools(mcpServer: MCP): Promise<McpTool[]> {
+export async function listMcpServerTools(
+  mcpServer: McpToolServer
+): Promise<McpTool[]> {
   const all = new Map<string, McpTool>();
 
   let cursor: string | undefined;

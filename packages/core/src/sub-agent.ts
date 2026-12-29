@@ -1,16 +1,16 @@
+import type { IAgent } from './agent-base';
+import type { ToolChannelParams, ToolHostContext } from './tools/common';
+import type { SessionId } from './session/common';
 import type { ModelDefinition } from './models';
-import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
+import type { SomeTool } from './tools/tool-definition';
 import type { SkillName } from './skills/model';
 import {
-  type NotifierChannel,
+  type Channel,
   type SubagentStateChangeEventDetails,
   type StepUsage,
-  EventName,
-  emitEvent,
   SubagentState,
   SubagentStopReason,
 } from './events';
-import { emitMessage, emitReasoningDelta } from './events';
 import {
   hasToolCall,
   type AsyncIterableStream,
@@ -25,11 +25,23 @@ import * as z from 'zod';
 import { isNil, isNotNil } from '@vxti/typed';
 import { compact } from 'lodash-es';
 import { v7 as uuid } from 'uuid';
-import { MessageType, sleepFor, Result } from '@eccentric-agent/utils';
+import {
+  type DisposableFn,
+  MessageType,
+  sleepFor,
+  Result,
+  unwrapOptional,
+} from '@eccentric-agent/utils';
 import { getModelDefinition, TaskComplexity } from './inference';
 import { emitToolCallMessage, runToolCall } from './tools/core';
 import { contextCompactionNotice } from './context-compaction';
-import { AgentBase, ConfigKey, HookType, ReasoningEffort } from './agent-base';
+import {
+  AbstractAgent,
+  ConfigKey,
+  HookType,
+  ReasoningEffort,
+} from './agent-base';
+import { Session } from './session/session';
 import { subAgentTools } from './tools/sub-agent-tools';
 import { constructDelegatedSkillsFragment } from './system-prompt';
 import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
@@ -42,47 +54,37 @@ const APPROVAL_TIMEOUT_MS = 60_000;
 const PRIMARY_GOAL_TOOL_NAME = 'complete_goal';
 const GOAL_TOOL_STOP_CONDITION = hasToolCall(PRIMARY_GOAL_TOOL_NAME);
 
-export interface SubAgentOptions {
+export interface SubAgentProps {
+  parent: IAgent;
+  host: ToolHostContext;
+  channel: Channel<ToolChannelParams>;
   goal: string;
-  /** Human-readable task label shown as the child session's title; defaults
-   *  to the goal. */
-  title?: string;
-  callback: (data: Result<string, Error>) => void;
+  title: string;
+  /** The delegating tool call's lifecycle signal: aborted when the turn that
+   *  spawned this task is interrupted. Distinct from `host.lifetimeSignal`,
+   *  which covers the root session's whole lifetime. */
   signal: AbortSignal;
-  channel: NotifierChannel<ToolChannelParams>;
+  complexity?: TaskComplexity;
+
+  /** Tools the sub-agent may use. Defaults to the read-only research set. */
+  tools?: SomeTool[];
+  /**
+   * Skill names the delegating agent wants this task to follow. Resolved
+   * against the parent agent's discovered skills and embedded — with their
+   * full bodies — into the system prompt, so the delegator never has to
+   * summarize a skill's instructions into the goal.
+   */
+  skills?: SkillName[];
   /**
    * Invoked when the task agent reports its current activity (via
    * `report_task_status`). The delegating scheduler merges the report into
    * the deferred-task record and re-emits it.
    */
   onStatusChange?: (status: string) => void;
-
-  /** Tools the sub-agent may use. Defaults to the read-only research set. */
-  tools?: SomeTool[];
-  /**
-   * Skill names the delegating agent wants this task to follow. Resolved
-   * against the primary agent's discovered skills and embedded — with their
-   * full bodies — into the system prompt, so the delegator never has to
-   * summarize a skill's instructions into the goal.
-   */
-  skills?: SkillName[];
-  /**
-   * Complexity tier for model selection. Lets callers route cheap tasks to a
-   * smaller model and reserve the larger model for genuinely hard work.
-   * Defaults to {@link TaskComplexity.COMPLEX}: a delegated task runs a
-   * long tool-driven loop, which is not a job for the cheapest tier.
-   */
-  complexity?: TaskComplexity;
   cwd: string;
-  /**
-   * The delegating agent whose config this sub-agent mirrors. Keeps approval
-   * behaviour (e.g. auto approve) consistent with the agent the user talks to,
-   * including live toggles mid-task.
-   */
-  primaryAgent: AgentBase;
 }
 
-export class SubAgent extends AgentBase {
+export class SubAgent extends AbstractAgent implements IAgent {
   private goalAccomplished = false;
   private result: string | undefined;
 
@@ -94,57 +96,59 @@ export class SubAgent extends AgentBase {
 
   private readonly goal: string;
   private readonly title: string;
-  /** Public so `report_task_status` can read the hook structurally (and so
-   *  the never-internally-read field does not trip `noUnusedLocals`); a
-   *  tool-registry module importing this class would create an import cycle. */
-  private readonly callback: (data: Result<string, Error>) => void;
-  private readonly signal: AbortSignal;
-  private readonly channel: NotifierChannel<ToolChannelParams>;
-  /** The delegating agent's session id; the child's state events carry it. */
-  public readonly parentSessionId: string;
+  private readonly parent: IAgent;
+  private readonly host: ToolHostContext;
+  private readonly channel: Channel<ToolChannelParams>;
   private readonly complexity: TaskComplexity | undefined;
   private readonly tools: SomeTool[];
-  private readonly primaryAgent: AgentBase;
+  /** The delegating tool call's lifecycle signal: aborted when the turn that
+   *  spawned this task is interrupted. */
+  private readonly signal: AbortSignal;
+  private detachParentConfigListener!: DisposableFn;
   private readonly requestedSkills: SkillName[];
   private modelDefinition!: ModelDefinition;
   private stopConditions!: StopCondition<ToolSet>[];
-  private detachPrimaryConfigListener!: () => void;
 
-  constructor({
+  public constructor({
     goal,
     title,
     onStatusChange,
-    callback,
-    signal,
+    parent,
+    host,
     channel,
     complexity,
     cwd,
     tools = subAgentTools,
     skills = [],
-    primaryAgent,
-  }: SubAgentOptions) {
-    super({ signal, cwd, sessionId: uuid() });
+    signal,
+  }: SubAgentProps) {
+    // No sessionId: the session mints a fresh uuid for the child, and no
+    // lifetime controller: the child gets its own default.
+    super({ session: new Session({}), cwd });
     this.goal = goal;
-    this.title = title ?? goal;
-    this.callback = callback;
+    this.title = title;
     this.signal = signal;
+    this.parent = parent;
+    this.host = host;
     this.channel = channel;
-    this.parentSessionId = channel.session.sessionId;
     this.complexity = complexity;
     this.tools = tools;
     this.requestedSkills = skills;
-    this.primaryAgent = primaryAgent;
     this.registerHook(HookType.STATUS_UPDATE, onStatusChange);
     this.registerHook(HookType.SYSTEM_PROMPT_INITIALIZATION, () =>
       this.constructSystemPrompt()
     );
   }
 
+  public get parentSessionId(): SessionId {
+    return this.parent.session.id;
+  }
+
   /**
-   * Wires the agent to its primary and starts the task loop. Kept out of the
-   * constructor so construction stays side-effect free.
+   * Wires the agent to its parent and runs the task loop to completion.
+   * Kept out of the constructor so construction stays side-effect free.
    */
-  public start(): void {
+  public async run(): Promise<Result<string, Error>> {
     // Announced before any child traffic exists, so consumers can register
     // the child session before routing its updates.
     this.emitSubagentState({ state: SubagentState.RUNNING });
@@ -156,11 +160,11 @@ export class SubAgent extends AgentBase {
       () => this.stepCount >= SUB_AGENT_MAX_STEPS,
     ];
 
-    this.mirrorPrimaryApprovalConfig();
+    this.mirrorParentApprovalConfig();
     this._toolset = this.constructToolset(this.tools);
     this._context.appendUserMessage(this.goal);
 
-    this.processAgentTaskLoop()
+    return this.processAgentTaskLoop()
       .then(result => this.settleAgentTaskResult(Result.Ok(result)))
       .catch((error: Error) => this.settleAgentTaskResult(Result.Error(error)));
   }
@@ -168,8 +172,7 @@ export class SubAgent extends AgentBase {
   private emitSubagentState(
     state: Pick<SubagentStateChangeEventDetails, 'state' | 'stopReason'>
   ): void {
-    emitEvent(EventName.SUBAGENT, {
-      sessionId: this.sessionId,
+    this.eventEmitter.emitSubagentState({
       parentSessionId: this.parentSessionId,
       toolCallId: this.channel.channelId,
       title: this.title,
@@ -178,24 +181,28 @@ export class SubAgent extends AgentBase {
     });
   }
 
-  private mirrorPrimaryApprovalConfig(): void {
-    this.setConfigValue(ConfigKey.AUTO_APPROVE, this.primaryAgent.autoApprove);
-    this.detachPrimaryConfigListener = this.primaryAgent.onConfigChange(
+  private mirrorParentApprovalConfig(): void {
+    this.setConfigValue(ConfigKey.AUTO_APPROVE, this.parent.autoApprove);
+    this.detachParentConfigListener = this.parent.onConfigChange(
       ConfigKey.AUTO_APPROVE,
-      value => this.setConfigValue(ConfigKey.AUTO_APPROVE, value)
+      value => this.setConfigValue(ConfigKey.AUTO_APPROVE, value),
+      this.session.lifetimeController.signal
     );
   }
 
-  private settleAgentTaskResult(result: Result<string, Error>): void {
+  private settleAgentTaskResult(
+    result: Result<string, Error>
+  ): Result<string, Error> {
     const stopReason = result.ok
       ? SubagentStopReason.END_TURN
       : this.signal.aborted
         ? SubagentStopReason.CANCELLED
         : SubagentStopReason.ERROR;
 
-    this.detachPrimaryConfigListener();
+    this.detachParentConfigListener();
     this.emitSubagentState({ state: SubagentState.IDLE, stopReason });
-    this.callback(result);
+    this.session.lifetimeController.abort();
+    return result;
   }
 
   private async processAgentTaskLoop(): Promise<string> {
@@ -305,7 +312,11 @@ export class SubAgent extends AgentBase {
               part.text
             );
             if (content.length > 0) {
-              emitMessage(this, { type: MessageType.ASSISTANT, id, content });
+              this.eventEmitter.emitMessage({
+                type: MessageType.ASSISTANT,
+                id,
+                content,
+              });
             }
             break;
           }
@@ -322,7 +333,7 @@ export class SubAgent extends AgentBase {
               part.text
             );
             if (content.length > 0) {
-              emitReasoningDelta(this, { id, content });
+              this.eventEmitter.emitReasoningDelta({ id, content });
             }
             break;
           }
@@ -397,7 +408,7 @@ export class SubAgent extends AgentBase {
       `- You have a budget of ${SUB_AGENT_MAX_STEPS} model steps in total; work efficiently and avoid redundant calls.`,
       `- Whenever your focus shifts, call \`report_task_status\` with a short, present-tense status (e.g. \`reading files\`, \`running the test suite\`); it is shown next to your task in the delegating task list. Your task displays as Pending until its dependencies finish, so report early and often. Do not use it to signal completion — finishing is signalled by \`${PRIMARY_GOAL_TOOL_NAME}\`.`,
       constructDelegatedSkillsFragment(this.requestedSkills, name =>
-        this.primaryAgent.getSkillByName(name)
+        unwrapOptional(this.parent.getSkillByName(name))
       ),
     ]).join('\n');
   }
@@ -423,25 +434,34 @@ export class SubAgent extends AgentBase {
       outputSchema,
       execute: async (input: unknown) => {
         const toolCallId = uuid();
-        const channel = this._notifier.subscribe<ToolChannelParams>(
+        const channel = this.notifier.subscribe<ToolChannelParams>(
           toolCallId,
-          notice =>
-            emitToolCallMessage(this, tool, { input, toolCallId }, notice)
+          payload =>
+            emitToolCallMessage({
+              agent: this,
+              tool,
+              input,
+              toolCallId,
+              payload,
+            })
         );
 
         try {
           const result = await runToolCall({
             tool,
             input,
-            channel,
-            agent: this,
-            signal: this.signal,
+            toolContext: {
+              agent: this,
+              host: this.host,
+              channel,
+              signal: this.signal,
+            },
             timeoutMs: APPROVAL_TIMEOUT_MS,
           });
           if (!result.ok) return result;
           return result.data.data;
         } finally {
-          this._notifier.unsubscribe(toolCallId);
+          this.notifier.unsubscribe(toolCallId);
         }
       },
     });

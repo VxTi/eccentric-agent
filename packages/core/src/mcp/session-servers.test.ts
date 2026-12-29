@@ -1,21 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  fakeFs,
-  resetFakeFs,
-} from '@eccentric-agent/utils/__testutils__/fake-fs';
-import { Agent } from '../agent';
-import { NotifierChannel } from '../events/notifier';
+  mockFs,
+  resetMockFs,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
+import { createAgentInstance, type AgentInstance } from '../agent-instance';
 import { listMcpTools } from '../tools/tool-registry/mcp';
-import { type ToolChannelParams } from '../tools/tool-definition';
+import type { ToolContext } from '../tools/common';
+import { mockToolContext } from '../__testutils__/tool-fixtures';
 import { getMCPServer } from './mcp';
 import { type SessionMcpServer } from './registry';
-
-vi.mock('node:fs/promises', async importOriginal => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>();
-  const { fakeNodeFsPromisesModule } =
-    await import('@eccentric-agent/utils/__testutils__/fake-fs');
-  return fakeNodeFsPromisesModule(actual);
-});
 
 const TEST_CWD = '/tmp/session-mcp-test';
 
@@ -73,22 +66,25 @@ function toolPid(toolName: string): number {
   return pid;
 }
 
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  { sessionId: 'test-session' },
-  () => {}
-);
-const signal = new AbortController().signal;
+const toolContextBase = mockToolContext();
 
-async function listFixtureTools(agent: Agent): Promise<{
+function buildToolContext(instance: AgentInstance): ToolContext {
+  return {
+    ...toolContextBase,
+    host: {
+      ...toolContextBase.host,
+      mcpServers: instance.mcpRegistry.servers,
+    },
+  };
+}
+
+async function listFixtureTools(instance: AgentInstance): Promise<{
   name: string;
   description?: string;
 }> {
   const result = await listMcpTools.handle({
     input: { mcpServer: 'fixture' },
-    channel,
-    signal,
-    agent,
+    toolContext: buildToolContext(instance),
   });
   if (!result.ok) throw new Error('listMcpTools failed');
   const [tool] = result.data.data.tools;
@@ -109,36 +105,36 @@ async function waitForProcessExit(pid: number): Promise<void> {
 }
 
 beforeEach(() => {
-  resetFakeFs();
+  resetMockFs();
 });
 
 describe('agent-scoped MCP servers', () => {
   it('starts a stdio server passed to the agent and lists its tools via mcp-list-tools', async () => {
-    const agent = new Agent({
-      signal: new AbortController().signal,
+    const instance = createAgentInstance({
       cwd: TEST_CWD,
+      lifetimeController: new AbortController(),
       mcpServers: [fixtureServer()],
     });
 
-    expect(await agent.loadMcpServers()).toBe(true);
+    expect(await instance.loadMcpServers()).toBe(true);
 
-    const server = getMCPServer('fixture', agent.mcpRegistry.servers);
+    const server = getMCPServer('fixture', instance.mcpRegistry.servers);
     expect(server.params.sourcePath).toBe('session');
 
-    const tool = await listFixtureTools(agent);
+    const tool = await listFixtureTools(instance);
     expect(tool.description).toBe('env token-123');
     expect(toolPid(tool.name)).toBeGreaterThan(0);
   });
 
   it('does not expose the server to an agent created without it', async () => {
-    const withServer = new Agent({
-      signal: new AbortController().signal,
+    const withServer = createAgentInstance({
       cwd: TEST_CWD,
+      lifetimeController: new AbortController(),
       mcpServers: [fixtureServer()],
     });
-    const withoutServer = new Agent({
-      signal: new AbortController().signal,
+    const withoutServer = createAgentInstance({
       cwd: TEST_CWD,
+      lifetimeController: new AbortController(),
     });
 
     await withServer.loadMcpServers();
@@ -154,14 +150,14 @@ describe('agent-scoped MCP servers', () => {
 
   it('stops the server process when the agent is torn down', async () => {
     const controller = new AbortController();
-    const agent = new Agent({
-      signal: controller.signal,
+    const instance = createAgentInstance({
       cwd: TEST_CWD,
+      lifetimeController: controller,
       mcpServers: [fixtureServer()],
     });
 
-    await agent.loadMcpServers();
-    const pid = toolPid((await listFixtureTools(agent)).name);
+    await instance.loadMcpServers();
+    const pid = toolPid((await listFixtureTools(instance)).name);
 
     controller.abort();
 
@@ -169,18 +165,18 @@ describe('agent-scoped MCP servers', () => {
   });
 
   it('leaves the user’s global MCP config untouched', async () => {
-    const agent = new Agent({
-      signal: new AbortController().signal,
+    const instance = createAgentInstance({
       cwd: TEST_CWD,
+      lifetimeController: new AbortController(),
       mcpServers: [fixtureServer()],
     });
 
-    await agent.loadMcpServers();
+    await instance.loadMcpServers();
 
     expect(
-      [...fakeFs.files.keys()].filter(filePath => filePath.endsWith('mcp.json'))
+      [...mockFs.files.keys()].filter(filePath => filePath.endsWith('mcp.json'))
     ).toEqual([]);
-    expect(fakeFs.writeFileSync).not.toHaveBeenCalled();
-    expect(fakeFs.appendFileSync).not.toHaveBeenCalled();
+    expect(mockFs.writeFileSync).not.toHaveBeenCalled();
+    expect(mockFs.appendFileSync).not.toHaveBeenCalled();
   });
 });

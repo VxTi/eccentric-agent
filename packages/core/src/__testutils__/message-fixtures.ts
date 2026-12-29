@@ -1,5 +1,7 @@
 import type { ModelMessage } from 'ai';
+import { vi } from 'vitest';
 import { ContextStore } from '../context-store';
+import { Channel } from '../events/channel-registry';
 import { MessageType, type ToolCallMessage } from '@eccentric-agent/utils';
 
 export function toolMessage(
@@ -155,4 +157,20 @@ export function store(cwd: string, ...messages: ModelMessage[]): ContextStore {
   const context = new ContextStore(cwd);
   context.appendResponseMessage(messages);
   return context;
+}
+
+/**
+ * A real `NotifierChannel`, so the notifier binding stays live; tests assert
+ * emissions by passing their own notifier spy.
+ */
+export function mockNotifierChannel<T>(
+  updates: Partial<{
+    channelId: string;
+    notifier: (arg: T) => unknown;
+  }> = {}
+): Channel<T> {
+  return new Channel<T>(
+    updates.channelId ?? 'mock-notifier-channel',
+    updates.notifier ?? vi.fn()
+  );
 }

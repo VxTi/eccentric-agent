@@ -1,15 +1,13 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import {
-  AgentEvents,
   ConfigKey,
   getModelCatalog,
   ReasoningEffort,
-  type AgentBase,
+  type ModelDefinition,
+  type IAgent,
 } from '@eccentric-agent/core';
-import type { EventCleanupFn } from '@eccentric-agent/utils';
-import { compact, isNil, isNonEmptyString } from '@vxti/typed';
+import { compact, isNil } from '@vxti/typed';
 import * as z from 'zod';
-import { log } from '../logger';
 
 /** The config options this agent exposes over ACP. `IGNORED_FILES` is
  *  deliberately absent: it is not a user control in the TUI today. */
@@ -51,9 +49,12 @@ export type ConfigOption = BooleanConfigOption | SelectConfigOption;
 /** The ACP value id for a model: provider-bound models (TensorX, local
  *  servers) carry a `LanguageModel` instance as their id instead of a string,
  *  and cannot be addressed by an ACP select value. */
-function toModelValue(model: AgentBase['model']): string {
+function toModelValue(model: ModelDefinition): string {
   const id = model.id;
-  return typeof id === 'string' && isNonEmptyString(id) ? id : '';
+  if (typeof id !== 'string') {
+    return id.modelId;
+  }
+  return id;
 }
 
 function invalidParams(message: string): RequestError {
@@ -61,7 +62,7 @@ function invalidParams(message: string): RequestError {
 }
 
 /** Builds the full current option set for the session, version-neutrally. */
-export function toConfigOptions(agent: AgentBase): ConfigOption[] {
+export function toConfigOptions(agent: IAgent): ConfigOption[] {
   return [
     {
       id: ConfigOptionId.MODEL,
@@ -128,7 +129,7 @@ const autoApproveOptionRequestSchema = z.object({
  *  `-32602` (Invalid params). A valid payload is applied through the agent's
  *  own config surface, so its events fire. */
 export function applyConfigOption(
-  agent: AgentBase,
+  agent: IAgent,
   request: SetConfigOptionRequest
 ): void {
   const { configId } = request;
@@ -157,7 +158,7 @@ function parseConfigRequest<Schema extends z.ZodType>(
   return result.data;
 }
 
-function applyModel(agent: AgentBase, request: SetConfigOptionRequest): void {
+function applyModel(agent: IAgent, request: SetConfigOptionRequest): void {
   const { value } = parseConfigRequest(
     selectOptionRequestSchema,
     request,
@@ -171,7 +172,7 @@ function applyModel(agent: AgentBase, request: SetConfigOptionRequest): void {
 }
 
 function applyReasoningEffort(
-  agent: AgentBase,
+  agent: IAgent,
   request: SetConfigOptionRequest
 ): void {
   const { value } = parseConfigRequest(
@@ -183,7 +184,7 @@ function applyReasoningEffort(
 }
 
 function applyAutoApprove(
-  agent: AgentBase,
+  agent: IAgent,
   request: SetConfigOptionRequest
 ): void {
   const { value } = parseConfigRequest(
@@ -192,32 +193,4 @@ function applyAutoApprove(
     'The `auto_approve` option expects a boolean value.'
   );
   agent.setConfigValue(ConfigKey.AUTO_APPROVE, value);
-}
-
-/** Subscribes to the agent's config and model changes and reports each one to
- *  the client as a config option update. The events are agent-instance
- *  emissions, so the subscription only ever sees this session's changes.
- *  `send` receives the neutral option set; the version adapter maps it onto
- *  its wire shape. Returns a detach function. */
-export function watchConfigOptions(
-  agent: AgentBase,
-  send: (options: ConfigOption[]) => Promise<void> | void
-): EventCleanupFn {
-  const notify = (): void => {
-    void Promise.resolve(send(toConfigOptions(agent))).catch(error =>
-      log('failed to deliver config_option_update to client', 'error', error)
-    );
-  };
-  const onConfigChange = (key: ConfigKey): void => {
-    // Model changes arrive as MODEL_CHANGE; IGNORED_FILES is not exposed.
-    if (key === ConfigKey.REASONING_EFFORT || key === ConfigKey.AUTO_APPROVE) {
-      notify();
-    }
-  };
-  agent.on(AgentEvents.CONFIG_CHANGE, onConfigChange);
-  agent.on(AgentEvents.MODEL_CHANGE, notify);
-  return () => {
-    agent.off(AgentEvents.CONFIG_CHANGE, onConfigChange);
-    agent.off(AgentEvents.MODEL_CHANGE, notify);
-  };
 }

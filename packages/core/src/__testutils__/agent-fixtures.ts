@@ -4,10 +4,14 @@ import type {
   TextStreamPart,
   ToolSet,
 } from 'ai';
+import { AgentInstance, type AgentInstanceProps } from '../agent-instance';
 import { Agent } from '../agent';
-import { AgentBase } from '../agent-base';
+import { AbstractAgent } from '../agent-base';
+import { SessionLogger } from '../logger';
 import { Modality, type ModelDefinition } from '../models/types';
+import { Session } from '../session';
 import { type AgentSkill, SkillInclusion } from '../skills/model';
+import { MockAgent, type MockAgentProps } from './mock-agent';
 
 /** A streamText result whose promises resolve immediately and carry nothing. */
 export function mockSuccessfulStream(
@@ -36,7 +40,25 @@ export function mockStream(parts: TextStreamPart<ToolSet>[]): never {
 }
 
 export function createAgent(cwd: string = '/tmp/eccentric-test'): Agent {
-  return new Agent({ signal: new AbortController().signal, cwd });
+  return new Agent({ session: new Session({}), cwd });
+}
+
+/** MockAgent subclasses Agent, so it satisfies the agent contract directly:
+ *  tests receive the scripted double with the real agent surface, no cast. */
+export function mockAgent(updates: Partial<MockAgentProps> = {}): MockAgent {
+  return new MockAgent(updates);
+}
+
+export function mockAgentInstance(
+  agent: Agent,
+  updates: Partial<Pick<AgentInstanceProps, 'mcpServers'>> = {}
+): AgentInstance {
+  return new AgentInstance({
+    agent,
+    session: agent.session,
+    logger: new SessionLogger(agent.session.id),
+    ...updates,
+  });
 }
 
 export function makeSkill(input: {
@@ -109,13 +131,12 @@ export function mockModelDefinition(
   };
 }
 
-/** Subclass is required because `AgentBase`'s constructor is protected. */
-export class FixtureAgent extends AgentBase {
+/** Subclass is required because `AbstractAgent`'s constructor is protected. */
+export class FixtureAgent extends AbstractAgent {
   constructor(modalities: [Modality, ...Modality[]]) {
     super({
-      signal: new AbortController().signal,
       cwd: '/tmp/eccentric-agent-tests',
-      sessionId: crypto.randomUUID(),
+      session: new Session({}),
     });
     this.model = mockModelDefinition({ modalities });
   }
@@ -123,6 +144,6 @@ export class FixtureAgent extends AgentBase {
 
 export function testAgent(
   modalities: [Modality, ...Modality[]] = [Modality.TEXT]
-): AgentBase {
+): AbstractAgent {
   return new FixtureAgent(modalities);
 }
