@@ -112,16 +112,18 @@ function ServerListView({
   }
 
   return (
-    <ScrollList
+    <ScrollList.Root
       containerRef={containerRef}
       scrollTop={top}
       onScrollTopChange={onScrollTopChange}
     >
-      {entry.tools.map((tool, i) => (
-        <Text color={Color.FG} bold key={`${tool.name}-${i}`}>
-          {tool.name}
-        </Text>
-      ))}
-    </ScrollList>
+      <ScrollList.Content>
+        {entry.tools.map((tool, i) => (
+          <Text color={Color.FG} bold key={`${tool.name}-${i}`}>
+            {tool.name}
+          </Text>
+        ))}
+      </ScrollList.Content>
+    </ScrollList.Root>
   );
 }

@@ -84,17 +84,19 @@ export function McpToolOverviewScreen({
         marginY={1}
         overflow="hidden"
       >
-        <ScrollList
+        <ScrollList.Root
           containerRef={containerRef}
           scrollTop={scrollTop}
           onScrollTopChange={setScrollTop}
         >
-          <ToolDetailItems
-            tools={tools}
-            highlightedIndex={highlightedIndex}
-            loading={loading}
-          />
-        </ScrollList>
+          <ScrollList.Content>
+            <ToolDetailItems
+              tools={tools}
+              highlightedIndex={highlightedIndex}
+              loading={loading}
+            />
+          </ScrollList.Content>
+        </ScrollList.Root>
       </Box>
       <Box flexDirection="row" flexShrink={0} gap={1}>
         <Text color={Color.DISABLED_FG}>↑/↓ scroll</Text>

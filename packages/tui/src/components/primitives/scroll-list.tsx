@@ -1,8 +1,10 @@
-import { isNotNil, type Nullable } from '@vxti/typed';
+import { isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { Box, type DOMElement, useBoxMetrics } from 'ink';
 import {
+  createContext,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -32,16 +34,34 @@ interface ScrollListProps {
   followContent?: boolean;
   scrollTop?: number;
   onScrollTopChange?: (scrollTop: number) => void;
-  renderOverlay?: (state: ScrollOverlayState) => ReactNode;
 }
 
-export function ScrollList({
+interface ScrollListContextValue {
+  contentRef: RefObject<DOMElement | null>;
+  scrollOffsetRef: RefObject<number>;
+  overlayState: ScrollOverlayState;
+}
+
+const ScrollListContext = createContext<ScrollListContextValue | undefined>(
+  undefined
+);
+
+function useScrollListContext(component: string): ScrollListContextValue {
+  const context = useContext(ScrollListContext);
+
+  if (isNil(context)) {
+    throw new Error(`<${component}> must be rendered inside <ScrollList>.`);
+  }
+
+  return context;
+}
+
+function ScrollListRoot({
   containerRef,
   children,
   followContent = false,
   scrollTop: controlledScrollTop,
   onScrollTopChange,
-  renderOverlay,
 }: ScrollListProps): ReactNode {
   const contentRef = useRef<DOMElement>(null);
   const scrollOffsetRef = useRef(0);
@@ -173,34 +193,64 @@ export function ScrollList({
     scrollToBottom: () => scrollTo(maxScroll),
   };
 
+  const contextValue: ScrollListContextValue = {
+    contentRef,
+    scrollOffsetRef,
+    overlayState,
+  };
+
   return (
-    <>
-      <ScrollOffsetProvider offset={scrollOffsetRef}>
-        <Box
-          ref={contentRef}
-          contentOffsetY={scrollTop}
-          flexDirection="column"
-          alignItems="flex-start"
-          flexShrink={0}
-        >
-          {children}
-        </Box>
-      </ScrollOffsetProvider>
-      {renderOverlay && (
-        // The overlay sits outside the ScrollOffsetProvider on purpose: it is
-        // painted without the content offset, so Button hit-testing must see
-        // an offset of 0 for its fixed viewport position.
-        <Box
-          position="absolute"
-          left={0}
-          right={0}
-          bottom={0}
-          justifyContent="center"
-          flexShrink={0}
-        >
-          {renderOverlay(overlayState)}
-        </Box>
-      )}
-    </>
+    <ScrollListContext.Provider value={contextValue}>
+      {children}
+    </ScrollListContext.Provider>
   );
 }
+
+function ScrollListContent({ children }: { children: ReactNode }): ReactNode {
+  const { contentRef, scrollOffsetRef, overlayState } =
+    useScrollListContext('ScrollList.Content');
+
+  return (
+    <ScrollOffsetProvider offset={scrollOffsetRef}>
+      <Box
+        ref={contentRef}
+        contentOffsetY={overlayState.scrollTop}
+        flexDirection="column"
+        alignItems="flex-start"
+        flexShrink={0}
+      >
+        {children}
+      </Box>
+    </ScrollOffsetProvider>
+  );
+}
+
+function ScrollListOverlay({
+  children,
+}: {
+  children: (state: ScrollOverlayState) => ReactNode;
+}): ReactNode {
+  const { overlayState } = useScrollListContext('ScrollList.Overlay');
+
+  return (
+    // The overlay sits outside the ScrollOffsetProvider on purpose: it is
+    // painted without the content offset, so Button hit-testing must see
+    // an offset of 0 for its fixed viewport position.
+    <Box
+      position="absolute"
+      left={0}
+      right={0}
+      bottom={0}
+      justifyContent="center"
+      flexShrink={0}
+    >
+      {children(overlayState)}
+    </Box>
+  );
+}
+
+export const ScrollList = {
+  Root: ScrollListRoot,
+  Content: ScrollListContent,
+  Overlay: ScrollListOverlay,
+};

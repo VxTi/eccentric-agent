@@ -11,8 +11,8 @@ import { MemoizedChatMessage } from './memoized-chat-message';
 
 const SCROLLABLE_AREA_THRESHOLD = 1.5;
 // The button exists to bring the user back down from the top of a long list,
-// so it shows once they have scrolled up past half the scrollable distance
-// from the bottom; at the bottom that distance is zero, so the button hides.
+// so it shows once they have scrolled up beyond a fifth of the scrollable
+// distance from the bottom; at the bottom that distance is zero, so it hides.
 const SCROLL_OFFSET_FROM_BOTTOM_THRESHOLD = 0.2;
 
 export function isScrollToBottomButtonVisible({
@@ -40,18 +40,22 @@ export function ScrollableMessageList({
   containerRef: RefObject<DOMElement | null>;
 }): ReactNode {
   return (
-    <ScrollList
-      containerRef={containerRef}
-      followContent
-      renderOverlay={state =>
-        isScrollToBottomButtonVisible(state) ? (
-          <TextButton label="scroll to bottom" onPress={state.scrollToBottom} />
-        ) : null
-      }
-    >
-      <WelcomingText />
-      <MessageList />
-    </ScrollList>
+    <ScrollList.Root containerRef={containerRef} followContent>
+      <ScrollList.Content>
+        <WelcomingText />
+        <MessageList />
+      </ScrollList.Content>
+      <ScrollList.Overlay>
+        {state =>
+          isScrollToBottomButtonVisible(state) ? (
+            <TextButton
+              label="scroll to bottom"
+              onPress={state.scrollToBottom}
+            />
+          ) : null
+        }
+      </ScrollList.Overlay>
+    </ScrollList.Root>
   );
 }
 

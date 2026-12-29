@@ -46,29 +46,39 @@ function buildContentLines(): string[] {
   );
 }
 
-describe('ScrollList renderOverlay', () => {
-  it('receives the scroll metrics and commits the bottom offset on scrollToBottom', async () => {
-    let overlayState: ScrollOverlayState | undefined;
-    const capture = mockFrameCapture({ rows: 50, columns: 80 });
-
-    const instance = render(
-      <Box height={10} flexDirection="column">
-        <ScrollList
-          containerRef={boxMetricsStub.containerRef}
-          renderOverlay={state => {
-            overlayState = state;
+function renderScrollList(
+  captureOverlayState: (state: ScrollOverlayState) => void
+): ReturnType<typeof render> {
+  return render(
+    <Box height={10} flexDirection="column">
+      <ScrollList.Root containerRef={boxMetricsStub.containerRef}>
+        <ScrollList.Content>
+          {buildContentLines().map(line => (
+            <Text key={line}>{line}</Text>
+          ))}
+        </ScrollList.Content>
+        <ScrollList.Overlay>
+          {state => {
+            captureOverlayState(state);
             return (
               <Text>{`overlay scrollTop=${state.scrollTop} maxScroll=${state.maxScroll}`}</Text>
             );
           }}
-        >
-          {buildContentLines().map(line => (
-            <Text key={line}>{line}</Text>
-          ))}
-        </ScrollList>
-      </Box>,
-      { exitOnCtrlC: false, patchConsole: false }
-    );
+        </ScrollList.Overlay>
+      </ScrollList.Root>
+    </Box>,
+    { exitOnCtrlC: false, patchConsole: false }
+  );
+}
+
+describe('ScrollList.Overlay', () => {
+  it('receives the scroll metrics and commits the bottom offset on scrollToBottom', async () => {
+    let overlayState: ScrollOverlayState | undefined;
+    const capture = mockFrameCapture({ rows: 50, columns: 80 });
+
+    const instance = renderScrollList(state => {
+      overlayState = state;
+    });
     const screen = captureRenderedScreen(instance, capture);
 
     try {
@@ -104,24 +114,9 @@ describe('ScrollList renderOverlay', () => {
     let overlayState: ScrollOverlayState | undefined;
     const capture = mockFrameCapture({ rows: 50, columns: 80 });
 
-    const instance = render(
-      <Box height={10} flexDirection="column">
-        <ScrollList
-          containerRef={boxMetricsStub.containerRef}
-          renderOverlay={state => {
-            overlayState = state;
-            return (
-              <Text>{`overlay scrollTop=${state.scrollTop} maxScroll=${state.maxScroll}`}</Text>
-            );
-          }}
-        >
-          {buildContentLines().map(line => (
-            <Text key={line}>{line}</Text>
-          ))}
-        </ScrollList>
-      </Box>,
-      { exitOnCtrlC: false, patchConsole: false }
-    );
+    const instance = renderScrollList(state => {
+      overlayState = state;
+    });
     const screen = captureRenderedScreen(instance, capture);
 
     try {
