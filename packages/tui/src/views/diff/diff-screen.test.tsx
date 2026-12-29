@@ -81,7 +81,9 @@ function renderScreen(dispatcher: ReturnType<typeof createEventDispatcher>) {
         </AgentContext.Provider>
       </InputEventContext.Provider>
     </Provider>,
-    { exitOnCtrlC: false, patchConsole: false }
+    // CI sets CI=true, which makes ink default to non-interactive and buffer
+    // frames instead of writing them to stdout — nothing for the capture to see.
+    { exitOnCtrlC: false, patchConsole: false, interactive: true }
   );
 
   return captureRenderedScreen(instance, capture);

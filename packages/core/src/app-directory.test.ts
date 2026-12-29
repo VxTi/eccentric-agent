@@ -48,6 +48,8 @@ afterEach(() => {
 
 describe('application directory', () => {
   it('creates the Eccentric Agent directory under the platform app-data root', () => {
+    usePlatform('darwin');
+
     const directory = getApplicationDirectory();
 
     expect(directory).toBe(
@@ -57,6 +59,8 @@ describe('application directory', () => {
   });
 
   it('creates the directory only once across repeated calls', () => {
+    usePlatform('darwin');
+
     getApplicationDirectory();
     getApplicationDirectory();
 
@@ -75,6 +79,8 @@ describe('application directory', () => {
   });
 
   it('places the log file inside the application directory', () => {
+    usePlatform('darwin');
+
     expect(getApplicationLogFilePath()).toBe(
       path.join(
         darwinAppRoot,
@@ -85,6 +91,8 @@ describe('application directory', () => {
   });
 
   it('places the session log file under sessions/<sessionId> and creates the directory', () => {
+    usePlatform('darwin');
+
     const sessionId = createSessionId();
     const sessionDirectory = path.join(
       darwinAppRoot,
@@ -100,6 +108,8 @@ describe('application directory', () => {
   });
 
   it('creates the session directory only once across repeated calls', () => {
+    usePlatform('darwin');
+
     const sessionId = createSessionId();
 
     const sessionDirectory = path.join(
