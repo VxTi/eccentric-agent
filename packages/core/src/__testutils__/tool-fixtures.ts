@@ -1,15 +1,11 @@
 import type { ToolSet } from 'ai';
 import * as z from 'zod';
-import { Modality } from '../models/types';
-import { Result, optional, toDisposable } from '@eccentric-agent/utils';
+import { type Modality } from '../models/types';
+import { Result, optional } from '@eccentric-agent/utils';
 import { Notifier, type NotifierChannel } from '../events/notifier';
 import type { LanguageServer } from '../lsp/server';
-import type { IAgent } from '../agent-base';
-import { ContextStore } from '../context-store';
-import { AgentMemory } from '../agent-memory';
-import { TaskList } from '../tasks';
-import type { StatefulAgentSkill } from '../skills/model';
-import { mockSession } from './session-fixtures';
+import type { Session } from '../session';
+import { mockAgent } from './agent-fixtures';
 import type {
   ToolChannelParams,
   ToolContext,
@@ -92,44 +88,12 @@ const MOCK_TOOL_CHANNEL_ID = 'mock-tool-channel';
 
 const MOCK_AGENT_CWD = '/tmp/eccentric-agent-tests';
 
-export function mockToolContext(
-  updates: Partial<ToolContext> = {}
-): ToolContext {
-  const notifier: Notifier = new RecordingNotifier();
-  const session = mockSession();
-  const agent: IAgent = {
-    session,
-    cwd: MOCK_AGENT_CWD,
-    context: new ContextStore(MOCK_AGENT_CWD),
-    memory: new AgentMemory(MOCK_AGENT_CWD),
-    taskList: new TaskList(),
-    notifier,
-    toolset: {},
-    onStatusReport: undefined,
-    autoApprove: false,
-    model: {
-      id: 'test-model',
-      label: 'Test Model',
-      contextWindow: 128_000,
-      modalities: [Modality.TEXT],
-    },
-    events: {
-      emitMessage() {},
-      emitReasoningDelta() {},
-    },
-    skills: [],
-    getSkillByName: () => optional<StatefulAgentSkill>(),
-    activateSkill() {},
-    deactivateSkill() {},
-    getConfigValue: (_key, defaultValue) => defaultValue,
-    setConfigValue() {},
-    onConfigChange: () => toDisposable(() => undefined),
-    listen: () => toDisposable(() => undefined),
-    getSystemPrompt: () => Promise.resolve(''),
-    interrupt() {},
-  };
-
-  const host: ToolHostContext = {
+/** Tool host context bound to the given session, overridable per test. */
+export function mockToolHostContext(
+  session: Session,
+  updates: Partial<ToolHostContext> = {}
+): ToolHostContext {
+  return {
     sessionId: session.id,
     lifetimeSignal: session.lifetimeController.signal,
     mcpServers: [],
@@ -137,12 +101,22 @@ export function mockToolContext(
     activateLspServer: () => Promise.resolve(),
     requestInput: () =>
       Promise.reject(new Error('requestInput is not mocked for this test')),
+    ...updates,
   };
+}
+
+export function mockToolContext(
+  updates: Partial<ToolContext> = {}
+): ToolContext {
+  const agent = mockAgent({ cwd: MOCK_AGENT_CWD });
+  const session = agent.session;
+
+  const host = mockToolHostContext(session);
 
   return {
     agent,
     host,
-    channel: notifier.subscribe<ToolChannelParams>(
+    channel: agent.notifier.subscribe<ToolChannelParams>(
       MOCK_TOOL_CHANNEL_ID,
       () => undefined
     ),

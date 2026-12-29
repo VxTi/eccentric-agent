@@ -148,8 +148,11 @@ export interface IAgent {
   readonly onStatusReport: StatusReportHook | undefined;
   get autoApprove(): boolean;
   set autoApprove(value: boolean);
+
   get model(): ModelDefinition;
   set model(model: ModelDefinition);
+
+  get reasoningEffort(): ReasoningEffort;
   readonly events: AgentEventSink;
   readonly skills: AgentSkill[];
   getSkillByName(skillName: SkillName): Optional<StatefulAgentSkill>;

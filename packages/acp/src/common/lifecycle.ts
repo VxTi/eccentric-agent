@@ -14,7 +14,7 @@ import { type ConfigOption, toConfigOptions } from './config-options';
 
 /** Everything the baseline lifecycle handlers need from the ACP wiring. */
 export interface LifecycleOptions {
-  sessions: SessionManager;
+  sessionManager: SessionManager;
   prompts: Map<string, SessionPromptRegistry>;
   childSessions: ChildSessionRegistry;
 }
@@ -173,13 +173,13 @@ export interface ListSessionsResult {
  *  process run — or from a dropped connection, whose teardown tears its
  *  sessions down — does not exist and is never listed. */
 export function listSessions(
-  options: Pick<LifecycleOptions, 'sessions'>,
+  options: Pick<LifecycleOptions, 'sessionManager'>,
   params: ListSessionsParams
 ): ListSessionsResult {
   // Only same-directory sessions match the filter: subdirectories and
   // additional directories do not (`session/list`).
   const cwd = params.cwd ?? undefined;
-  const sessions = options.sessions
+  const sessions = options.sessionManager
     .list()
     .filter(({ agent }) => isNil(cwd) || agent.cwd === cwd)
     .map(toSessionInfo);

@@ -28,7 +28,7 @@ export interface AgentEngineParams {
  *  register their version's handlers over it and translate the turns'
  *  neutral update stream through their `UpdateSink`. */
 export class AgentEngine {
-  public readonly sessions: SessionManager;
+  public readonly sessionManager: SessionManager;
   public readonly prompts = new Map<SessionId, SessionPromptRegistry>();
   /** Child sessions announced on this connection, grouped by the parent that
    *  announced them. The handlers consult it because v2 answers every
@@ -43,7 +43,7 @@ export class AgentEngine {
   private _elicitationCapability?: ElicitationCapability;
 
   constructor({ agentInstanceFactory }: AgentEngineParams = {}) {
-    this.sessions = new SessionManager(
+    this.sessionManager = new SessionManager(
       agentInstanceFactory ?? createAgentInstance
     );
   }
@@ -88,7 +88,7 @@ export class AgentEngine {
     this._elicitationCapability = undefined;
     this.childSessions.clear();
     const onConnectionAbort: AsyncFn = async () => {
-      await this.sessions.terminateAllSessions();
+      await this.sessionManager.terminateAllSessions();
       this.activeConnection = undefined;
       this._elicitationCapability = undefined;
       this.childSessions.clear();
@@ -112,7 +112,7 @@ export class AgentEngine {
       );
       this.onConnectionAbort = undefined;
     }
-    await this.sessions.terminateAllSessions();
+    await this.sessionManager.terminateAllSessions();
     this.activeConnection = undefined;
   }
 

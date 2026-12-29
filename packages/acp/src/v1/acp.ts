@@ -130,7 +130,7 @@ export class AcpV1 implements AcpClient {
     this.app.onRequest('session/prompt', ctx => this.prompt(ctx));
     this.app.onNotification('session/cancel', ctx => this.cancel(ctx));
     this.app.onRequest('session/list', ctx =>
-      listSessions({ sessions: this.engine.sessions }, ctx.params)
+      listSessions({ sessionManager: this.engine.sessionManager }, ctx.params)
     );
   }
 
@@ -138,7 +138,7 @@ export class AcpV1 implements AcpClient {
     ctx: v1.AgentRequestContext<v1.NewSessionRequest>
   ): Promise<v1.NewSessionResponse> {
     const { cwd, mcpServers } = ctx.params;
-    const instance = this.engine.sessions.create({
+    const instance = this.engine.sessionManager.create({
       cwd,
       mcpServers: toSessionMcpServers(mcpServers),
     });
@@ -202,7 +202,7 @@ export class AcpV1 implements AcpClient {
       sessionId,
       'session/set_config_option'
     );
-    const optInstance = this.engine.sessions.get(sessionId);
+    const optInstance = this.engine.sessionManager.get(sessionId);
     if (!optInstance.hasValue()) {
       throw v1.RequestError.sessionNotFound(sessionId);
     }
@@ -222,7 +222,7 @@ export class AcpV1 implements AcpClient {
   ): Promise<v1.PromptResponse> {
     const sessionId = ctx.params.sessionId as SessionId;
     rejectChildSession(this.engine.childSessions, sessionId, 'session/prompt');
-    const lookup = this.engine.sessions.get(sessionId);
+    const lookup = this.engine.sessionManager.get(sessionId);
     if (!lookup.hasValue()) {
       throw v1.RequestError.sessionNotFound(sessionId);
     }
@@ -283,7 +283,7 @@ export class AcpV1 implements AcpClient {
       GlobalLogger.log('session/cancel ignored for a child session');
       return;
     }
-    const lookup = this.engine.sessions.get(sessionId);
+    const lookup = this.engine.sessionManager.get(sessionId);
     if (!lookup.hasValue()) return;
     const { session, logger } = lookup.value();
     logger.log('session/cancel');

@@ -3,7 +3,6 @@ import {
   ConfigKey,
   getModelCatalog,
   ReasoningEffort,
-  type AbstractAgent,
   type ModelDefinition,
   type IAgent,
 } from '@eccentric-agent/core';
@@ -63,7 +62,7 @@ function invalidParams(message: string): RequestError {
 }
 
 /** Builds the full current option set for the session, version-neutrally. */
-export function toConfigOptions(agent: AbstractAgent): ConfigOption[] {
+export function toConfigOptions(agent: IAgent): ConfigOption[] {
   return [
     {
       id: ConfigOptionId.MODEL,

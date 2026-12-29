@@ -1,7 +1,6 @@
 import type { ToolSet } from 'ai';
 import {
   MessageType,
-  optional,
   Result,
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
@@ -14,7 +13,7 @@ import {
   eventOn,
   type SubagentStateChangeEventDetails,
 } from './events';
-import type { ToolChannelParams, ToolHostContext } from './tools/common';
+import type { ToolChannelParams } from './tools/common';
 import {
   createAgent,
   makeSkill,
@@ -23,6 +22,7 @@ import {
   executeTool,
   makeTestTool,
   mockNotifierChannel,
+  mockToolHostContext,
 } from './__testutils__';
 import { describe, expect, it, vi } from 'vitest';
 import { SkillInclusion } from './skills/model';
@@ -39,17 +39,6 @@ const channel = mockNotifierChannel<ToolChannelParams>({
   channelId: 'test-channel',
 });
 
-function testHostContext(parent: AbstractAgent): ToolHostContext {
-  return {
-    sessionId: parent.session.id,
-    lifetimeSignal: new AbortController().signal,
-    mcpServers: [],
-    getActiveLspServer: () => optional(),
-    activateLspServer: () => Promise.resolve(),
-    requestInput: () => Promise.reject(new Error('no input during tests')),
-  };
-}
-
 function buildSubAgent(
   parent: AbstractAgent,
   skills?: string[],
@@ -61,7 +50,7 @@ function buildSubAgent(
     signal,
     channel,
     parent,
-    host: testHostContext(parent),
+    host: mockToolHostContext(parent.session),
     cwd: '/virtual/cwd',
     skills,
   });
@@ -242,7 +231,7 @@ describe('SubAgent lifecycle announcements', () => {
       signal,
       channel: recordingDelegateChannel().channel,
       parent: primary,
-      host: testHostContext(primary),
+      host: mockToolHostContext(primary.session),
       cwd: '/virtual/cwd',
     });
     streamTextMock
@@ -333,7 +322,7 @@ describe('SubAgent child traffic', () => {
       signal: controller.signal,
       channel,
       parent: primary,
-      host: testHostContext(primary),
+      host: mockToolHostContext(primary.session),
       cwd: '/virtual/cwd',
       tools: [probe],
     });

@@ -97,7 +97,7 @@ export class AcpV2 implements AcpClient {
     // Duplicate names, unadvertised transports (v1's `sse` included) and
     // relative stdio commands are rejected before any session is created.
     v2.assertSupportedMcpServers(mcpServers, MCP_CAPABILITIES);
-    const instance = this.engine.sessions.create({
+    const instance = this.engine.sessionManager.create({
       cwd,
       mcpServers: toSessionMcpServers(mcpServers),
     });
@@ -137,7 +137,7 @@ export class AcpV2 implements AcpClient {
     return {
       sessionId,
       configOptions: buildConfigOptions(agent),
-      availableCommands: toAvailableCommands(agent),
+      availableCommands: toAvailableCommands(instance.getCapabilities()),
     };
   }
 
@@ -150,7 +150,7 @@ export class AcpV2 implements AcpClient {
       sessionId,
       'session/set_config_option'
     );
-    const instanceLookup = this.engine.sessions.get(sessionId);
+    const instanceLookup = this.engine.sessionManager.get(sessionId);
     if (!instanceLookup.hasValue()) {
       throw v2.RequestError.sessionNotFound(sessionId);
     }
@@ -167,7 +167,7 @@ export class AcpV2 implements AcpClient {
   ): Promise<v2.PromptResponse> {
     const sessionId = ctx.params.sessionId as SessionId;
     rejectChildSession(this.engine.childSessions, sessionId, 'session/prompt');
-    const lookup = this.engine.sessions.get(sessionId);
+    const lookup = this.engine.sessionManager.get(sessionId);
     if (!lookup.hasValue()) {
       throw v2.RequestError.sessionNotFound(sessionId);
     }
@@ -191,7 +191,7 @@ export class AcpV2 implements AcpClient {
       return;
     }
 
-    const lookup = this.engine.sessions.get(sessionId);
+    const lookup = this.engine.sessionManager.get(sessionId);
     if (!lookup.hasValue()) return;
     const { logger, session } = lookup.value();
     logger.log('session/cancel', { sessionId: session.id });
@@ -233,7 +233,7 @@ export class AcpV2 implements AcpClient {
    *  the other handlers. */
   private getLifecycleOptions(): LifecycleOptions {
     return {
-      sessions: this.engine.sessions,
+      sessionManager: this.engine.sessionManager,
       prompts: this.engine.prompts,
       childSessions: this.engine.childSessions,
     };
@@ -245,7 +245,7 @@ export class AcpV2 implements AcpClient {
     const sessionId = ctx.params.sessionId as SessionId;
     const options = this.getLifecycleOptions();
     rejectChildSession(options.childSessions, sessionId, 'session/resume');
-    const sessionLookup = options.sessions.get(sessionId);
+    const sessionLookup = options.sessionManager.get(sessionId);
 
     if (!sessionLookup.hasValue()) {
       // Policy: an id this process does not hold is unknown. Nothing is
@@ -300,11 +300,12 @@ export class AcpV2 implements AcpClient {
   protected async closeSession(
     ctx: v2.AgentRequestContext<v2.CloseSessionRequest>
   ): Promise<void> {
-    const { childSessions, prompts, sessions } = this.getLifecycleOptions();
+    const { childSessions, prompts, sessionManager } =
+      this.getLifecycleOptions();
     const sessionId = ctx.params.sessionId as SessionId;
 
     rejectChildSession(childSessions, sessionId, 'session/close');
-    const lookup = sessions.get(sessionId);
+    const lookup = sessionManager.get(sessionId);
     // Closing a session that does not exist or is not active succeeds (v2
     // `session/close`; clients treat `-32002` as a successful close).
     if (!lookup.hasValue()) return;
@@ -320,6 +321,6 @@ export class AcpV2 implements AcpClient {
     // this no-op turn joins the live chain behind them.
     await session.enqueueTurn(() => Promise.resolve());
     childSessions.removeParent(sessionId);
-    await sessions.terminateSession(sessionId);
+    await sessionManager.terminateSession(sessionId);
   }
 }
