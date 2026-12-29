@@ -1,9 +1,11 @@
 // Deep import: keeps the __testutils__ barrel (agent/emitters chain) out of
+import { mockAgent, mockSession } from '../../__testutils__';
 // this file's module graph.
-import { mockToolContext } from '../../__testutils__/tool-fixtures';
-import { type IAgent } from '../../agent-base';
+import {
+  mockToolContext,
+  mockToolHostContext,
+} from '../../__testutils__/tool-fixtures';
 import { optional } from '@eccentric-agent/utils';
-import { type ToolHostContext } from '../common';
 import {
   mockFs,
   resetMockFs,
@@ -47,12 +49,13 @@ const server: MockServer = {
 const activeServer = vi.fn();
 const activateLspServer = vi.fn();
 
+const session = mockSession();
 const toolContext = mockToolContext({
-  agent: { cwd: FIXTURE_DIR } as IAgent,
-  host: {
+  agent: mockAgent({ cwd: FIXTURE_DIR }),
+  host: mockToolHostContext(session, {
     getActiveLspServer: activeServer,
     activateLspServer,
-  } as unknown as ToolHostContext,
+  }),
   signal,
 });
 

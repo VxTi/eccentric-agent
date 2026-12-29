@@ -581,9 +581,4 @@ export abstract class AbstractAgent
     this._requestController?.abort();
     this.status.clear(StatusFlag.STREAMING);
   }
-
-  /** Compatibility wrapper until runtime callers migrate to `interrupt`. */
-  public cancelStreaming(): void {
-    this.interrupt();
-  }
 }

@@ -63,11 +63,11 @@ function AgentStreamingCancellationNotice() {
 
   return (
     <>
-      <Button onMousePress={() => agent.cancelStreaming()}>
+      <Button onMousePress={() => agent.interrupt()}>
         <InputHint
           actionText="interrupt"
           shortcut={KeyCombination.INTERRUPT_TURN}
-          onClick={() => agent.cancelStreaming()}
+          onClick={() => agent.interrupt()}
         />
       </Button>
       <DotSeparator />

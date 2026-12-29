@@ -5,7 +5,7 @@ import {
   MessageType,
 } from '@eccentric-agent/utils';
 import { Agent } from '../agent';
-import { AgentEvents, ConfigKey, StatusFlag } from '../agent-base';
+import { AgentEvents, ConfigKey, type IAgent, StatusFlag } from '../agent-base';
 import {
   emitEvent,
   EventName,
@@ -68,7 +68,7 @@ export interface MockSubagent {
   answers?: SelectedInputOption<ToolSelectionOption>[];
 }
 
-export interface MockAgentProps {
+export interface MockAgentProps extends Partial<IAgent> {
   /** Supplied by the harness merge with the factory props. */
   signal?: AbortSignal;
   cwd?: string;
@@ -211,7 +211,9 @@ export class MockAgent extends Agent {
     );
     // The real Agent defaults to auto-approval; tests must stay manual.
     this.setConfigValue(ConfigKey.AUTO_APPROVE, false);
-    signal?.addEventListener('abort', () => this.interrupt(), { once: true });
+    signal?.addEventListener('abort', () => this.interrupt(), {
+      once: true,
+    });
   }
 
   loadSkills(): Promise<boolean> {
@@ -353,6 +355,7 @@ export class MockAgent extends Agent {
   }
 
   public interrupt(): void {
+    this._pendingChildSettles.forEach(resolve => resolve());
     super.interrupt();
     this.emit(AgentEvents.TURN_INTERRUPTED);
     // Mirrors core: the aborted turn aborts the input request it waits on, so
@@ -364,11 +367,6 @@ export class MockAgent extends Agent {
   /** Resolves a held turn without marking it interrupted. */
   release(): void {
     this._release?.();
-  }
-
-  public cancelStreaming(): void {
-    this._pendingChildSettles.splice(0).forEach(resolve => resolve());
-    super.cancelStreaming();
   }
 
   /** Awaits the scripted input request. An interrupted turn aborts it, which

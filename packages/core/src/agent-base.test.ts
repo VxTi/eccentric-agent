@@ -312,7 +312,7 @@ describe('Agent streaming status', () => {
     const agent = createAgent();
 
     const turn = agent.submitMessage('hello');
-    agent.cancelStreaming();
+    agent.interrupt();
     await turn;
 
     expect(agent.status.has(StatusFlag.ERROR_STREAMING)).toBe(false);
@@ -422,7 +422,7 @@ describe('Agent interrupted turns', () => {
 
     const turn = agent.submitMessage('read a.ts');
     await whenParked;
-    agent.cancelStreaming();
+    agent.interrupt();
     resume();
     await turn;
 
@@ -439,7 +439,7 @@ describe('Agent interrupted turns', () => {
 
     const turn = agent.submitMessage('read a.ts');
     await whenParked;
-    agent.cancelStreaming();
+    agent.interrupt();
     resume();
     await turn;
 

@@ -120,7 +120,7 @@ export class TurnRunner {
 
     // Core's agent discards the interrupted turn and returns to idle, so the
     // session accepts prompts again after a cancel.
-    const onTurnAborted = (): void => agent.cancelStreaming();
+    const onTurnAborted = (): void => agent.interrupt();
     turn.signal.addEventListener('abort', onTurnAborted, { once: true });
 
     const forwarded = new Map<string, number>();

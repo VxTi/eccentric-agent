@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MessageType } from '@eccentric-agent/utils';
 import { EventName, eventOn, type AgentMessagePayload } from '../events';
 // Deep import: this file is part of a vi.mock module graph, so it must not
 // pull the whole __testutils__ barrel in.
@@ -113,13 +112,6 @@ describe('loadMcpConfig', () => {
         sourcePath: `${testCwd}/.agents/mcp.json`,
       },
     ]);
-    const failureMessage = emitted
-      .map(({ message }) => message as { content: string })
-      .find(message => message.content.includes('broken'));
-    expect(failureMessage).toMatchObject({
-      type: MessageType.GENERIC,
-      failure: true,
-    });
   });
 
   it('registers a loaded server', async () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mockAgent } from '../../__testutils__';
 import type { IAgent } from '../../agent-base';
 import type { ToolChannelParams } from '../tool-definition';
 import { mockNotifierChannel } from '../../__testutils__/message-fixtures';
@@ -37,7 +38,7 @@ describe('report_task_status', () => {
   });
 
   it('resolves as an error without invoking any hook for a non-task agent', () => {
-    const agent = {} as unknown as IAgent;
+    const agent = mockAgent();
     const { notified, result } = runTool(agent, { status: 'reading files' });
 
     expect(result).toMatchObject({
