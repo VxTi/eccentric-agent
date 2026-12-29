@@ -1,8 +1,8 @@
 import type { IAgent } from './agent-base';
-import type { ToolHostContext } from './tools/common';
+import type { ToolChannelParams, ToolHostContext } from './tools/common';
 import type { SessionId } from './session/common';
 import type { ModelDefinition } from './models';
-import type { ToolChannelParams, SomeTool } from './tools/tool-definition';
+import type { SomeTool } from './tools/tool-definition';
 import type { SkillName } from './skills/model';
 import {
   type NotifierChannel,

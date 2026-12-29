@@ -1,5 +1,5 @@
 import type { IAgent } from '../../agent-base';
-import type { ToolHostContext } from '../../tools/common';
+import type { ToolChannelParams, ToolHostContext } from '../../tools/common';
 import type { NotifierChannel } from '../../events';
 import { isEmptyArray, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
@@ -12,11 +12,7 @@ import {
 import { TaskComplexity } from '../../inference';
 import { type SkillName } from '../../skills/model';
 import { SubAgent } from '../../sub-agent';
-import {
-  createTool,
-  type SomeTool,
-  type ToolChannelParams,
-} from '../tool-definition';
+import { createTool, type SomeTool } from '../tool-definition';
 import {
   createFile,
   findFile,

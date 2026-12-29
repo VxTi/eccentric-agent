@@ -1,7 +1,7 @@
 import { isNotNil } from '@vxti/typed';
 import type { IAgent } from '../../agent-base';
 import type { NotifierChannel } from '../../events/notifier';
-import type { ToolChannelParams } from '../tool-definition';
+import type { ToolChannelParams } from '../common';
 import {
   type DeferredTask,
   DeferredTaskStatus,

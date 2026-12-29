@@ -31,8 +31,6 @@ export const DEFAULT_APPROVAL_OPTIONS: ApprovalRequest = {
   ],
 };
 
-export type { ToolArtifact, ToolChannelParams } from './common';
-
 export type ToolCallResult<TData, TContext> = Result<
   { data: TData; context?: TContext; artifacts?: ToolArtifact[] },
   string

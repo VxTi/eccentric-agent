@@ -7,12 +7,10 @@ import type {
   ToolExecutionResult,
   ToolHostContext,
   ToolResultOutput,
-} from './common';
-import type {
-  SomeTool,
-  ToolArtifact,
   ToolChannelParams,
-} from './tool-definition';
+  ToolArtifact,
+} from './common';
+import type { SomeTool } from './tool-definition';
 import {
   tool as aiSdk_createTool,
   type JSONValue,

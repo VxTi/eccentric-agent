@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mockAgent } from '../../__testutils__';
 import type { IAgent } from '../../agent-base';
-import type { ToolChannelParams } from '../tool-definition';
+import type { ToolChannelParams } from '../common';
 import { mockNotifierChannel } from '../../__testutils__/message-fixtures';
 import { mockToolContext } from '../../__testutils__/tool-fixtures';
 import { reportTaskStatus } from './report-task-status';
