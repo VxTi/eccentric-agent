@@ -13,7 +13,6 @@ const { connectMock } = vi.hoisted(() => ({
 // MCP failures are announced on the process-wide bus through the session
 // emitter, so the tests observe them with a bus listener.
 const emitted: AgentMessagePayload[] = [];
-let detachEmissions: () => void;
 
 vi.mock('@modelcontextprotocol/client', () => ({
   Client: class {
@@ -77,16 +76,18 @@ function hangingClient(): Client {
   } as unknown as Client;
 }
 
+let cleanups = new DisposableStack();
 beforeEach(() => {
   connectMock.mockReset();
   emitted.length = 0;
-  detachEmissions = eventOn(EventName.AGENT_MESSAGE, event =>
-    emitted.push(event.detail)
+  cleanups.use(
+    eventOn(EventName.AGENT_MESSAGE, event => emitted.push(event.detail))
   );
 });
 
 afterEach(() => {
-  detachEmissions();
+  cleanups.dispose();
+  cleanups = new DisposableStack();
 });
 
 describe('loadMcpConfig', () => {

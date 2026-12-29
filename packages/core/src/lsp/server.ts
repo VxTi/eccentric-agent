@@ -1,5 +1,5 @@
 import { isNil, isNotNil } from '@vxti/typed';
-import { spawn } from 'node:child_process';
+import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
@@ -118,31 +118,10 @@ interface TrackedDocument {
   text: string;
 }
 
-// The slice of ChildProcess behaviour the server actually uses. Kept structural
-// so a process mock in tests satisfies it without casts.
-interface LspServerProcess {
-  readonly stdin: {
-    write(chunk: Buffer): unknown;
-    on(event: 'error', listener: (err: Error) => void): unknown;
-  } | null;
-  readonly stdout: {
-    on(event: 'data', listener: (chunk: Buffer) => void): unknown;
-  } | null;
-  readonly stderr: {
-    on(event: 'data', listener: (chunk: Buffer) => void): unknown;
-  } | null;
-  on(event: 'error', listener: (err: Error) => void): unknown;
-  on(event: 'exit', listener: () => void): unknown;
-  once(event: 'exit', listener: () => void): unknown;
-  kill(signal?: NodeJS.Signals): unknown;
-  readonly exitCode: number | null;
-  readonly signalCode: string | null;
-}
-
 export class LanguageServer {
   public readonly name: string;
 
-  private readonly _child: LspServerProcess;
+  private readonly _child: ChildProcessWithoutNullStreams;
   private readonly _decoder = new LspFrameDecoder();
   private readonly _pending = new Map<number, PendingRequest>();
   private readonly _documents = new Map<string, TrackedDocument>();
@@ -153,7 +132,7 @@ export class LanguageServer {
 
   public constructor(
     name: string,
-    child: LspServerProcess,
+    child: ChildProcessWithoutNullStreams,
     signal: AbortSignal,
     onFailure?: (err: Error) => void
   ) {
@@ -161,11 +140,11 @@ export class LanguageServer {
     this._child = child;
     this._onFailure = onFailure;
 
-    child.stdout?.on('data', (chunk: Buffer) => this._onData(chunk));
+    child.stdout.on('data', (chunk: Buffer) => this._onData(chunk));
     // Drain stderr so a chatty server cannot fill the ~64KB pipe buffer and deadlock.
-    child.stderr?.on('data', () => {});
+    child.stderr.on('data', () => {});
     // A write racing the server's death would emit an unhandled EPIPE that crashes the host.
-    child.stdin?.on('error', err => this._fail(err));
+    child.stdin.on('error', err => this._fail(err));
     child.on('error', err => this._fail(err));
     child.on('exit', () =>
       this._fail(new Error(`Language server "${name}" exited`))
@@ -430,7 +409,7 @@ export class LanguageServer {
   }
 
   private _send(message: JsonRpcMessage): void {
-    this._child.stdin?.write(encodeLspMessage(message));
+    this._child.stdin.write(encodeLspMessage(message));
   }
 
   private _fail(err: unknown): void {

@@ -1,6 +1,5 @@
 import { isNil, isNotNil, type NonEmptyArray } from '@vxti/typed';
 import { v7 as uuid } from 'uuid';
-import type { SessionId } from '../../session/common';
 import type { SessionEventEmitter } from '../../session/session-event-emitter';
 import {
   EventName,
@@ -14,9 +13,8 @@ import {
 
 type InputProps<T, TCancellable extends boolean> = Omit<
   UserInputRequest<T>,
-  'channelId' | 'sessionId'
+  'channelId'
 > & {
-  sessionId: SessionId;
   eventEmitter: SessionEventEmitter;
   /**
    * Rejects the promise if no user response arrives within this many

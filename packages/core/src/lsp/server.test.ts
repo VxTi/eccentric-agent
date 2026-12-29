@@ -1,5 +1,8 @@
-import { EventEmitter } from 'node:events';
-import { describe, expect, it, vi, type Mock } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  mockChildProcess,
+  type MockChildProcess,
+} from '../__testutils__/child-process-fixtures';
 import {
   encodeLspMessage,
   jsonRpcMessageSchema,
@@ -134,25 +137,12 @@ describe('LspFrameDecoder', () => {
   });
 });
 
-type MockStdin = EventEmitter & { write: Mock<(frame: Buffer) => void> };
-
-class MockChildProcess extends EventEmitter {
-  public stdout = new EventEmitter();
-  public stderr = new EventEmitter();
-  public stdin: MockStdin = Object.assign(new EventEmitter(), {
-    write: vi.fn<(frame: Buffer) => void>(),
-  });
-  public exitCode: number | null = null;
-  public signalCode: string | null = null;
-  public kill = vi.fn();
-}
-
 function createServer(
   name = 'typescript',
   onFailure?: (err: Error) => void,
   signal = new AbortController().signal
 ) {
-  const child = new MockChildProcess();
+  const child = mockChildProcess();
   const server = new LanguageServer(name, child, signal, onFailure);
   return { child, server };
 }
@@ -669,7 +659,7 @@ describe('LanguageServer lifecycle', () => {
 
 describe('LanguageServer.start', () => {
   it('fails without spawning when the activation signal is already aborted', async () => {
-    spawnMock.mockReset().mockReturnValue(new MockChildProcess());
+    spawnMock.mockReset().mockReturnValue(mockChildProcess());
     const controller = new AbortController();
     controller.abort();
 
@@ -690,7 +680,7 @@ describe('LanguageServer.start', () => {
   });
 
   it('declares the push-diagnostics capability during initialization', async () => {
-    const child = new MockChildProcess();
+    const child = mockChildProcess();
     spawnMock.mockReset().mockReturnValue(child);
 
     const pending = LanguageServer.start(
