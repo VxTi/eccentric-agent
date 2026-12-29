@@ -1,17 +1,11 @@
-import { EventEmitter } from 'node:events';
 import {
-  BitSet,
   type DeferredTaskStatus,
   type FilePath,
   type Message,
   MessageType,
 } from '@eccentric-agent/utils';
-import {
-  AgentEvents,
-  ConfigKey,
-  ReasoningEffort,
-  StatusFlag,
-} from '../agent-base';
+import { Agent } from '../agent';
+import { AgentEvents, ConfigKey, StatusFlag } from '../agent-base';
 import {
   emitEvent,
   EventName,
@@ -21,13 +15,10 @@ import {
   type UserInputRequest,
 } from '../events';
 import { requestUserInput } from '../events';
-import {
-  createSessionEventEmitter,
-  type SessionEventEmitter,
-} from '../session/session-event-emitter';
+import { createSessionEventEmitter } from '../session/session-event-emitter';
 import { createSessionId, type SessionId } from '../session/common';
 import type { AgentSkill, StatefulAgentSkill } from '../skills/model';
-import { type Session } from '../session/session';
+import { Modality, type ModelDefinition } from '../models/types';
 import type { StreamMessageDelta } from '../stream-blocks';
 import type { ToolSelectionOption } from '../tools';
 // Deep import: this fixture is itself part of vi.mock module graphs, so it
@@ -101,6 +92,8 @@ export interface MockAgentProps {
   compaction?: 'succeeded' | 'failed';
   /** Context window of the mock model the agent reports. */
   contextWindow?: number;
+  /** The model the agent reports; defaults to the mock model. */
+  model?: ModelDefinition;
   /** One entry is consumed per turn's `submitMessage`. */
   contextUsages?: EmittedUsage[];
   /** Keeps `submitMessage` pending until `release` resolves it. */
@@ -118,32 +111,45 @@ export interface MockAgentProps {
   subagents?: MockSubagent[];
 }
 
-const MOCK_MODEL = {
+const MOCK_MODEL: ModelDefinition = {
   id: 'mock-model',
   label: 'Mock model',
   contextWindow: 1_000_000,
+  modalities: [Modality.TEXT],
 };
 
-export class MockAgent extends EventEmitter {
-  readonly sessionId: SessionId;
-  /** The session double whose emitter mirrors core's global emissions. */
-  readonly session: Session;
-  /** Emits on the process-wide bus under this mock's session id, mirroring
-   *  how the engine reaches an agent's session-scoped channel. */
-  readonly eventEmitter: SessionEventEmitter;
-  /** Mirrors AgentBase's `cwd`: protocol handlers read it back (e.g.
-   *  `session/list`). */
-  readonly cwd: string;
+/** A real `Agent` whose external interactions are scripted: the inherited
+ *  agent surface (config, model, skills, status, emissions) is untouched,
+ *  and only the boundaries a turn crosses — model streaming, skill discovery,
+ *  memory loading — are replaced with the test's script. */
+export class MockAgent extends Agent {
+  public get sessionId(): SessionId {
+    return this.session.id;
+  }
+
+  /** The skills loaded through `loadSkill` always carry the runtime `active`
+   *  flag the base getter's `AgentSkill[]` return type erases. */
+  get skills(): StatefulAgentSkill[] {
+    return super.skills;
+  }
+
+  /** The scripted turn state, not the inherited status bit: a fixture turn
+   *  never flips the real BitSet's STREAMING flag. */
+  public get isStreaming(): boolean {
+    return this._streaming;
+  }
+
+  /** Compatibility alias for `isStreaming`. */
+  public get streaming(): boolean {
+    return this.isStreaming;
+  }
+
   readonly received: string[] = [];
   readonly receivedFiles: FilePath[][] = [];
-  readonly status = new BitSet<StatusFlag>(StatusFlag.NONE);
   inputAnswer?: SelectedInputOption[];
   cleared = false;
   compacted = false;
-  private readonly _config = new Map<ConfigKey, unknown>();
   private readonly _preloadedSkills: AgentSkill[];
-  private readonly _skills: StatefulAgentSkill[] = [];
-  private _streaming = false;
   private readonly _script: string[];
   private readonly _noise: Message[];
   private readonly _tools: Message[];
@@ -152,6 +158,7 @@ export class MockAgent extends EventEmitter {
   private readonly _compaction?: MockAgentProps['compaction'];
   private readonly _contextUsages: EmittedUsage[];
   private _hold: boolean;
+  private _streaming = false;
   private readonly _failure?: string;
   private readonly _inputRequest?: MockAgentProps['inputRequest'];
   private readonly _inputRequestAtStart?: MockAgentProps['inputRequestAtStart'];
@@ -172,6 +179,7 @@ export class MockAgent extends EventEmitter {
     deferred = [],
     compaction,
     contextWindow,
+    model = MOCK_MODEL,
     contextUsages = [],
     hold = false,
     failure,
@@ -180,14 +188,10 @@ export class MockAgent extends EventEmitter {
     skills = [],
     subagents = [],
   }: MockAgentProps) {
-    super();
-    this.sessionId = sessionId ?? createSessionId();
-    this.eventEmitter = createSessionEventEmitter(this.sessionId);
-    this.session = mockSession({
-      sessionId: this.sessionId,
-      lifetimeController,
+    super({
+      cwd,
+      session: mockSession({ sessionId, lifetimeController }),
     });
-    this.cwd = cwd;
     this._script = script;
     this._noise = noise;
     this._tools = tools;
@@ -201,100 +205,29 @@ export class MockAgent extends EventEmitter {
     this._inputRequestAtStart = inputRequestAtStart;
     this._subagents = subagents;
     this._preloadedSkills = skills;
-    if (contextWindow !== undefined) {
-      this._config.set(ConfigKey.MODEL, { ...MOCK_MODEL, contextWindow });
-    }
+    this.setConfigValue(
+      ConfigKey.MODEL,
+      contextWindow === undefined ? model : { ...model, contextWindow }
+    );
+    // The real Agent defaults to auto-approval; tests must stay manual.
+    this.setConfigValue(ConfigKey.AUTO_APPROVE, false);
     signal?.addEventListener('abort', () => this.interrupt(), { once: true });
   }
 
-  get streaming(): boolean {
-    return this._streaming;
-  }
-
-  get skills(): StatefulAgentSkill[] {
-    return this._skills;
-  }
-
-  /** The mapper reads the active model's context window for `size`. */
-  get model(): { id: string; label: string; contextWindow: number } {
-    return this.getConfigValue(ConfigKey.MODEL, MOCK_MODEL);
-  }
-
-  set model(model: { id: string; label: string; contextWindow: number }) {
-    this._config.set(ConfigKey.MODEL, model);
-    this.emit(AgentEvents.MODEL_CHANGE, model);
-  }
-
-  get reasoningEffort(): ReasoningEffort {
-    return this.getConfigValue(
-      ConfigKey.REASONING_EFFORT,
-      ReasoningEffort.MEDIUM
-    );
-  }
-
-  get autoApprove(): boolean {
-    return this.getConfigValue(ConfigKey.AUTO_APPROVE, false);
-  }
-
-  getConfigValue<T>(key: ConfigKey, defaultValue: T): T {
-    return (this._config.get(key) ?? defaultValue) as T;
-  }
-
-  setConfigValue(key: ConfigKey, value: unknown): void {
-    this._config.set(key, value);
-    this.emit(AgentEvents.CONFIG_CHANGE, key, value);
-  }
-
   loadSkills(): Promise<boolean> {
+    // Tests preload skills instead of running discovery off the filesystem.
     this._preloadedSkills.forEach(skill => this.loadSkill(skill));
     return Promise.resolve(true);
   }
 
-  loadSkill(skill: AgentSkill): void {
-    const stateful: StatefulAgentSkill = { ...skill, active: false };
-    this._skills.push(stateful);
-    this.emit(AgentEvents.SKILL_LOADED, stateful);
-  }
-
-  activateSkill(name: string): void {
-    const skill = this.requireSkill(name);
-    skill.active = true;
-    this.emit(AgentEvents.SKILL_ACTIVATED, skill);
-  }
-
-  deactivateSkill(name: string): void {
-    const skill = this.requireSkill(name);
-    skill.active = false;
-    this.emit(AgentEvents.SKILL_DEACTIVATED, skill);
-  }
-
-  private requireSkill(name: string): StatefulAgentSkill {
-    const skill = this._skills.find(candidate => candidate.name === name);
-    if (!skill) throw new Error(`Skill \`${name}\` not found`);
-    return skill;
+  loadMemories(): Promise<boolean> {
+    // Memory loading reads the filesystem; tests have none.
+    return Promise.resolve(true);
   }
 
   clear(): void {
     this.cleared = true;
-  }
-
-  loadMemories(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-
-  reportMcpLoadResult(): void {}
-
-  listen(
-    event: string | symbol,
-    listener: (...args: unknown[]) => void,
-    signal?: AbortSignal
-  ): () => void {
-    this.on(event, listener);
-    const detach = (): void => {
-      this.off(event, listener);
-    };
-    signal?.addEventListener('abort', detach, { once: true });
-    return detach;
+    super.clear();
   }
 
   compact(): Promise<void> {
@@ -419,7 +352,8 @@ export class MockAgent extends EventEmitter {
     this._streaming = false;
   }
 
-  interrupt(): void {
+  public interrupt(): void {
+    super.interrupt();
     this.emit(AgentEvents.TURN_INTERRUPTED);
     // Mirrors core: the aborted turn aborts the input request it waits on, so
     // the pending `requestUserInput` rejects instead of blocking forever.
@@ -432,9 +366,9 @@ export class MockAgent extends EventEmitter {
     this._release?.();
   }
 
-  cancelStreaming(): void {
+  public cancelStreaming(): void {
     this._pendingChildSettles.splice(0).forEach(resolve => resolve());
-    this.interrupt();
+    super.cancelStreaming();
   }
 
   /** Awaits the scripted input request. An interrupted turn aborts it, which
@@ -449,7 +383,7 @@ export class MockAgent extends EventEmitter {
       return await requestUserInput({
         ...request,
         sessionId: this.sessionId,
-        eventEmitter: createSessionEventEmitter(this.sessionId),
+        eventEmitter: this.eventEmitter,
         cancellable: true,
         signal: abort.signal,
       });

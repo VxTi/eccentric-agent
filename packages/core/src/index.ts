@@ -17,6 +17,7 @@ export * from './events';
 export * from './lsp';
 export * from './mcp';
 export * from './models/model-catalogue';
+export * from './models/types';
 export * from './rag/file-retrieval';
 export * from './skills/model';
 export * from './types/ui';

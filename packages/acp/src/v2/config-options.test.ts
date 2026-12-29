@@ -1,22 +1,15 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type ClientContext,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
+import { DEFAULT_MODEL, getModelCatalog } from '@eccentric-agent/core';
 import {
-  ConfigKey,
-  DEFAULT_MODEL,
-  getModelCatalog,
-  ReasoningEffort,
-  AgentEvents,
-  type Agent,
-  type Session,
-  type SessionId,
-  createSessionId,
-} from '@eccentric-agent/core';
-import { mockSession } from '@eccentric-agent/core/__testutils__';
-import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-fixtures';
+  mockAgent,
+  mockAgentInstance,
+  mockSuccessfulStream,
+} from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import { type MockAgent } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 import {
@@ -33,95 +26,6 @@ vi.mock('ai', async importOriginal => {
   return { ...actual, streamText: streamTextMock };
 });
 
-/** Minimal AgentBase surface over an EventEmitter: getters the config-option
- *  mapping reads, `setConfigValue`/`model` the writes go through. */
-class MockAgent extends EventEmitter {
-  readonly sessionId: SessionId;
-  readonly session: Session;
-  readonly cwd: string;
-  private readonly _config = new Map<ConfigKey, unknown>();
-
-  /** `session/new` reads the advertised command list, built from skills. */
-  get skills(): [] {
-    return [];
-  }
-
-  constructor({
-    signal,
-    sessionId,
-    cwd,
-  }: {
-    signal: AbortSignal;
-    sessionId?: SessionId;
-    cwd: string;
-  }) {
-    super();
-    this.sessionId = sessionId ?? createSessionId();
-    this.session = mockSession({ sessionId: this.sessionId });
-    this.cwd = cwd;
-    signal.addEventListener('abort', () => {}, { once: true });
-  }
-
-  get model(): ReturnType<typeof getModelCatalog>[number] {
-    return this.getConfigValue(ConfigKey.MODEL, DEFAULT_MODEL) as ReturnType<
-      typeof getModelCatalog
-    >[number];
-  }
-
-  set model(model: ReturnType<typeof getModelCatalog>[number]) {
-    this._config.set(ConfigKey.MODEL, model);
-    this.emit(AgentEvents.MODEL_CHANGE, model);
-  }
-
-  get reasoningEffort(): ReasoningEffort {
-    return this.getConfigValue(
-      ConfigKey.REASONING_EFFORT,
-      ReasoningEffort.MEDIUM
-    ) as ReasoningEffort;
-  }
-
-  get autoApprove(): boolean {
-    return this.getConfigValue(ConfigKey.AUTO_APPROVE, false) as boolean;
-  }
-
-  getConfigValue(key: ConfigKey, defaultValue: unknown): unknown {
-    return this._config.get(key) ?? defaultValue;
-  }
-
-  setConfigValue(key: ConfigKey, value: unknown): void {
-    this._config.set(key, value);
-    this.emit(AgentEvents.CONFIG_CHANGE, key, value);
-  }
-
-  async submitMessage(): Promise<void> {}
-
-  cancelStreaming(): void {}
-
-  loadSkills(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-
-  /** The instance contract around the agent's turn surface: SignalEmitter
-   *  subscriptions and the initialize/load hooks the AgentInstance drives. */
-  loadMemories(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-
-  reportMcpLoadResult(): void {}
-
-  listen(
-    event: string | symbol,
-    listener: (...args: unknown[]) => void,
-    signal?: AbortSignal
-  ): () => void {
-    this.on(event, listener);
-    const detach = (): void => {
-      this.off(event, listener);
-    };
-    signal?.addEventListener('abort', detach, { once: true });
-    return detach;
-  }
-}
 interface Harness {
   acp: AcpV2;
   agent: ClientContext;
@@ -134,13 +38,9 @@ function makeHarness(): Harness {
   const mocks: MockAgent[] = [];
   const acp = new AcpV2({
     agentFactory: factoryProps => {
-      const mock = new MockAgent({
-        signal: factoryProps.lifetimeController.signal,
-        sessionId: factoryProps.sessionId,
-        cwd: factoryProps.cwd,
-      });
+      const mock = mockAgent({ ...factoryProps, model: DEFAULT_MODEL });
       mocks.push(mock);
-      return mockAgentInstance(mock as unknown as Agent);
+      return mockAgentInstance(mock);
     },
   });
 
@@ -414,7 +314,7 @@ describe('ACP config options', () => {
   });
 
   describe('config change forwarding', () => {
-    it('forwards a MODEL_CHANGE raised outside a request as config_option_update', async () => {
+    it('forwards a model config change raised outside a request as config_option_update', async () => {
       const { agent, mocks, updates, close } = makeHarness();
       await initializeV2(agent);
 
@@ -440,14 +340,6 @@ describe('ACP config options', () => {
   });
 
   describe('config options reach the next turn', () => {
-    function successfulStream() {
-      return {
-        stream: (async function* emptyStream() {})(),
-        steps: Promise.resolve([{ response: { messages: [] } }]),
-        finalStep: Promise.resolve({ usage: {} }),
-      } as never;
-    }
-
     /** The props of the nth recorded `streamText` call. */
     function streamTextProps(call: number): {
       model: string;
@@ -468,7 +360,7 @@ describe('ACP config options', () => {
 
     beforeEach(() => {
       streamTextMock.mockReset();
-      streamTextMock.mockImplementation(successfulStream);
+      streamTextMock.mockImplementation(() => mockSuccessfulStream());
     });
 
     it('changes the model used by the next turn', async () => {

@@ -1,18 +1,13 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import {
-  AgentEvents,
   ConfigKey,
   getModelCatalog,
   ReasoningEffort,
   type AbstractAgent,
-  type AgentInstance,
+  type ModelDefinition,
+  type IAgent,
 } from '@eccentric-agent/core';
-import {
-  compact,
-  isNil,
-  isNonEmptyString,
-  type MaybePromise,
-} from '@vxti/typed';
+import { compact, isNil } from '@vxti/typed';
 import * as z from 'zod';
 
 /** The config options this agent exposes over ACP. `IGNORED_FILES` is
@@ -55,9 +50,12 @@ export type ConfigOption = BooleanConfigOption | SelectConfigOption;
 /** The ACP value id for a model: provider-bound models (TensorX, local
  *  servers) carry a `LanguageModel` instance as their id instead of a string,
  *  and cannot be addressed by an ACP select value. */
-function toModelValue(model: AbstractAgent['model']): string {
+function toModelValue(model: ModelDefinition): string {
   const id = model.id;
-  return typeof id === 'string' && isNonEmptyString(id) ? id : '';
+  if (typeof id !== 'string') {
+    return id.modelId;
+  }
+  return id;
 }
 
 function invalidParams(message: string): RequestError {
@@ -132,7 +130,7 @@ const autoApproveOptionRequestSchema = z.object({
  *  `-32602` (Invalid params). A valid payload is applied through the agent's
  *  own config surface, so its events fire. */
 export function applyConfigOption(
-  agent: AbstractAgent,
+  agent: IAgent,
   request: SetConfigOptionRequest
 ): void {
   const { configId } = request;
@@ -161,10 +159,7 @@ function parseConfigRequest<Schema extends z.ZodType>(
   return result.data;
 }
 
-function applyModel(
-  agent: AbstractAgent,
-  request: SetConfigOptionRequest
-): void {
+function applyModel(agent: IAgent, request: SetConfigOptionRequest): void {
   const { value } = parseConfigRequest(
     selectOptionRequestSchema,
     request,
@@ -178,7 +173,7 @@ function applyModel(
 }
 
 function applyReasoningEffort(
-  agent: AbstractAgent,
+  agent: IAgent,
   request: SetConfigOptionRequest
 ): void {
   const { value } = parseConfigRequest(
@@ -190,7 +185,7 @@ function applyReasoningEffort(
 }
 
 function applyAutoApprove(
-  agent: AbstractAgent,
+  agent: IAgent,
   request: SetConfigOptionRequest
 ): void {
   const { value } = parseConfigRequest(
@@ -199,31 +194,4 @@ function applyAutoApprove(
     'The `auto_approve` option expects a boolean value.'
   );
   agent.setConfigValue(ConfigKey.AUTO_APPROVE, value);
-}
-
-/** Subscribes to the agent's config and model changes and reports each one to
- *  the client as a config option update. The events are agent-instance
- *  emissions, so the subscription only ever sees this session's changes.
- *  `send` receives the neutral option set; the version adapter maps it onto
- *  its wire shape. Returns a detach function. */
-export function watchConfigOptions(
-  instance: AgentInstance,
-  send: (options: ConfigOption[]) => MaybePromise<void>,
-  signal: AbortSignal
-): void {
-  const { agent, logger } = instance;
-  const notify = (): void => {
-    void Promise.resolve(send(toConfigOptions(agent))).catch(error =>
-      logger.log('failed to deliver config_option_update to client', { error })
-    );
-  };
-
-  const onConfigChange = (key: ConfigKey): void => {
-    // Model changes arrive as MODEL_CHANGE; IGNORED_FILES is not exposed.
-    if (key === ConfigKey.REASONING_EFFORT || key === ConfigKey.AUTO_APPROVE) {
-      notify();
-    }
-  };
-  agent.listen(AgentEvents.CONFIG_CHANGE, onConfigChange, signal);
-  agent.listen(AgentEvents.MODEL_CHANGE, notify, signal);
 }

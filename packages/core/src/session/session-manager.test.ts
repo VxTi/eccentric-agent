@@ -2,29 +2,16 @@ import { TEST_CWD } from '@eccentric-agent/utils/__testutils__';
 import { describe, expect, it, vi } from 'vitest';
 import { Agent } from '../agent';
 import {
-  AgentInstance,
   createAgentInstance,
   type AgentInstanceFactory,
 } from '../agent-instance';
-import { SessionLogger } from '../logger';
+import { mockAgent, mockAgentInstance } from '../__testutils__/agent-fixtures';
 import { createSessionId, type SessionId } from './common';
-import { Session } from './session';
 import { SessionManager } from './session-manager';
 
 function stubAgentFactory(): AgentInstanceFactory {
-  return ({ sessionId, cwd, lifetimeController }) => {
-    const agent = { cwd } as unknown as Agent;
-    // A real session so the turn-chain behaviours below keep exercising it.
-    const session = new Session({
-      sessionId,
-      lifetimeController,
-    });
-    return new AgentInstance({
-      agent,
-      session,
-      logger: new SessionLogger(session.id),
-    });
-  };
+  return ({ sessionId, cwd, lifetimeController }) =>
+    mockAgentInstance(mockAgent({ sessionId, cwd, lifetimeController }));
 }
 
 describe('SessionManager.create', () => {

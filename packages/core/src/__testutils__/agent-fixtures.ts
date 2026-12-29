@@ -43,12 +43,10 @@ export function createAgent(cwd: string = '/tmp/eccentric-test'): Agent {
   return new Agent({ session: new Session({}), cwd });
 }
 
-/** MockAgent is a structural double for Agent, not a subclass; the single
- *  cast that bridges the two lives here so no call site needs one. */
-export function mockAgent(
-  updates: Partial<MockAgentProps> = {}
-): MockAgent & Agent {
-  return new MockAgent(updates) as unknown as MockAgent & Agent;
+/** MockAgent subclasses Agent, so it satisfies the agent contract directly:
+ *  tests receive the scripted double with the real agent surface, no cast. */
+export function mockAgent(updates: Partial<MockAgentProps> = {}): MockAgent {
+  return new MockAgent(updates);
 }
 
 export function mockAgentInstance(

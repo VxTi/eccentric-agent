@@ -104,7 +104,6 @@ export interface AgentEventMap {
   [AgentEvents.USER_MESSAGE_SUBMITTED]: [prompt: string];
   [AgentEvents.CONVERSATION_SUMMARY]: [summary: string];
   [AgentEvents.TURN_INTERRUPTED]: [];
-  [AgentEvents.MODEL_CHANGE]: [newModel: ModelDefinition];
   [AgentEvents.CONFIG_CHANGE]: [
     key: ConfigKey,
     value: AgentConfigMap[ConfigKey],
@@ -316,7 +315,7 @@ export abstract class AbstractAgent
 
   public set model(model: ModelDefinition) {
     this._config.model = model;
-    this.emit(AgentEvents.MODEL_CHANGE, model);
+    this.setConfigValue(ConfigKey.MODEL, model);
   }
 
   public get reasoningEffort(): ReasoningEffort {

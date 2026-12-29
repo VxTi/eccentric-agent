@@ -3,45 +3,43 @@ import {
   type ClientContext,
   type McpServer,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { type Agent, type SessionMcpServer } from '@eccentric-agent/core';
-import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-fixtures';
+import { type SessionMcpServer } from '@eccentric-agent/core';
 import {
-  MockAgent,
-  type MockAgentProps,
-} from '@eccentric-agent/core/__testutils__/mock-agent';
+  mockAgent,
+  mockAgentInstance,
+} from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 import { TEST_CWD, connectOverPipe, initializeV2 } from '../__testutils__';
 
-class RecordingAgent extends MockAgent {
-  readonly mcpServers?: SessionMcpServer[];
-  readonly loadCalls: SessionMcpServer[][] = [];
-
-  constructor(props: MockAgentProps & { mcpServers?: SessionMcpServer[] }) {
-    super(props);
-    this.mcpServers = props.mcpServers;
-  }
+/** What the factory saw and what the instance registry was asked to load. */
+interface RecordedAgent {
+  mcpServers?: SessionMcpServer[];
+  loadCalls: SessionMcpServer[][];
 }
 
 function makeHarness(): {
   acp: AcpV2;
   agent: ClientContext;
-  recorded: RecordingAgent[];
+  recorded: RecordedAgent[];
   close: () => void;
 } {
-  const recorded: RecordingAgent[] = [];
+  const recorded: RecordedAgent[] = [];
   const acp = new AcpV2({
     agentFactory: props => {
-      const mock = new RecordingAgent(props);
-      recorded.push(mock);
-      const instance = mockAgentInstance(mock as unknown as Agent, {
+      const recordedAgent: RecordedAgent = {
+        mcpServers: props.mcpServers,
+        loadCalls: [],
+      };
+      recorded.push(recordedAgent);
+      const instance = mockAgentInstance(mockAgent(props), {
         mcpServers: props.mcpServers,
       });
       // MCP loading lives on the instance registry now; record the extra
       // servers it is initialized with instead of spawning real processes.
       vi.spyOn(instance.mcpRegistry, 'initialize').mockImplementation(
         ({ extraServers }) => {
-          mock.loadCalls.push(extraServers ?? []);
+          recordedAgent.loadCalls.push(extraServers ?? []);
           return Promise.resolve({ failures: [] });
         }
       );
