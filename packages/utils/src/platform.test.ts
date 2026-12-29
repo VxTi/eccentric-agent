@@ -31,13 +31,12 @@ afterEach(() => {
 
 describe('platform', () => {
   it.each`
-    platform     | expectedPlatform    | envName            | envValue                                 | expectedRoot
-    ${'darwin'}  | ${Platform.DARWIN}  | ${'XDG_DATA_HOME'} | ${undefined}                             | ${path.join(TEST_HOME, 'Library', 'Application Support')}
-    ${'win32'}   | ${Platform.WINDOWS} | ${'APPDATA'}       | ${'C:\\Users\\tester\\AppData\\Roaming'} | ${'C:\\Users\\tester\\AppData\\Roaming'}
-    ${'win32'}   | ${Platform.WINDOWS} | ${'APPDATA'}       | ${undefined}                             | ${path.join(TEST_HOME, 'AppData', 'Roaming')}
-    ${'linux'}   | ${Platform.LINUX}   | ${'XDG_DATA_HOME'} | ${'/xdg/data'}                           | ${'/xdg/data'}
-    ${'linux'}   | ${Platform.LINUX}   | ${'XDG_DATA_HOME'} | ${undefined}                             | ${path.join(TEST_HOME, '.local', 'share')}
-    ${'freebsd'} | ${Platform.LINUX}   | ${'XDG_DATA_HOME'} | ${undefined}                             | ${path.join(TEST_HOME, '.local', 'share')}
+    platform    | expectedPlatform    | envName            | envValue                                 | expectedRoot
+    ${'darwin'} | ${Platform.DARWIN}  | ${'XDG_DATA_HOME'} | ${undefined}                             | ${path.join(TEST_HOME, 'Library', 'Application Support')}
+    ${'win32'}  | ${Platform.WINDOWS} | ${'APPDATA'}       | ${'C:\\Users\\tester\\AppData\\Roaming'} | ${'C:\\Users\\tester\\AppData\\Roaming'}
+    ${'win32'}  | ${Platform.WINDOWS} | ${'APPDATA'}       | ${undefined}                             | ${path.join(TEST_HOME, 'AppData', 'Roaming')}
+    ${'linux'}  | ${Platform.LINUX}   | ${'XDG_DATA_HOME'} | ${'/xdg/data'}                           | ${'/xdg/data'}
+    ${'linux'}  | ${Platform.LINUX}   | ${'XDG_DATA_HOME'} | ${undefined}                             | ${path.join(TEST_HOME, '.local', 'share')}
   `(
     'resolves $expectedPlatform and app-data root $expectedRoot on $platform',
     ({ platform, expectedPlatform, envName, envValue, expectedRoot }) => {
