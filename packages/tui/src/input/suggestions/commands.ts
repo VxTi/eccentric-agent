@@ -3,7 +3,6 @@ import {
   Command,
   CommandAvailability,
   getAgentCommands,
-  type Agent,
   type AgentInstance,
   ReasoningEffort,
   ConfigKey,
@@ -13,6 +12,7 @@ import {
   getModelCatalog,
   requestAppView,
   requestUserInput,
+  type Capabilities,
 } from '@eccentric-agent/core';
 import type { Suggestion } from './types';
 import { isNil } from '@vxti/typed';
@@ -28,16 +28,21 @@ function buildSkillDescription(skill: StatefulAgentSkill): string {
     : description;
 }
 
-export function getCommandSuggestions(agent: Agent): Suggestion[] {
+export function getCommandSuggestions(
+  capabilities: Capabilities
+): Suggestion[] {
   // Skills are built below with TUI-specific state (active marker, disabled
   // reason), so only the built-in commands come from core.
-  const builtIn: Suggestion[] = getAgentCommands(agent, CommandAvailability.TUI)
+  const builtIn: Suggestion[] = getAgentCommands(
+    capabilities,
+    CommandAvailability.TUI
+  )
     .filter(command => command.type === 'command')
     .map(command => ({
       value: command.name,
       description: command.description,
     }));
-  const skills: Suggestion[] = agent.skills.map(s => {
+  const skills: Suggestion[] = capabilities.skills.map(s => {
     const base = {
       value: s.name,
       description: buildSkillDescription(s),

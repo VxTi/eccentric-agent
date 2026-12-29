@@ -1,21 +1,21 @@
+import type { AgentSkill } from './skills/model';
 import { isEmptyArray } from '@vxti/typed';
 import { SignalEmitter } from '@eccentric-agent/utils';
 import { Agent, type AgentProps } from './agent';
 import { ConfigKey, HookType } from './agent-base';
-import { requestUserInput } from './events/emitters/user-input';
+import { requestUserInput } from './events';
 import { type ILogger, SessionLogger } from './logger';
 import { LspRegistry } from './lsp';
 import { McpRegistry, type SessionMcpServer } from './mcp';
 import { constructSystemPrompt } from './system-prompt';
-import type { SessionId } from './session/common';
-import { Session } from './session/session';
 import {
+  type SessionId,
   createSessionEventEmitter,
   type SessionEventEmitter,
-} from './session/session-event-emitter';
+} from './session';
+import { Session } from './session';
 import { makeToolSet } from './tools/core';
-import { toolRegistry } from './tools/registry';
-import type { ToolHostContext } from './tools/common';
+import { toolRegistry, type ToolHostContext } from './tools';
 
 export enum AgentInstanceEvent {
   MCP_SERVERS_LOADED = 'mcp-servers-loaded',
@@ -27,6 +27,10 @@ interface EventMap {
   [AgentInstanceEvent.MCP_SERVERS_LOADED]: [];
   [AgentInstanceEvent.MCP_LOAD_FAILURE]: [];
   [AgentInstanceEvent.LSP_SERVER_STATE_CHANGE]: [];
+}
+
+export interface Capabilities {
+  skills: AgentSkill[];
 }
 
 export interface AgentInstanceProps {
@@ -130,6 +134,10 @@ export class AgentInstance extends SignalEmitter<EventMap> {
     if (!succeeded) this.emit(AgentInstanceEvent.MCP_LOAD_FAILURE);
     this.emit(AgentInstanceEvent.MCP_SERVERS_LOADED);
     return succeeded;
+  }
+
+  public getCapabilities(): Capabilities {
+    return { skills: this.agent.skills };
   }
 }
 

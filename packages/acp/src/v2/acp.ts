@@ -110,7 +110,11 @@ export class AcpV2 implements AcpClient {
     });
     await setupSession(instance, {
       notifyCommands: () =>
-        notifyAvailableCommands(ctx.client, agent, sessionId),
+        notifyAvailableCommands(
+          ctx.client,
+          instance.getCapabilities(),
+          sessionId
+        ),
       // Config options are baseline in v2: always advertised and always
       // watched for changes.
       notifyConfigOptions: options =>
@@ -146,11 +150,13 @@ export class AcpV2 implements AcpClient {
       sessionId,
       'session/set_config_option'
     );
-    const lookup = this.engine.sessions.get(sessionId);
-    if (!lookup.hasValue()) {
+    const instanceLookup = this.engine.sessions.get(sessionId);
+    if (!instanceLookup.hasValue()) {
       throw v2.RequestError.sessionNotFound(sessionId);
     }
-    const { agent, logger } = lookup.value();
+    const instance = instanceLookup.value();
+    const { agent, logger } = instance;
+
     applyConfigOption(agent, ctx.params);
     logger.log('session/set_config_option', { configId: ctx.params.configId });
     return { configOptions: buildConfigOptions(agent) };
@@ -239,8 +245,9 @@ export class AcpV2 implements AcpClient {
     const sessionId = ctx.params.sessionId as SessionId;
     const options = this.getLifecycleOptions();
     rejectChildSession(options.childSessions, sessionId, 'session/resume');
-    const lookup = options.sessions.get(sessionId);
-    if (!lookup.hasValue()) {
+    const sessionLookup = options.sessions.get(sessionId);
+
+    if (!sessionLookup.hasValue()) {
       // Policy: an id this process does not hold is unknown. Nothing is
       // persisted — no transcript, no config snapshot — so a session cannot be
       // reconstructed after its connection (or the process) ended, and the
@@ -249,7 +256,8 @@ export class AcpV2 implements AcpClient {
       throw v2.RequestError.sessionNotFound(sessionId);
     }
 
-    const { agent, session, logger } = lookup.value();
+    const instance = sessionLookup.value();
+    const { agent, session, logger } = instance;
     const replayFrom = ctx.params.replayFrom;
     if (isNotNil(replayFrom) && replayFrom.type !== 'start') {
       // Unsupported cursors are rejected without replaying anything (v2
@@ -285,7 +293,7 @@ export class AcpV2 implements AcpClient {
     );
     return {
       configOptions: buildConfigOptions(agent),
-      availableCommands: toAvailableCommands(agent),
+      availableCommands: toAvailableCommands(instance.getCapabilities()),
     };
   }
 

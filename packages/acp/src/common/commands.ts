@@ -11,6 +11,7 @@ import {
   Command,
   type AgentInstance,
   type Agent,
+  type Capabilities,
 } from '@eccentric-agent/core';
 import {
   MessageType,
@@ -32,8 +33,8 @@ export interface AgentCommand {
  *  the agent-level commands shared with the TUI plus one command per
  *  toggleable skill. TUI-only commands stay out, since this front end has no
  *  handler for them. */
-export function toAgentCommands(agent: AbstractAgent): AgentCommand[] {
-  return getAgentCommands(agent, CommandAvailability.ACP).map(
+export function toAgentCommands(capabilities: Capabilities): AgentCommand[] {
+  return getAgentCommands(capabilities, CommandAvailability.ACP).map(
     ({ name, description }) => ({ name, description })
   );
 }

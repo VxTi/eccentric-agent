@@ -8,6 +8,7 @@ import { optional, type Optional } from '@eccentric-agent/utils';
  *  agent factory built — the pairing lives where it is created, so consumers
  *  pick the half they need instead of the session carrying an agent
  *  back-reference. */
+// TODO: Add local session loading
 export class SessionManager {
   private readonly _instances = new Map<SessionId, AgentInstance>();
   private readonly _agentInstanceFactory: AgentInstanceFactory;

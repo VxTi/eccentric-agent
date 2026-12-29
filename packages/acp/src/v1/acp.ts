@@ -159,7 +159,7 @@ export class AcpV1 implements AcpClient {
         update: {
           sessionUpdate: 'available_commands_update',
           // v1's `AvailableCommand` has no `type` discriminator.
-          availableCommands: toAgentCommands(agent),
+          availableCommands: toAgentCommands(instance.getCapabilities()),
         },
       });
     };
