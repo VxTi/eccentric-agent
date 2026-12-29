@@ -135,11 +135,7 @@ export class TurnRunner {
       pendingNotifications.add(notification);
       void notification
         .catch(error => {
-          logger.log(
-            'failed to deliver session/update to client',
-            'error',
-            error
-          );
+          logger.log('failed to deliver session/update to client', { error });
         })
         .finally(() => pendingNotifications.delete(notification));
       return notification;
@@ -196,6 +192,7 @@ export class TurnRunner {
     // snapshot precedes the first thought chunk too.
     forwardReasoning(
       agent,
+      logger,
       {
         sink,
         sessionId,
@@ -296,11 +293,9 @@ export class TurnRunner {
             );
           })
           .catch(error =>
-            logger.log(
-              'failed to emit INPUT_RESPONSE for an input request',
-              'error',
-              error
-            )
+            logger.log('failed to emit INPUT_RESPONSE for an input request', {
+              error,
+            })
           );
       },
       eventController.signal
@@ -334,9 +329,9 @@ export class TurnRunner {
         command.hasValue() &&
         isAdvertisedCommand(agent, command.value().name)
       ) {
-        const slash = command.value();
-        logger.log('slash command', 'name', slash.name);
-        await executeAgentCommand(agent, slash);
+        const slashCommand = command.value();
+        logger.log('slash command', { name: slashCommand.name });
+        await executeAgentCommand(agent, slashCommand);
       } else {
         await agent.submitMessage(
           prompt.text,
@@ -348,7 +343,7 @@ export class TurnRunner {
     } catch (error) {
       stopReason = AcpStopReason.ERROR;
       turnError = toTurnError(error);
-      logger.log('turn failed', 'error', turnError.message);
+      logger.log('turn failed', { error: turnError.message });
     } finally {
       // A turn with no forwarded activity never triggered the lead; a failed
       // lead write was already logged by `track`.
@@ -370,7 +365,7 @@ export class TurnRunner {
     removeOpenPlans(forwardState).forEach(removal => track(removal));
 
     // The idle snapshot ends the turn, before any queued prompt starts its own turn.
-    logger.log('session/prompt', 'stopReason', stopReason);
+    logger.log('session/prompt', { stopReason });
     const snapshot: SessionStateSnapshot = {
       state: 'idle',
       stopReason,

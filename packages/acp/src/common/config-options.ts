@@ -214,11 +214,7 @@ export function watchConfigOptions(
   const { agent, logger } = instance;
   const notify = (): void => {
     void Promise.resolve(send(toConfigOptions(agent))).catch(error =>
-      logger.log(
-        'failed to deliver config_option_update to client',
-        'error',
-        error
-      )
+      logger.log('failed to deliver config_option_update to client', { error })
     );
   };
 

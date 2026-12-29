@@ -17,7 +17,7 @@ import {
   toolRegistry,
   type StreamMessageDelta,
   type SessionId,
-  Logger,
+  type ILogger,
   type Agent,
 } from '@eccentric-agent/core';
 import {
@@ -399,6 +399,7 @@ export interface ReasoningForwardState {
  *  detach function. */
 export function forwardReasoning(
   agent: AbstractAgent,
+  logger: ILogger,
   state: ReasoningForwardState,
   signal: AbortSignal
 ): void {
@@ -409,11 +410,7 @@ export function forwardReasoning(
     if (text.length === 0) return;
     onActivity?.();
     sink.notifyThoughtChunk(sessionId, delta.id, text).catch(error => {
-      Logger.fromSession(sessionId).log(
-        'failed to deliver session/update to client',
-        'error',
-        error
-      );
+      logger.log('failed to deliver session/update to client', { error });
     });
   };
   agent.listen(AgentEvents.REASONING_DELTA, onReasoningDelta, signal);

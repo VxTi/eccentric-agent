@@ -3,7 +3,7 @@ import { SignalEmitter } from '@eccentric-agent/utils';
 import { Agent, type AgentProps } from './agent';
 import { ConfigKey, HookType } from './agent-base';
 import { requestUserInput } from './events/emitters/user-input';
-import { Logger } from './logger';
+import { type ILogger, SessionLogger } from './logger';
 import { LspRegistry } from './lsp';
 import { McpRegistry, type SessionMcpServer } from './mcp';
 import { constructSystemPrompt } from './system-prompt';
@@ -32,7 +32,7 @@ interface EventMap {
 export interface AgentInstanceProps {
   agent: Agent;
   session: Session;
-  logger: Logger;
+  logger: ILogger;
   /** Extra MCP servers scoped to this instance; never persisted to the
    *  user's config files. */
   mcpServers?: SessionMcpServer[];
@@ -45,7 +45,7 @@ export interface AgentInstanceProps {
 export class AgentInstance extends SignalEmitter<EventMap> {
   public readonly agent: Agent;
   public readonly session: Session;
-  public readonly logger: Logger;
+  public readonly logger: ILogger;
   public readonly lspRegistry: LspRegistry;
   public readonly mcpRegistry: McpRegistry;
 
@@ -174,7 +174,7 @@ export const createAgentInstance: AgentInstanceFactory = props => {
     sessionId: props.sessionId,
     lifetimeController: props.lifetimeController,
   });
-  const logger = Logger.fromSession(session.id);
+  const logger = new SessionLogger(session.id);
   const eventEmitter = createSessionEventEmitter(session.id);
   const agent = new Agent({ ...props, session, logger, eventEmitter });
 

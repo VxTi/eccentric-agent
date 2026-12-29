@@ -10,7 +10,7 @@ import {
   type UserInputRequest,
   CANCELLED_INPUT_RESULT,
   type SessionId,
-  Logger,
+  SessionLogger,
 } from '@eccentric-agent/core';
 import {
   isNil,
@@ -92,7 +92,7 @@ export async function answerInputRequest(
     return requestPermissionFromClient(client, sessionId, request, options);
   }
 
-  const logger = Logger.fromSession(sessionId);
+  const logger = new SessionLogger(sessionId);
 
   if (isNil(elicitation?.form)) {
     logger.log('input request not supported over ACP');
@@ -107,10 +107,10 @@ export async function answerInputRequest(
       // never answer cancelled work.
       { cancellationSignal, stopWaitingOnCancel: true }
     );
-    logger.log('elicitation/create', 'action', reply.action);
+    logger.log('elicitation/create', { action: reply.action });
     return toInputResponse(request, reply);
   } catch (error) {
-    logger.log('elicitation/create failed', 'error', error);
+    logger.log('elicitation/create failed', { error });
     return CANCELLED_INPUT_RESULT;
   }
 }
@@ -126,7 +126,7 @@ export async function requestPermissionFromClient(
 ): Promise<InputResponseOptions> {
   const { toolCallId, options: requestOptions } = request;
 
-  const logger = Logger.fromSession(sessionId);
+  const logger = new SessionLogger(sessionId);
 
   if (isNil(toolCallId)) {
     logger.log('input request not supported over ACP');
@@ -145,34 +145,25 @@ export async function requestPermissionFromClient(
       { cancellationSignal, stopWaitingOnCancel: true }
     );
     if (outcome.outcome !== 'selected') {
-      logger.log(
-        'session/request_permission',
-        'toolCallId',
+      logger.log('session/request_permission', {
         toolCallId,
-        'outcome',
-        outcome.outcome
-      );
+        outcome: outcome.outcome,
+      });
       return CANCELLED_INPUT_RESULT;
     }
-    logger.log(
-      'session/request_permission',
-      'toolCallId',
+    logger.log('session/request_permission', {
       toolCallId,
-      'outcome',
-      outcome.optionId
-    );
+      outcome: outcome.optionId,
+    });
     const selected = requestOptions.find(
       option => option.value === (outcome.optionId as ToolSelectionOption)
     );
     return isNil(selected) ? CANCELLED_INPUT_RESULT : [selected];
   } catch (error) {
-    logger.log(
-      'session/request_permission failed',
-      'toolCallId',
+    logger.log('session/request_permission failed', {
       toolCallId,
-      'error',
-      error
-    );
+      error,
+    });
     return CANCELLED_INPUT_RESULT;
   }
 }

@@ -2,7 +2,7 @@ import type { AcpClient } from '../common/acp-client';
 import {
   type AgentInstanceFactory,
   AgentMetadata,
-  Logger,
+  GlobalLogger,
   type SessionId,
 } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
@@ -67,15 +67,11 @@ export class AcpV2 implements AcpClient {
     const clientName = ctx.params.info.name;
     const elicitationCapability =
       ctx.params.capabilities?.elicitation ?? undefined;
-    Logger.global.log(
-      'initialize',
-      'client',
-      clientName,
-      'protocolVersion',
-      v2.PROTOCOL_VERSION,
-      'elicitationCapability',
-      elicitationCapability
-    );
+    GlobalLogger.log('initialize', {
+      client: clientName,
+      protocolVersion: v2.PROTOCOL_VERSION,
+      elicitationCapability,
+    });
     this.engine.captureElicitationCapability(elicitationCapability);
     return {
       protocolVersion: v2.PROTOCOL_VERSION,
@@ -97,32 +93,29 @@ export class AcpV2 implements AcpClient {
   protected async createSession(
     ctx: v2.AgentRequestContext<v2.NewSessionRequest>
   ): Promise<v2.NewSessionResponse> {
-    const mcpServers = ctx.params.mcpServers ?? [];
+    const { cwd, mcpServers = [] } = ctx.params;
     // Duplicate names, unadvertised transports (v1's `sse` included) and
     // relative stdio commands are rejected before any session is created.
     v2.assertSupportedMcpServers(mcpServers, MCP_CAPABILITIES);
     const instance = this.engine.sessions.create({
-      cwd: ctx.params.cwd,
+      cwd,
       mcpServers: toSessionMcpServers(mcpServers),
     });
     const { agent, session, logger } = instance;
-    logger.log(
-      'session/new',
-      'cwd',
-      ctx.params.cwd,
-      'sessionId',
-      session.id,
-      'mcpServers',
-      mcpServers.length
-    );
+    const sessionId = session.id;
+    logger.log('session/new', {
+      cwd,
+      sessionId,
+      mcpServers: mcpServers.length,
+    });
     await setupSession(instance, {
       notifyCommands: () =>
-        notifyAvailableCommands(ctx.client, agent, session.id),
+        notifyAvailableCommands(ctx.client, agent, sessionId),
       // Config options are baseline in v2: always advertised and always
       // watched for changes.
       notifyConfigOptions: options =>
         ctx.client.notify('session/update', {
-          sessionId: session.id,
+          sessionId,
           update: {
             sessionUpdate: 'config_option_update',
             configOptions: toV2ConfigOptions(options),
@@ -130,7 +123,7 @@ export class AcpV2 implements AcpClient {
         }),
       notifySessionInfo: title =>
         ctx.client.notify('session/update', {
-          sessionId: session.id,
+          sessionId,
           update: { sessionUpdate: 'session_info_update', title },
         }),
     });
@@ -138,7 +131,7 @@ export class AcpV2 implements AcpClient {
     // `session/new` response carry `availableCommands`, which replaces any
     // list from earlier updates, so no deferral past the response is needed.
     return {
-      sessionId: session.id,
+      sessionId,
       configOptions: buildConfigOptions(agent),
       availableCommands: toAvailableCommands(agent),
     };
@@ -159,7 +152,7 @@ export class AcpV2 implements AcpClient {
     }
     const { agent, logger } = lookup.value();
     applyConfigOption(agent, ctx.params);
-    logger.log('session/set_config_option', 'configId', ctx.params.configId);
+    logger.log('session/set_config_option', { configId: ctx.params.configId });
     return { configOptions: buildConfigOptions(agent) };
   }
 
@@ -195,7 +188,7 @@ export class AcpV2 implements AcpClient {
     const lookup = this.engine.sessions.get(sessionId);
     if (!lookup.hasValue()) return;
     const { logger, session } = lookup.value();
-    logger.log('session/cancel', 'sessionId', session.id);
+    logger.log('session/cancel', { sessionId: session.id });
     // Prompts received before the cancel but not yet inserted are answered
     // with `-32800` — the v2 `session/prompt` contract. A prompt arriving
     // after the cancel is not rejected: it is held until the cancelled work

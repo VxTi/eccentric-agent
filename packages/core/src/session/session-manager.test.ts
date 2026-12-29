@@ -6,7 +6,7 @@ import {
   createAgentInstance,
   type AgentInstanceFactory,
 } from '../agent-instance';
-import { Logger } from '../logger';
+import { SessionLogger } from '../logger';
 import { createSessionId, type SessionId } from './common';
 import { Session } from './session';
 import { SessionManager } from './session-manager';
@@ -22,7 +22,7 @@ function stubAgentFactory(): AgentInstanceFactory {
     return new AgentInstance({
       agent,
       session,
-      logger: Logger.fromSession(session.id),
+      logger: new SessionLogger(session.id),
     });
   };
 }

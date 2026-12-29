@@ -1,65 +1,80 @@
-import type { SessionId } from './session/common';
+import type { FilePath } from '@eccentric-agent/utils';
+import { isNil } from '@vxti/typed';
+import type { SessionId } from './session';
 import { appendFileSync } from 'node:fs';
 import {
   getApplicationLogFilePath,
   getSessionLogFilePath,
 } from './app-directory';
 
+type LogData = Record<PropertyKey, unknown>;
+
 export interface ILogger {
-  log(message: string, ...fields: ReadonlyArray<unknown>): void;
+  log(message: string, fields?: LogData): void;
 
-  debug(message: string, ...fields: ReadonlyArray<unknown>): void;
+  debug(message: string, fields?: LogData): void;
 }
 
-export class Logger implements ILogger {
-  private constructor(private readonly pathResolver: () => string) {}
+abstract class AbstractLogger implements ILogger {
+  // The path is resolved on every write so a directory deleted (or reset,
+  // in tests) after construction is re-created instead of failing forever.
+  protected constructor(private readonly resolveLogPath: () => FilePath) {}
 
-  public static global: ILogger = new Logger(getApplicationLogFilePath);
-
-  public static fromSession(sessionId: SessionId): Logger {
-    return new Logger(() => getSessionLogFilePath(sessionId));
+  public log(message: string, fields?: LogData) {
+    this.write(message, fields);
   }
 
-  public log(message: string, ...fields: ReadonlyArray<unknown>) {
-    write(this.pathResolver, message, fields);
-  }
-
-  public debug(message: string, ...fields: ReadonlyArray<unknown>) {
+  public debug(message: string, fields?: LogData) {
     if (process.env.NODE_ENV !== 'debug') return;
-    write(this.pathResolver, message, fields);
+    this.write(message, fields);
   }
-}
 
-function write(
-  resolveFilePath: () => string,
-  message: string,
-  fields: ReadonlyArray<unknown>
-): void {
-  try {
-    const line = `${formatLine(message, fields)}\n`;
+  private write(message: string, fields?: LogData) {
     try {
-      appendFileSync(resolveFilePath(), line);
+      const line = `${this.formatLine(message, fields)}\n`;
+      try {
+        appendFileSync(this.resolveLogPath(), line);
+      } catch {
+        process.stderr.write(line);
+      }
     } catch {
-      process.stderr.write(line);
+      // A logging failure must never take down the protocol loop.
     }
-  } catch {
-    // A logging failure must never take down the protocol loop.
+  }
+
+  private formatLine(message: string, fields?: LogData): string {
+    let line = `${new Date().toISOString()} ${message}`;
+    if (isNil(fields)) return line;
+
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) continue;
+      line += ` ${key}=${this.formatValue(value)}`;
+    }
+    return line;
+  }
+
+  private formatValue(value: unknown): string {
+    if (typeof value === 'string') return value;
+    // Errors stringify to `{}`; the message is the only useful part on one line.
+    if (value instanceof Error) return value.message;
+    return JSON.stringify(value);
   }
 }
 
-function formatLine(message: string, fields: ReadonlyArray<unknown>): string {
-  let line = `${new Date().toISOString()} ${message}`;
-  for (let index = 0; index < fields.length; index += 2) {
-    const value = fields[index + 1];
-    if (value === undefined) continue;
-    line += ` ${String(fields[index])}=${format(value)}`;
+export class SessionLogger extends AbstractLogger implements ILogger {
+  public constructor(sessionId: SessionId) {
+    super(() => getSessionLogFilePath(sessionId));
   }
-  return line;
 }
 
-function format(value: unknown): string {
-  if (typeof value === 'string') return value;
-  // Errors stringify to `{}`; the message is the only useful part on one line.
-  if (value instanceof Error) return value.message;
-  return JSON.stringify(value);
+export class GlobalLogger extends AbstractLogger implements ILogger {
+  private static instance = new GlobalLogger();
+
+  public constructor() {
+    super(getApplicationLogFilePath);
+  }
+
+  public static log = GlobalLogger.instance.log.bind(GlobalLogger.instance);
+
+  public static debug = GlobalLogger.instance.debug.bind(GlobalLogger.instance);
 }

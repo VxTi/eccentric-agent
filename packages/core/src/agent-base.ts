@@ -12,13 +12,13 @@ import {
   optional,
 } from '@eccentric-agent/utils';
 import { type MaybePromise, isEmptyArray, isNil, isNotNil } from '@vxti/typed';
-import { Logger } from './logger';
+import { type ILogger, SessionLogger } from './logger';
 import type { ModelDefinition } from './models';
-import type { Session } from './session/session';
 import {
-  createSessionEventEmitter,
+  type Session,
   type SessionEventEmitter,
-} from './session/session-event-emitter';
+  createSessionEventEmitter,
+} from './session';
 import type { StreamMessageDelta } from './stream-blocks';
 import { Notifier, type ReasoningText } from './events';
 import { TaskList } from './tasks';
@@ -181,7 +181,7 @@ export interface AbstractAgentProps {
   toolset?: ToolSet;
   hooks?: AgentHooks;
   gitIgnore?: Set<string>;
-  logger?: Logger;
+  logger?: ILogger;
   eventEmitter?: SessionEventEmitter;
 }
 
@@ -214,7 +214,7 @@ export abstract class AbstractAgent
 
   public readonly notifier: Notifier;
   public readonly eventEmitter: SessionEventEmitter;
-  public readonly logger: Logger;
+  public readonly logger: ILogger;
   public readonly session: Session;
   public readonly cwd: string;
 
@@ -232,7 +232,7 @@ export abstract class AbstractAgent
     this.session = session;
     this.eventEmitter =
       eventEmitter ?? createSessionEventEmitter(this.session.id);
-    this.logger = logger ?? Logger.fromSession(this.session.id);
+    this.logger = logger ?? new SessionLogger(this.session.id);
 
     this._memory = new AgentMemory(cwd);
     this._systemPrompt = systemPrompt;

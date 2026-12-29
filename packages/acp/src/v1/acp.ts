@@ -1,3 +1,4 @@
+import type { AsyncFn } from '@eccentric-agent/utils';
 import type { AcpClient } from '../common/acp-client';
 import { v1 } from '../acp';
 import {
@@ -5,7 +6,7 @@ import {
   type AgentInstance,
   AgentMetadata,
   type SessionId,
-  Logger,
+  GlobalLogger,
 } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
 import { AgentEngine } from '../common/agent-engine';
@@ -79,15 +80,11 @@ export class AcpV1 implements AcpClient {
     // the raw declaration is logged for live debugging instead of being
     // taken at face value beyond the normal gating.
     const { clientInfo, protocolVersion, clientCapabilities } = ctx.params;
-    Logger.global.log(
-      'initialize',
-      'client',
-      clientInfo,
-      'protocolVersion',
+    GlobalLogger.log('initialize', {
+      client: clientInfo,
       protocolVersion,
-      'clientCapabilities',
-      clientCapabilities
-    );
+      clientCapabilities,
+    });
     this.capabilities = clientCapabilities;
     this.engine.captureElicitationCapability(
       clientCapabilities?.elicitation ?? undefined
@@ -114,8 +111,8 @@ export class AcpV1 implements AcpClient {
   }
 
   protected registerHandlers(): void {
-    this.app.onConnect(connection => {
-      this.engine.attachConnection(connection, this);
+    this.app.onConnect(async connection => {
+      await this.engine.attachConnection(connection, this);
       connection.signal.addEventListener(
         'abort',
         () => {
@@ -140,26 +137,25 @@ export class AcpV1 implements AcpClient {
   protected async createSession(
     ctx: v1.AgentRequestContext<v1.NewSessionRequest>
   ): Promise<v1.NewSessionResponse> {
+    const { cwd, mcpServers } = ctx.params;
     const instance = this.engine.sessions.create({
-      cwd: ctx.params.cwd,
-      mcpServers: toSessionMcpServers(ctx.params.mcpServers),
+      cwd,
+      mcpServers: toSessionMcpServers(mcpServers),
     });
     const { agent, session, logger } = instance;
-    logger.log(
-      'session/new',
-      'cwd',
-      ctx.params.cwd,
-      'sessionId',
-      session.id,
-      'mcpServers',
-      ctx.params.mcpServers.length
-    );
+    const sessionId = session.id;
+
+    logger.log('session/new', {
+      cwd,
+      sessionId,
+      mcpServers: mcpServers.length,
+    });
     // The command notification is the version seam: v1's `session/new`
     // response has no `availableCommands` field, so the first list rides a
     // `session/update` notification instead.
-    const notifyCommands = async (): Promise<void> => {
+    const notifyCommands: AsyncFn = async () => {
       await ctx.client.notify('session/update', {
-        sessionId: session.id,
+        sessionId,
         update: {
           sessionUpdate: 'available_commands_update',
           // v1's `AvailableCommand` has no `type` discriminator.
@@ -167,12 +163,13 @@ export class AcpV1 implements AcpClient {
         },
       });
     };
+
     await setupSession(instance, {
       notifyCommands,
       notifyConfigOptions: hasConfigOptions(this.capabilities)
         ? options =>
             ctx.client.notify('session/update', {
-              sessionId: session.id,
+              sessionId,
               update: {
                 sessionUpdate: 'config_option_update',
                 configOptions: toV1ConfigOptions(options, this.capabilities),
@@ -181,14 +178,14 @@ export class AcpV1 implements AcpClient {
         : undefined,
       notifySessionInfo: title =>
         ctx.client.notify('session/update', {
-          sessionId: session.id,
+          sessionId,
           update: { sessionUpdate: 'session_info_update', title },
         }),
     });
     await notifyCommands();
 
     return {
-      sessionId: session.id,
+      sessionId,
       configOptions: toV1ConfigOptions(
         toConfigOptions(agent),
         this.capabilities
@@ -211,7 +208,7 @@ export class AcpV1 implements AcpClient {
     }
     const { agent, logger } = optInstance.value();
     applyConfigOption(agent, toNeutralConfigOptionRequest(ctx.params));
-    logger.log('session/set_config_option', 'configId', ctx.params.configId);
+    logger.log('session/set_config_option', { configId: ctx.params.configId });
     return {
       configOptions: toV1ConfigOptions(
         toConfigOptions(agent),
@@ -234,7 +231,7 @@ export class AcpV1 implements AcpClient {
     // Validation happens before the turn is queued, so a rejected prompt
     // leaves no half-initialised turn behind.
     const prompt = joinContentBlockText(ctx.params.prompt);
-    logger.log('session/prompt', 'blocks', ctx.params.prompt.length);
+    logger.log('session/prompt', { blocks: ctx.params.prompt.length });
     const outcome = await session.enqueueTurn(turn =>
       this.runTurn(instance, ctx, turn, prompt)
     );
@@ -283,7 +280,7 @@ export class AcpV1 implements AcpClient {
     if (this.engine.childSessions.isChildSession(sessionId)) {
       // Children advertise no `capabilities.cancel`, so the cancel is ignored
       // rather than disturbing the parent's work.
-      Logger.global.log('session/cancel ignored for a child session');
+      GlobalLogger.log('session/cancel ignored for a child session');
       return;
     }
     const lookup = this.engine.sessions.get(sessionId);

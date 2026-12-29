@@ -54,11 +54,9 @@ export function watchSkillCommands(
   ] as const;
   const onSkillChange: Fn = () => {
     void send().catch(error =>
-      logger.log(
-        'failed to deliver available_commands_update to client',
-        'error',
-        error
-      )
+      logger.log('failed to deliver available_commands_update to client', {
+        error,
+      })
     );
   };
 

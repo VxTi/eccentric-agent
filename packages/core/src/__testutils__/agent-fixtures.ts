@@ -7,7 +7,7 @@ import type {
 import { AgentInstance, type AgentInstanceProps } from '../agent-instance';
 import { Agent } from '../agent';
 import { AbstractAgent } from '../agent-base';
-import { Logger } from '../logger';
+import { SessionLogger } from '../logger';
 import { Modality, type ModelDefinition } from '../models/types';
 import { Session } from '../session';
 import { type AgentSkill, SkillInclusion } from '../skills/model';
@@ -58,7 +58,7 @@ export function mockAgentInstance(
   return new AgentInstance({
     agent,
     session: agent.session,
-    logger: Logger.fromSession(agent.session.id),
+    logger: new SessionLogger(agent.session.id),
     ...updates,
   });
 }

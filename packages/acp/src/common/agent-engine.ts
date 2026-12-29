@@ -1,14 +1,14 @@
-import type { Closable, Fn } from '@eccentric-agent/utils';
+import type { AsyncFn, Closable, Fn } from '@eccentric-agent/utils';
 import type { AcpClient } from './acp-client';
-import { ChildSessionRegistry } from './sub-agents/child-session-registry';
 import type { ElicitationCapability } from './types';
+import { ChildSessionRegistry } from './sub-agents';
 import {
   createAgentInstance,
   SessionManager,
   type Session,
   type AgentInstanceFactory,
-  Logger,
   type SessionId,
+  GlobalLogger,
 } from '@eccentric-agent/core';
 import { isNotNil, type Nullable } from '@vxti/typed';
 import { SessionPromptRegistry } from './prompt-registry';
@@ -72,7 +72,7 @@ export class AgentEngine {
   }
 
   private refuseConnection(connection: EngineConnection): void {
-    Logger.global.log(
+    GlobalLogger.log(
       'connection refused: this agent serves a single client connection'
     );
     connection.close(
@@ -87,7 +87,7 @@ export class AgentEngine {
     this.activeConnection = { connection, adapter };
     this._elicitationCapability = undefined;
     this.childSessions.clear();
-    const onConnectionAbort = async (): Promise<void> => {
+    const onConnectionAbort: AsyncFn = async () => {
       await this.sessions.terminateAllSessions();
       this.activeConnection = undefined;
       this._elicitationCapability = undefined;

@@ -1,13 +1,13 @@
 import type { SessionPromptRegistry } from './prompt-registry';
-import { ChildSessionRegistry }       from './sub-agents/child-session-registry';
+import type { ChildSessionRegistry } from './sub-agents';
 import { v2 } from '../acp';
 import {
   AgentEvents,
   AgentInstanceEvent,
   type AgentInstance,
-  Logger,
   type SessionId,
   type SessionManager,
+  GlobalLogger,
 } from '@eccentric-agent/core';
 import { isNil } from '@vxti/typed';
 import { type ConfigOption, watchConfigOptions } from './config-options';
@@ -53,14 +53,14 @@ export async function setupSession(
   instance.listen(
     AgentInstanceEvent.MCP_LOAD_FAILURE,
     () => {
-      logger.log('session/new', 'one or more mcp servers failed to start');
+      logger.log('session/new one or more mcp servers failed to start');
     },
     signal
   );
   agent.listen(
     AgentEvents.SKILL_LOAD_FAILED,
     () => {
-      logger.log('session/new', 'skill discovery failed');
+      logger.log('session/new skill discovery failed');
     },
     signal
   );
@@ -75,13 +75,11 @@ export async function setupSession(
   agent.listen(
     AgentEvents.CONVERSATION_SUMMARY,
     title => {
-      notifySessionInfo(title).catch(error =>
-        logger.log(
-          'failed to deliver session_info_update to client',
-          'error',
-          error
-        )
-      );
+      notifySessionInfo(title).catch(error => {
+        logger.log('failed to deliver session_info_update to client', {
+          error,
+        });
+      });
     },
     signal
   );
@@ -140,7 +138,7 @@ export function listSessions(
     .list()
     .filter(({ agent }) => isNil(cwd) || agent.cwd === cwd)
     .map(toSessionInfo);
-  Logger.global.log('session/list', 'sessions', sessions.length);
+  GlobalLogger.log('session/list', { sessions: sessions.length });
   return { sessions };
 }
 
