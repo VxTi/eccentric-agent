@@ -228,10 +228,10 @@ export class Agent extends AbstractAgent {
         onStepEnd: ({ response, usage }) => {
           const { inputTokens, outputTokens } = usage;
 
-          if (isNil(inputTokens) && isNil(outputTokens)) return;
+          finishedStepMessages.push(...response.messages);
+          if (isNil(inputTokens) && isNil(outputTokens)) return; // No empty events
 
           this.eventEmitter.emitContextUsage({ inputTokens, outputTokens });
-          finishedStepMessages.push(...response.messages);
         },
         onStepStart: () => {},
         stopWhen: isLoopFinished(),
@@ -311,14 +311,19 @@ export class Agent extends AbstractAgent {
       return;
     }
 
-    this._conversationSummaryController = new AbortController();
+    const controller = new AbortController();
+    this._conversationSummaryController = controller;
     const summary = await generateConversationSummary(
       this._context.messages,
-      this._conversationSummaryController.signal
+      controller.signal
     ).catch(() => {
       this.logger.log('Failed to generate conversation summary');
       return prompt.trim();
     });
+
+    // `clear()` aborts and drops the controller; a generation superseded that
+    // way must not resurrect a summary the user removed.
+    if (this._conversationSummaryController !== controller) return;
 
     if (!isNonEmptyString(summary, true)) return;
 

@@ -15,13 +15,16 @@ import {
   testAgent,
   makeSkillResponse,
   mockAgentInstance,
+  mockModelDefinition,
 } from './__testutils__/agent-fixtures';
 import { type Agent } from './agent';
 import {
   AgentEvents,
-  type AbstractAgent,
+  type AgentConfigMap,
+  ConfigKey,
   HookType,
   StatusFlag,
+  type IAgent,
 } from './agent-base';
 import { AgentInstanceEvent } from './agent-instance';
 import type { ContextStore } from './context-store';
@@ -94,7 +97,7 @@ type SkillDeliveryInternals = {
   updateSkillsInContext: () => void;
 };
 
-function skillDeliveryOf(agent: AbstractAgent): SkillDeliveryInternals {
+function skillDeliveryOf(agent: IAgent): SkillDeliveryInternals {
   return agent as unknown as SkillDeliveryInternals;
 }
 
@@ -186,6 +189,25 @@ describe('Agent.compact', () => {
     await agent.compact();
 
     expect(deltas.some(msg => msg.content?.includes('summarized'))).toBe(true);
+  });
+});
+
+describe('AgentBase.set model', () => {
+  it('stores the model and emits a single config-change for it', () => {
+    const agent = testAgent();
+    const model = mockModelDefinition({
+      id: 'second-model',
+      label: 'Second Model',
+    });
+    const changes: { key: ConfigKey; value: AgentConfigMap[ConfigKey] }[] = [];
+    agent.on(AgentEvents.CONFIG_CHANGE, (key, value) =>
+      changes.push({ key, value })
+    );
+
+    agent.model = model;
+
+    expect(changes).toEqual([{ key: ConfigKey.MODEL, value: model }]);
+    expect(agent.model).toBe(model);
   });
 });
 

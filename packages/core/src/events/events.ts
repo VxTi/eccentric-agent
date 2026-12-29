@@ -260,14 +260,21 @@ export function eventOn<TEventName extends EventName>(
   handler: (event: EventRegistry[TEventName]) => any,
   signal?: AbortSignal
 ): EventCleanupFn {
+  // An already-aborted signal never fires `abort`, so subscribing here would
+  // leave the handler attached with no way to remove it through any path.
+  if (signal?.aborted) return toDisposable(() => {});
+
   subscribeEvent(name, handler);
 
-  signal?.addEventListener('abort', () => unsubscribeEvent(name, handler));
-
-  return toDisposable(() => {
-    if (signal?.aborted) return;
+  const teardown = (): void => {
+    // Unregister from the signal too, so a manual cleanup before any abort
+    // does not keep the closure (and with it the handler) alive forever.
+    signal?.removeEventListener('abort', teardown);
     unsubscribeEvent(name, handler);
-  });
+  };
+  signal?.addEventListener('abort', teardown);
+
+  return toDisposable(teardown);
 }
 
 export function emitEvent<TEventName extends EventName>(

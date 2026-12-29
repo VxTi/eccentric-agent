@@ -13,8 +13,17 @@ export class SignalEmitter<
     listener: Fn<TEventMap[K], any>,
     signal?: AbortSignal
   ): DisposableFn {
+    // An already-aborted signal never fires `abort`, so subscribing here
+    // would leak the listener with no way to detach it.
+    if (signal?.aborted) return toDisposable(() => {});
+
     this.on(event, listener as Fn);
-    const detach: Fn = () => this.off(event, listener as Fn);
+    const detach: Fn = () => {
+      // Keep the abort listener from holding this emitter and listener alive
+      // when the subscription is torn down by hand instead of by abort.
+      signal?.removeEventListener('abort', detach);
+      this.off(event, listener as Fn);
+    };
     signal?.addEventListener('abort', detach, { once: true });
     return toDisposable(detach);
   }

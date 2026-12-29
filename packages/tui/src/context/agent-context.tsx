@@ -63,9 +63,11 @@ export function AgentProvider({
     agent.messageQueue.remaining()
   );
 
-  // Integrate the store's agent with the UI: mirror its events into React /
-  // Redux and kick off skill and MCP discovery. The agent itself is owned by
-  // the store, so this provider never creates or replaces it.
+  // Integrate the store's agent with the UI: subscribe to its events and the
+  // process-global event bus, mirroring them into React / Redux. All
+  // subscriptions share one AbortController so unmounting tears them down
+  // together. The agent itself is owned by the store, so this provider never
+  // creates or replaces it.
   useEffect(() => {
     const controller = new AbortController();
 

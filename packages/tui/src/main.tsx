@@ -53,8 +53,6 @@ async function main(): Promise<void> {
     gitIgnore,
   });
 
-  await instance.initialize();
-
   appLifetimeController.signal.addEventListener('abort', () => {
     void exitGracefully(sessionManager);
   });
@@ -85,6 +83,17 @@ async function main(): Promise<void> {
       alternateScreen: true,
     }
   );
+
+  // Render first, bring the instance up in the background: initialize() awaits
+  // skills, memories, LSP and MCP loading (MCP connect timeout is 30s) and
+  // would otherwise hold back the first paint. The agent's LOADING_* status
+  // flags, set as each load starts, drive the UI's loading indicators instead.
+  // initialize() reports load failures itself; the catch only logs unexpected
+  // rejections so the fire-and-forget call cannot turn them into unhandled
+  // promise rejections.
+  void instance.initialize().catch(err => {
+    console.trace(`Startup failed: \n${chalk.red(String(err))}\n`);
+  });
 
   // Written after `render()` so it lands behind Ink's own setup escapes
   // (alternate-screen entry and the kitty keyboard push), keeping this mode

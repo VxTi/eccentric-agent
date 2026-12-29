@@ -1,6 +1,6 @@
 import type { AgentSkill } from './skills/model';
-import { isEmptyArray } from '@vxti/typed';
-import { SignalEmitter } from '@eccentric-agent/utils';
+import { isEmptyArray, isNonEmptyArray } from '@vxti/typed';
+import { MessageType, SignalEmitter } from '@eccentric-agent/utils';
 import { Agent, type AgentProps } from './agent';
 import { ConfigKey, HookType } from './agent-base';
 import { requestUserInput } from './events';
@@ -54,7 +54,7 @@ export class AgentInstance extends SignalEmitter<EventMap> {
   public readonly mcpRegistry: McpRegistry;
 
   private readonly _mcpServers: SessionMcpServer[];
-  private _stopped = false;
+  private _stopPromise?: Promise<void>;
 
   public constructor({
     agent,
@@ -92,9 +92,16 @@ export class AgentInstance extends SignalEmitter<EventMap> {
     ]);
   }
 
-  public async stop(): Promise<void> {
-    if (this._stopped) return;
-    this._stopped = true;
+  /** Stops the instance's child processes. A stopped flag would let a second
+   *  caller return while the first teardown is still in flight (the abort
+   *  listener racing an awaited `stop()`), so the in-flight promise is shared:
+   *  every caller awaits the same, actual completion. */
+  public stop(): Promise<void> {
+    this._stopPromise ??= this.teardown();
+    return this._stopPromise;
+  }
+
+  private async teardown(): Promise<void> {
     await Promise.all([this.lspRegistry.close(), this.mcpRegistry.stop()]);
   }
 
@@ -128,6 +135,22 @@ export class AgentInstance extends SignalEmitter<EventMap> {
       eventEmitter: this.agent.eventEmitter,
       extraServers: this._mcpServers,
     });
+
+    // The user-facing notice discovery used to emit: one generic message
+    // listing every server that failed to load, so a broken config is visible
+    // in the conversation, not only in the log file.
+    if (isNonEmptyArray(failures)) {
+      this.agent.eventEmitter.emitMessage({
+        type: MessageType.GENERIC,
+        failure: true,
+        content: `Failed to initialize the following MCPs:\n${failures
+          .map(
+            ({ name, reason, sourcePath }) =>
+              `- ${name}: ${reason} (${sourcePath})`
+          )
+          .join('\n')}`,
+      });
+    }
 
     const succeeded = isEmptyArray(failures);
     this.agent.reportMcpLoadResult(succeeded);

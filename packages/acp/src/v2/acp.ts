@@ -211,8 +211,14 @@ export class AcpV2 implements IAcpClient {
   }
 
   protected registerHandlers(): void {
+    // `onConnect` discards the handler's promise: an attach failure would go
+    // unhandled (v1 awaits it), so it is surfaced through the global log.
     this.app.onConnect(connection =>
-      this.engine.attachConnection(connection, this)
+      this.engine
+        .attachConnection(connection, this)
+        .catch(error =>
+          GlobalLogger.log('failed to attach connection', { error })
+        )
     );
     this.app.onRequest('initialize', ctx => this.initialize(ctx));
     this.app.onRequest('session/new', async ctx => this.createSession(ctx));

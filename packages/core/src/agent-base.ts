@@ -317,7 +317,6 @@ export abstract class AbstractAgent
   }
 
   public set model(model: ModelDefinition) {
-    this._config.model = model;
     this.setConfigValue(ConfigKey.MODEL, model);
   }
 

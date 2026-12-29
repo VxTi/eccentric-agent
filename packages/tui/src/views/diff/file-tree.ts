@@ -1,4 +1,4 @@
-import { isNotNil } from '@vxti/typed';
+import { isNonEmptyArray, isNotNil } from '@vxti/typed';
 
 const LAST_CONNECTOR = '└ ';
 const SIBLING_CONNECTOR = '├ ';
@@ -49,6 +49,17 @@ export function makeFileTreeRows(files: { filePath: string }[]): TreeRow[] {
           prefix,
           fileIndex: child.fileIndex,
         });
+
+        // A changed path can also be an ancestor of another changed path
+        // (e.g. `src` and `src/x.ts`); the file row stands in for the
+        // directory row, so its children must still be rendered or they
+        // would vanish from the sidebar.
+        if (isNonEmptyArray(child.children)) {
+          walk(
+            child,
+            descendantsPrefix + (isLast ? LAST_INDENT : CONTINUED_INDENT)
+          );
+        }
         return;
       }
 

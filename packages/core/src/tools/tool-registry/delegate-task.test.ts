@@ -19,7 +19,7 @@ import { delegateTask } from './delegate-task';
 // The deferred-task record is emitted on the process-wide bus through the
 // session emitter, so the tests observe it with a bus listener.
 const emitted: AgentMessagePayload[] = [];
-let detachEmissions: () => void;
+let cleanups = new DisposableStack();
 
 /** One recorded `SubAgent` construction, in arrival order. */
 interface SubAgentCall {
@@ -40,14 +40,6 @@ interface MockSubAgentOptions {
   onStatusChange: ((report: string) => void) | undefined;
 }
 
-/**
- * Recording state for the mocked `SubAgent`: every construction is appended
- * to `calls`, its options are kept under its goal, and each pending agent
- * registers its resolver in `resolvers` so a test decides when (and whether)
- * it completes. Created with `vi.hoisted` because `vi.mock` factories are
- * hoisted above top-level declarations and run during the import phase,
- * before this file's own statements execute.
- */
 const subAgentMock: {
   calls: SubAgentCall[];
   options: Map<string, MockSubAgentOptions>;
@@ -58,9 +50,6 @@ const subAgentMock: {
   resolvers: new Map(),
 }));
 
-// Control SubAgent from the test: record each construction and hand back a
-// resolver so a test decides when (and whether) an agent succeeds. Mocking it
-// also keeps the real inference/model chain out of these tests.
 vi.mock('../../sub-agent', () => ({
   SubAgent: class {
     private options: MockSubAgentOptions;
@@ -167,13 +156,14 @@ beforeEach(() => {
   subAgentMock.options.clear();
   subAgentMock.resolvers.clear();
   emitted.length = 0;
-  detachEmissions = eventOn(EventName.AGENT_MESSAGE, event =>
-    emitted.push(event.detail)
+  cleanups.use(
+    eventOn(EventName.AGENT_MESSAGE, event => emitted.push(event.detail))
   );
 });
 
 afterEach(() => {
-  detachEmissions();
+  cleanups.dispose();
+  cleanups = new DisposableStack();
 });
 
 describe('delegate_task scheduler', () => {

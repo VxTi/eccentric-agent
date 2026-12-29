@@ -32,6 +32,24 @@ afterEach(() => {
   generateTextMock.mockReset();
 });
 
+function createDeferredTitle(): {
+  promise: Promise<{ title: string }>;
+  resolve: (title: string) => void;
+  reject: (error: Error) => void;
+} {
+  let resolveTitle!: (value: { title: string }) => void;
+  let rejectTitle!: (error: Error) => void;
+  const promise = new Promise<{ title: string }>((resolve, reject) => {
+    resolveTitle = resolve;
+    rejectTitle = reject;
+  });
+  return {
+    promise,
+    resolve: title => resolveTitle({ title }),
+    reject: rejectTitle,
+  };
+}
+
 describe('Agent conversation summary', () => {
   it('emits CONVERSATION_SUMMARY with the generated title after the first successful turn', async () => {
     generateTextMock.mockResolvedValue({ title: 'Fix the flaky login test' });
@@ -117,6 +135,48 @@ describe('Agent conversation summary', () => {
     });
 
     expect(generateTextMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not resurrect a cleared summary when in-flight generation settles', async () => {
+    const title = createDeferredTitle();
+    generateTextMock.mockReturnValue(title.promise);
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
+    const agent = createAgent();
+    const titles: string[] = [];
+    agent.on(AgentEvents.CONVERSATION_SUMMARY, summary => titles.push(summary));
+
+    await agent.submitMessage(
+      'Please investigate the parser regression and document the fix in the changelog'
+    );
+    await vi.waitFor(() => expect(generateTextMock).toHaveBeenCalled());
+
+    agent.clear();
+    title.resolve('Stale title');
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect.assert(!agent.conversationSummary.hasValue());
+    expect(titles).toEqual([]);
+  });
+
+  it('does not fall back to the cleared prompt when in-flight generation fails after clear()', async () => {
+    const title = createDeferredTitle();
+    generateTextMock.mockReturnValue(title.promise);
+    streamTextMock.mockImplementation(() => mockSuccessfulStream());
+    const agent = createAgent();
+    const titles: string[] = [];
+    agent.on(AgentEvents.CONVERSATION_SUMMARY, summary => titles.push(summary));
+
+    await agent.submitMessage(
+      'Please investigate the parser regression and document the fix in the changelog'
+    );
+    await vi.waitFor(() => expect(generateTextMock).toHaveBeenCalled());
+
+    agent.clear();
+    title.reject(new Error('title model down'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect.assert(!agent.conversationSummary.hasValue());
+    expect(titles).toEqual([]);
   });
 
   it.each`

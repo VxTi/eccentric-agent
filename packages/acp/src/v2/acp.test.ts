@@ -7,6 +7,7 @@ import {
 import {
   AgentEvents,
   getApplicationLogFilePath,
+  GlobalLogger,
   getSessionLogFilePath,
   ReasoningEffort,
   SkillInclusion,
@@ -25,6 +26,8 @@ import {
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { mockFs } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
+import { v2 } from '../acp';
+import { AgentEngine } from '../common/agent-engine';
 import { describe, expect, it, vi } from 'vitest';
 import packageManifest from '../../package.json';
 import { AcpV2 } from './acp';
@@ -1347,5 +1350,28 @@ describe('ACP.close', () => {
     const acp = new AcpV2();
 
     expect(() => acp.close()).not.toThrow();
+  });
+});
+
+describe('ACP.onConnect', () => {
+  it('logs a failed attach instead of leaking an unhandled rejection', async () => {
+    class FailingAttachEngine extends AgentEngine {
+      public override attachConnection(): Promise<void> {
+        return Promise.reject(new Error('attach failed'));
+      }
+    }
+    const acp = new AcpV2({ engine: new FailingAttachEngine() });
+    const clientApp = v2.client({ name: 'test-client' });
+    const globalLog = vi
+      .spyOn(GlobalLogger, 'log')
+      .mockImplementation(() => {});
+
+    connectOverPipe(acp, clientApp);
+
+    await vi.waitFor(() =>
+      expect(globalLog).toHaveBeenCalledWith('failed to attach connection', {
+        error: expect.anything(),
+      })
+    );
   });
 });

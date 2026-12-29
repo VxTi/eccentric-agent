@@ -236,6 +236,56 @@ describe('SessionManager.teardown', () => {
   });
 });
 
+describe('SessionManager.teardown failures', () => {
+  it('clears the registry and resolves even when one teardown fails', async () => {
+    const firstSessionId = createSessionId();
+    const secondSessionId = createSessionId();
+    const manager = new SessionManager(stubAgentFactory());
+    const failing = manager.create({
+      sessionId: firstSessionId,
+      cwd: TEST_CWD,
+    });
+    const succeeding = manager.create({
+      sessionId: secondSessionId,
+      cwd: TEST_CWD,
+    });
+    vi.spyOn(failing, 'stop').mockRejectedValue(
+      new Error('mcp registry stop failed')
+    );
+    const failingLog = vi
+      .spyOn(failing.logger, 'log')
+      .mockImplementation(() => {});
+
+    await expect(manager.terminateAllSessions()).resolves.toBeUndefined();
+
+    expect(failing.session.lifetimeController.signal.aborted).toBe(true);
+    expect(succeeding.session.lifetimeController.signal.aborted).toBe(true);
+    expect(manager.get(firstSessionId).hasValue()).toBe(false);
+    expect(manager.get(secondSessionId).hasValue()).toBe(false);
+    expect(failingLog).toHaveBeenCalledWith('failed to stop session', {
+      error: expect.anything(),
+    });
+  });
+
+  it('drops a failing teardown from the registry and resolves', async () => {
+    const manager = new SessionManager(stubAgentFactory());
+    const instance = manager.create({ cwd: TEST_CWD });
+    vi.spyOn(instance, 'stop').mockRejectedValue(new Error('lsp close failed'));
+    const instanceLog = vi
+      .spyOn(instance.logger, 'log')
+      .mockImplementation(() => {});
+
+    await expect(
+      manager.terminateSession(instance.session.id)
+    ).resolves.toBeUndefined();
+
+    expect(manager.get(instance.session.id).hasValue()).toBe(false);
+    expect(instanceLog).toHaveBeenCalledWith('failed to stop session', {
+      error: expect.anything(),
+    });
+  });
+});
+
 describe('Session.hasPendingTurns', () => {
   it('reports whether a turn is queued or running', async () => {
     const { session } = new SessionManager(stubAgentFactory()).create({

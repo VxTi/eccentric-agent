@@ -122,11 +122,12 @@ describe('getGitInfo', () => {
 });
 
 describe('getTrackedFiles', () => {
-  // `:(top)` pins the pathspecs to the repository root and `--full-name`
-  // makes the output repo-relative, so the query behaves identically no
-  // matter which subdirectory of the repo it runs from.
+  // `:(top,literal)` pins the pathspecs to the repository root and treats
+  // every path as a literal (never a glob), and `--full-name` makes the
+  // output repo-relative, so the query behaves identically no matter which
+  // subdirectory of the repo it runs from.
   const lsFilesCommand =
-    "git ls-files --full-name -- ':(top)src/a.ts' ':(top)src/b.ts'";
+    "git ls-files --full-name -- ':(top,literal)src/a.ts' ':(top,literal)src/b.ts'";
 
   it('matches repo-root-relative paths regardless of the run directory', async () => {
     respondWith({ [lsFilesCommand]: 'src/a.ts\nsrc/b.ts\nsrc/b.ts\n\n' });
@@ -141,9 +142,31 @@ describe('getTrackedFiles', () => {
     );
   });
 
+  it.each`
+    path                    | expectedPathspec
+    ${'src/[abc].ts'}       | ${':(top,literal)src/[abc].ts'}
+    ${'src/*.md'}           | ${':(top,literal)src/*.md'}
+    ${'src/a?b.md'}         | ${':(top,literal)src/a?b.md'}
+    ${'src/**/test-[1].md'} | ${':(top,literal)src/**/test-[1].md'}
+  `(
+    'passes $path as a literal pathspec instead of a glob',
+    async ({ path, expectedPathspec }) => {
+      const command = `git ls-files --full-name -- '${expectedPathspec}'`;
+      respondWith({ [command]: '' });
+
+      await getTrackedFiles('/repo', [path]);
+
+      expect(execMock).toHaveBeenCalledWith(
+        command,
+        expect.anything(),
+        expect.any(Function)
+      );
+    }
+  );
+
   it('quotes pathspecs so paths with spaces or apostrophes survive the shell', async () => {
     const quoted =
-      "git ls-files --full-name -- ':(top)src/my file.ts' ':(top)src/it'\\''s.ts'";
+      "git ls-files --full-name -- ':(top,literal)src/my file.ts' ':(top,literal)src/it'\\''s.ts'";
     respondWith({ [quoted]: 'src/my file.ts\n' });
 
     const result = await getTrackedFiles('/repo', [

@@ -1,7 +1,7 @@
 import type { NonEmptyArray } from '@vxti/typed';
 import type { Fn } from './types';
+import type { DisposableFn } from './disposable';
 import { SignalEmitter } from './signal-emitter';
-import { type DisposableFn } from './disposable';
 
 interface BitSetEventMap<T extends number> {
   'flag-change': [T];

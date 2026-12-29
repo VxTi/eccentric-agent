@@ -88,7 +88,15 @@ export class AgentEngine {
     this._elicitationCapability = undefined;
     this.childSessions.clear();
     const onConnectionAbort: AsyncFn = async () => {
-      await this.sessionManager.terminateAllSessions();
+      // `addEventListener` drops this handler's promise: a teardown failure
+      // would go unhandled, so it is surfaced through the global log instead.
+      try {
+        await this.sessionManager.terminateAllSessions();
+      } catch (error) {
+        GlobalLogger.log('failed to tear down sessions on connection abort', {
+          error,
+        });
+      }
       this.activeConnection = undefined;
       this._elicitationCapability = undefined;
       this.childSessions.clear();
