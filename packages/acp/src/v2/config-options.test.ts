@@ -3,7 +3,7 @@ import {
   type ClientContext,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import { DEFAULT_MODEL, getModelCatalog } from '@eccentric-agent/core';
+import { DEFAULT_MODEL, EnvKey, getModelCatalog } from '@eccentric-agent/core';
 import { mockSuccessfulStream } from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
@@ -23,6 +23,13 @@ vi.mock('ai', async importOriginal => {
 });
 
 const modelMock = { model: DEFAULT_MODEL };
+
+// Optional providers add catalog entries keyed to shell env vars; the exact
+// option list below assumes the base catalog only.
+beforeEach(() => {
+  vi.stubEnv(EnvKey.TENSORX_API_KEY, undefined);
+  vi.stubEnv(EnvKey.LOCAL_LLM_HOST, undefined);
+});
 
 function configOptionUpdatesOf(updates: UpdateSessionNotification[]) {
   return updates

@@ -1,6 +1,7 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { isNil } from '@vxti/typed';
 import { type Optional, wrapOptional } from '@eccentric-agent/utils';
+import { EnvKey } from '../../constants';
 import { Modality, type ModelDefinition } from '../types';
 
 // Local servers expose wildly varying context windows; this is a safe
@@ -9,7 +10,7 @@ const DEFAULT_LOCAL_LLM_CONTEXT_WINDOW = 1 << 16; // 65_536
 
 export function getLocallyHostedModel(): Optional<ModelDefinition> {
   return wrapOptional(() => {
-    const host = process.env.LOCAL_LLM_HOST;
+    const host = process.env[EnvKey.LOCAL_LLM_HOST];
     if (isNil(host)) return undefined;
 
     const provider = createOpenAICompatible({

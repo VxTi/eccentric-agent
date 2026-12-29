@@ -134,3 +134,8 @@ export const AgentMetadata = {
   NAME: 'eccentric-agent',
   VERSION: packageManifest.version,
 };
+
+export const enum EnvKey {
+  TENSORX_API_KEY = 'TENSORX_API_KEY',
+  LOCAL_LLM_HOST = 'LOCAL_LLM_HOST',
+}

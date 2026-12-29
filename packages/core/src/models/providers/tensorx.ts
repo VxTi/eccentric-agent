@@ -4,11 +4,12 @@ import {
 } from '@ai-sdk/openai-compatible';
 import { isNil } from '@vxti/typed';
 import { type Optional, wrapOptional } from '@eccentric-agent/utils';
+import { EnvKey } from '../../constants';
 import { Modality, type ModelDefinition } from '../types';
 
 export function getTensorXProvider(): Optional<OpenAICompatibleProvider> {
   return wrapOptional(() => {
-    const apiKey = process.env.TENSORX_API_KEY;
+    const apiKey = process.env[EnvKey.TENSORX_API_KEY];
     if (isNil(apiKey)) return;
 
     return createOpenAICompatible({
