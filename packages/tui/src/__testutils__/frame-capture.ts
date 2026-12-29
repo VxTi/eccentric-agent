@@ -1,5 +1,6 @@
-import { expect, vi } from 'vitest';
+import type { Fn } from '@eccentric-agent/utils';
 import type { Instance } from 'ink';
+import { expect, vi } from 'vitest';
 
 const DEFAULT_ROWS = 40;
 const DEFAULT_COLUMNS = 120;
@@ -106,7 +107,7 @@ export interface RenderedScreen {
   instance: Instance;
   frame: () => string;
   history: () => string[];
-  done: () => void;
+  [Symbol.dispose]: Fn;
 }
 
 export function captureRenderedScreen(
@@ -117,7 +118,7 @@ export function captureRenderedScreen(
     instance,
     frame: () => capture.latest(),
     history: () => capture.history(),
-    done: () => {
+    [Symbol.dispose]: (): void => {
       instance.unmount();
       capture.restore();
     },

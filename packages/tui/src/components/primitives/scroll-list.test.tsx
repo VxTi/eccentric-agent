@@ -84,35 +84,30 @@ describe('ScrollList.Overlay', () => {
       const instance = renderScrollList(state => {
         overlayState = state;
       });
-      const screen = captureRenderedScreen(instance, capture);
+      using screen = captureRenderedScreen(instance, capture);
+      await waitForFrame(
+        screen,
+        lines => lines.some(line => line.includes('overlay scrollTop=0')),
+        'the overlay at the top offset'
+      );
 
-      try {
-        await waitForFrame(
-          screen,
-          lines => lines.some(line => line.includes('overlay scrollTop=0')),
-          'the overlay at the top offset'
-        );
+      expect(overlayState).toEqual({
+        scrollTop: 0,
+        maxScroll: 30,
+        contentHeight: 40,
+        viewportHeight: 10,
+        scrollToBottom: expect.any(Function),
+      });
 
-        expect(overlayState).toEqual({
-          scrollTop: 0,
-          maxScroll: 30,
-          contentHeight: 40,
-          viewportHeight: 10,
-          scrollToBottom: expect.any(Function),
-        });
+      overlayState?.scrollToBottom();
 
-        overlayState?.scrollToBottom();
+      await waitForFrame(
+        screen,
+        lines => lines.some(line => line.includes('overlay scrollTop=30')),
+        'the overlay at the bottom offset'
+      );
 
-        await waitForFrame(
-          screen,
-          lines => lines.some(line => line.includes('overlay scrollTop=30')),
-          'the overlay at the bottom offset'
-        );
-
-        expect(overlayState?.scrollTop).toBe(30);
-      } finally {
-        screen.done();
-      }
+      expect(overlayState?.scrollTop).toBe(30);
     }
   );
 
@@ -126,46 +121,41 @@ describe('ScrollList.Overlay', () => {
       const instance = renderScrollList(state => {
         overlayState = state;
       });
-      const screen = captureRenderedScreen(instance, capture);
+      using screen = captureRenderedScreen(instance, capture);
+      await waitForFrame(
+        screen,
+        lines => lines.some(line => line.includes('overlay scrollTop=0')),
+        'the overlay at the top offset'
+      );
 
-      try {
-        await waitForFrame(
-          screen,
-          lines => lines.some(line => line.includes('overlay scrollTop=0')),
-          'the overlay at the top offset'
-        );
+      overlayState?.scrollToBottom();
 
-        overlayState?.scrollToBottom();
+      await waitForFrame(
+        screen,
+        lines => lines.some(line => line.includes('overlay scrollTop=30')),
+        'the overlay at the bottom offset'
+      );
 
-        await waitForFrame(
-          screen,
-          lines => lines.some(line => line.includes('overlay scrollTop=30')),
-          'the overlay at the bottom offset'
-        );
+      expect(overlayState?.scrollTop).toBe(30);
 
-        expect(overlayState?.scrollTop).toBe(30);
+      // The glide must animate: the frame history is append-only, so once the
+      // bottom frame has landed, every frame rendered on the way there is
+      // guaranteed to be present. At least one offset strictly between the
+      // start (0) and the target (maxScroll=30) must have been rendered before
+      // the bottom was reached — a direct snap renders only 0 then 30.
+      const renderedOffsets = screen
+        .history()
+        .flatMap(toFrameLines)
+        .flatMap(line => [...line.matchAll(/overlay scrollTop=(\d+)/g)])
+        .map(match => Number(match[1]));
 
-        // The glide must animate: the frame history is append-only, so once the
-        // bottom frame has landed, every frame rendered on the way there is
-        // guaranteed to be present. At least one offset strictly between the
-        // start (0) and the target (maxScroll=30) must have been rendered before
-        // the bottom was reached — a direct snap renders only 0 then 30.
-        const renderedOffsets = screen
-          .history()
-          .flatMap(toFrameLines)
-          .flatMap(line => [...line.matchAll(/overlay scrollTop=(\d+)/g)])
-          .map(match => Number(match[1]));
-
-        const firstBottomIndex = renderedOffsets.indexOf(30);
-        expect(firstBottomIndex).toBeGreaterThan(-1);
-        expect(
-          renderedOffsets
-            .slice(0, firstBottomIndex)
-            .some(offset => offset > 0 && offset < 30)
-        ).toBe(true);
-      } finally {
-        screen.done();
-      }
+      const firstBottomIndex = renderedOffsets.indexOf(30);
+      expect(firstBottomIndex).toBeGreaterThan(-1);
+      expect(
+        renderedOffsets
+          .slice(0, firstBottomIndex)
+          .some(offset => offset > 0 && offset < 30)
+      ).toBe(true);
     }
   );
 });
