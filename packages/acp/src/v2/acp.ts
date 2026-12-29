@@ -1,4 +1,4 @@
-import type { AcpClient } from '../common/acp-client';
+import type { IAcpClient } from '../common/acp-client';
 import {
   type AgentInstanceFactory,
   AgentMetadata,
@@ -30,7 +30,7 @@ export interface AcpV2ClientParams {
   agentFactory?: AgentInstanceFactory;
 }
 
-export class AcpV2 implements AcpClient {
+export class AcpV2 implements IAcpClient {
   private readonly app: v2.AgentApp;
   private readonly engine: AgentEngine;
 

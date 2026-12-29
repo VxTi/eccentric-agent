@@ -20,6 +20,7 @@ import {
   type MockAgentProps,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { type Message, MessageType } from '@eccentric-agent/utils';
+import { hasArrayLengthAtLeast } from '@vxti/typed';
 import { describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 import { connectOverPipe, initializeV2, newSession } from '../__testutils__';
@@ -160,8 +161,8 @@ describe('ACP multi-session routing', () => {
     await initializeV2(agent);
     const sessionIdA = await newSession(agent);
     const sessionIdB = await newSession(agent);
-    const mockA = mocks[0]!;
-    const mockB = mocks[1]!;
+    expect.assert(hasArrayLengthAtLeast(mocks, 2));
+    const [mockA, mockB] = mocks;
 
     const turnA = agent.request('session/prompt', {
       sessionId: sessionIdA,

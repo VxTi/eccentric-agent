@@ -1,5 +1,5 @@
 import type { AsyncFn, Closable, Fn } from '@eccentric-agent/utils';
-import type { AcpClient } from './acp-client';
+import type { IAcpClient } from './acp-client';
 import type { ElicitationCapability } from './types';
 import { ChildSessionRegistry } from './sub-agents';
 import {
@@ -17,7 +17,7 @@ export interface EngineConnection extends Closable {}
 
 interface AcpConnection {
   connection: EngineConnection;
-  adapter: AcpClient;
+  adapter: IAcpClient;
 }
 
 export interface AgentEngineParams {
@@ -58,7 +58,7 @@ export class AgentEngine {
    *  route, which supersedes the live connection. */
   public async attachConnection(
     connection: EngineConnection,
-    adapter: AcpClient
+    adapter: IAcpClient
   ): Promise<void> {
     const previous = this.activeConnection;
     if (isNotNil(previous) && !previous.connection.signal.aborted) {
@@ -82,7 +82,7 @@ export class AgentEngine {
 
   private activateConnection(
     connection: EngineConnection,
-    adapter: AcpClient
+    adapter: IAcpClient
   ): void {
     this.activeConnection = { connection, adapter };
     this._elicitationCapability = undefined;

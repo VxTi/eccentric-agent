@@ -1,5 +1,5 @@
 import type { AsyncFn } from '@eccentric-agent/utils';
-import type { AcpClient } from '../common/acp-client';
+import type { IAcpClient } from '../common/acp-client';
 import { v1 } from '../acp';
 import {
   type AgentInstanceFactory,
@@ -41,7 +41,7 @@ export interface AcpV1ClientParams {
   agentFactory?: AgentInstanceFactory;
 }
 
-export class AcpV1 implements AcpClient {
+export class AcpV1 implements IAcpClient {
   private readonly app: v1.AgentApp;
   private readonly engine: AgentEngine;
   private capabilities?: v1.ClientCapabilities;

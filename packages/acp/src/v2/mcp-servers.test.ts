@@ -20,7 +20,7 @@ interface RecordedAgent {
 
 function makeHarness(): {
   acp: AcpV2;
-  agent: ClientContext;
+  client: ClientContext;
   recorded: RecordedAgent[];
   close: () => void;
 } {
@@ -51,7 +51,7 @@ function makeHarness(): {
 
   return {
     acp,
-    agent: pipe.connection.agent,
+    client: pipe.connection.agent,
     recorded,
     close: pipe.close,
   };
@@ -59,10 +59,10 @@ function makeHarness(): {
 
 describe('session/new MCP servers', () => {
   it('maps a stdio server into the factory props and loads it for the session', async () => {
-    const { agent, recorded } = makeHarness();
-    await initializeV2(agent);
+    const { client, recorded } = makeHarness();
+    await initializeV2(client);
 
-    await agent.request('session/new', {
+    await client.request('session/new', {
       cwd: TEST_CWD,
       mcpServers: [
         {
@@ -100,10 +100,10 @@ describe('session/new MCP servers', () => {
   });
 
   it('maps an http server with headers into the factory props and loads it for the session', async () => {
-    const { agent, recorded } = makeHarness();
-    await initializeV2(agent);
+    const { client, recorded } = makeHarness();
+    await initializeV2(client);
 
-    await agent.request('session/new', {
+    await client.request('session/new', {
       cwd: TEST_CWD,
       mcpServers: [
         {
@@ -140,8 +140,8 @@ describe('session/new MCP servers', () => {
   });
 
   it('rejects an sse server with -32602', async () => {
-    const { agent, recorded } = makeHarness();
-    await initializeV2(agent);
+    const { client, recorded } = makeHarness();
+    await initializeV2(client);
 
     // v2's schema has no `sse` variant, so the wire payload is typed through
     // the server union the way an untyped client would send it. The rejection
@@ -152,10 +152,10 @@ describe('session/new MCP servers', () => {
       name: 'remote',
       url: 'https://mcp.example.com',
       headers: [],
-    } as unknown as McpServer;
+    } as McpServer;
 
     await expect(
-      agent.request('session/new', {
+      client.request('session/new', {
         cwd: TEST_CWD,
         mcpServers: [sseServer],
       })
@@ -165,11 +165,11 @@ describe('session/new MCP servers', () => {
   });
 
   it('rejects a stdio server with a relative command with -32602', async () => {
-    const { agent, recorded } = makeHarness();
-    await initializeV2(agent);
+    const { client, recorded } = makeHarness();
+    await initializeV2(client);
 
     await expect(
-      agent.request('session/new', {
+      client.request('session/new', {
         cwd: TEST_CWD,
         mcpServers: [
           {
@@ -185,11 +185,11 @@ describe('session/new MCP servers', () => {
   });
 
   it('rejects a repeated server name with -32602', async () => {
-    const { agent, recorded } = makeHarness();
-    await initializeV2(agent);
+    const { client, recorded } = makeHarness();
+    await initializeV2(client);
 
     await expect(
-      agent.request('session/new', {
+      client.request('session/new', {
         cwd: TEST_CWD,
         mcpServers: [
           { type: 'stdio', name: 'fixture', command: '/bin/one' },
@@ -202,19 +202,19 @@ describe('session/new MCP servers', () => {
   });
 
   it('loads no client servers when the client passes none', async () => {
-    const { agent, recorded } = makeHarness();
-    await initializeV2(agent);
+    const { client, recorded } = makeHarness();
+    await initializeV2(client);
 
-    await agent.request('session/new', { cwd: TEST_CWD, mcpServers: [] });
+    await client.request('session/new', { cwd: TEST_CWD, mcpServers: [] });
 
     expect(recorded[0]?.mcpServers).toEqual([]);
     expect(recorded[0]?.loadCalls).toEqual([[]]);
   });
 
   it('advertises the stdio and http MCP transports', async () => {
-    const { agent } = makeHarness();
+    const { client } = makeHarness();
 
-    const response = await agent.request('initialize', {
+    const response = await client.request('initialize', {
       protocolVersion: 2,
       info: { name: 'test-client', version: '1.0.0' },
     });
