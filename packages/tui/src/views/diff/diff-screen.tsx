@@ -1,13 +1,7 @@
 import { type Fn, Color } from '@eccentric-agent/utils';
 import { isNonEmptyArray } from '@vxti/typed';
 import { Box, type DOMElement, Text, useBoxMetrics, useWindowSize } from 'ink';
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { KeyCombination } from '../../constants';
 import { exitApp } from '../../state';
 import { useAppView } from '../../context/app-view-context';
@@ -53,14 +47,13 @@ export function DiffScreen(): ReactNode {
   // A key press can land between a frame being written and the latest
   // render's effects running (slow CI, fast typing during load); the handler
   // must then read the fresh file list through the ref, not the render
-  // closure, or the press is silently dropped.
+  // closure, or the press is silently dropped. Assigning during render (not
+  // in an effect) closes that window entirely — ink renders synchronously, so
+  // no discarded render can leave the refs ahead of a committed frame.
   const filesRef = useRef(files);
+  filesRef.current = files;
   const activeIndexRef = useRef(activeIndex);
-
-  useEffect(() => {
-    filesRef.current = files;
-    activeIndexRef.current = activeIndex;
-  });
+  activeIndexRef.current = activeIndex;
 
   const scrollDiffBy = useCallback(
     (delta: number) =>
