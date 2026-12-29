@@ -50,15 +50,11 @@ export class McpRegistry {
     extraServers?: SessionMcpServer[];
   }): Promise<{ failures: McpInitFailure[] }> {
     try {
-      const { cwd, signal, eventEmitter, extraServers = [] } = props;
+      const { cwd, signal, extraServers = [] } = props;
 
       const initFailures: McpInitFailure[] = [];
 
-      const { servers, failures, disabled } = await loadMcpConfig(
-        cwd,
-        signal,
-        eventEmitter
-      );
+      const { servers, failures, disabled } = await loadMcpConfig(cwd, signal);
       this._disabled = disabled;
       initFailures.push(...failures);
       servers.forEach(server => this.register(server));
