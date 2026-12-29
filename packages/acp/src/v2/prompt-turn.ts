@@ -3,10 +3,10 @@ import type {
   SessionPromptAcknowledgment,
   SessionPromptRegistry,
 } from '../common/prompt-registry';
-import type { ChildSessionRegistry } from '../common/subagents';
+import type { ChildSessionRegistry } from '../common/sub-agents';
 import type { ElicitationCapability } from '../common/types';
 import type { v2 } from '../acp';
-import { type AgentInstance } from '@eccentric-agent/core';
+import type { AgentInstance } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
 import {
   joinContentBlockText,
@@ -48,7 +48,7 @@ export async function runPrompt(
   const { elicitationCapability, childSessions } = options;
   const { logger, session } = instance;
 
-  logger.log('session/prompt', 'blocks', ctx.params.prompt.length);
+  logger.log('session/prompt', { blocks: ctx.params.prompt.length });
   // Validation happens before a submission is recorded, so a rejected prompt
   // leaves no half-initialised turn behind and leaves its idempotency key
   // unused for a corrected retry.
@@ -81,13 +81,11 @@ export async function runPrompt(
         childSessions,
       })
     )
-    .catch(error =>
-      logger.log(
-        'prompt turn failed before settling its acknowledgment',
-        'error',
-        error
-      )
-    );
+    .catch(error => {
+      logger.log('prompt turn failed before settling its acknowledgment', {
+        error,
+      });
+    });
   return acknowledgment.insertionOutcome;
 }
 

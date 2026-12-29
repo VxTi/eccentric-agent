@@ -1,21 +1,10 @@
-import { EventEmitter } from 'node:events';
 import {
   client,
   type ClientContext,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
-import {
-  ConfigKey,
-  DEFAULT_MODEL,
-  getModelCatalog,
-  ReasoningEffort,
-  AgentEvents,
-  type Session,
-  type SessionId,
-  createSessionId,
-} from '@eccentric-agent/core';
-import { mockSession } from '@eccentric-agent/core/__testutils__';
-import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
+import { DEFAULT_MODEL, EnvKey, getModelCatalog } from '@eccentric-agent/core';
+import { mockSuccessfulStream } from '@eccentric-agent/core/__testutils__/agent-fixtures';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AcpV2 } from './acp';
 import {
@@ -24,6 +13,7 @@ import {
   initializeV2,
   newSession,
 } from '../__testutils__';
+import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
 
 const { streamTextMock } = vi.hoisted(() => ({ streamTextMock: vi.fn() }));
 
@@ -32,104 +22,14 @@ vi.mock('ai', async importOriginal => {
   return { ...actual, streamText: streamTextMock };
 });
 
-/** Minimal AgentBase surface over an EventEmitter: getters the config-option
- *  mapping reads, `setConfigValue`/`model` the writes go through. */
-class MockAgent extends EventEmitter {
-  readonly sessionId: SessionId;
-  readonly session: Session;
-  private readonly _config = new Map<ConfigKey, unknown>();
+const modelMock = { model: DEFAULT_MODEL };
 
-  /** `session/new` reads the advertised command list, built from skills. */
-  get skills(): [] {
-    return [];
-  }
-
-  constructor({
-    signal,
-    sessionId,
-  }: {
-    signal: AbortSignal;
-    sessionId?: SessionId;
-  }) {
-    super();
-    this.sessionId = sessionId ?? createSessionId();
-    this.session = mockSession({ sessionId: this.sessionId });
-    signal.addEventListener('abort', () => {}, { once: true });
-  }
-
-  get model(): ReturnType<typeof getModelCatalog>[number] {
-    return this.getConfigValue(ConfigKey.MODEL, DEFAULT_MODEL) as ReturnType<
-      typeof getModelCatalog
-    >[number];
-  }
-
-  set model(model: ReturnType<typeof getModelCatalog>[number]) {
-    this._config.set(ConfigKey.MODEL, model);
-    this.emit(AgentEvents.MODEL_CHANGE, model);
-  }
-
-  get reasoningEffort(): ReasoningEffort {
-    return this.getConfigValue(
-      ConfigKey.REASONING_EFFORT,
-      ReasoningEffort.MEDIUM
-    ) as ReasoningEffort;
-  }
-
-  get autoApprove(): boolean {
-    return this.getConfigValue(ConfigKey.AUTO_APPROVE, false) as boolean;
-  }
-
-  getConfigValue(key: ConfigKey, defaultValue: unknown): unknown {
-    return this._config.get(key) ?? defaultValue;
-  }
-
-  setConfigValue(key: ConfigKey, value: unknown): void {
-    this._config.set(key, value);
-    this.emit(AgentEvents.CONFIG_CHANGE, key, value);
-  }
-
-  async submitMessage(): Promise<void> {}
-
-  cancelStreaming(): void {}
-
-  loadSkills(): Promise<boolean> {
-    return Promise.resolve(true);
-  }
-}
-interface Harness {
-  acp: AcpV2;
-  agent: ClientContext;
-  updates: UpdateSessionNotification[];
-  mocks: MockAgent[];
-  close: () => void;
-}
-
-function makeHarness(): Harness {
-  const mocks: MockAgent[] = [];
-  const acp = new AcpV2({
-    agentFactory: factoryProps => {
-      const mock = new MockAgent(factoryProps);
-      mocks.push(mock);
-      return mockAgentInstance(mock);
-    },
-  });
-
-  const updates: UpdateSessionNotification[] = [];
-  const clientApp = client({ name: 'test-client' });
-  clientApp.onNotification('session/update', ctx => {
-    updates.push(ctx.params);
-  });
-
-  const pipe = connectOverPipe(acp, clientApp);
-
-  return {
-    acp,
-    agent: pipe.connection.agent,
-    updates,
-    mocks,
-    close: pipe.close,
-  };
-}
+// Optional providers add catalog entries keyed to shell env vars; the exact
+// option list below assumes the base catalog only.
+beforeEach(() => {
+  vi.stubEnv(EnvKey.TENSORX_API_KEY, undefined);
+  vi.stubEnv(EnvKey.LOCAL_LLM_HOST, undefined);
+});
 
 function configOptionUpdatesOf(updates: UpdateSessionNotification[]) {
   return updates
@@ -147,7 +47,7 @@ function configOptionUpdatesOf(updates: UpdateSessionNotification[]) {
 describe('ACP config options', () => {
   describe('session/new', () => {
     it('returns the model, reasoning effort and auto-approve options to every client', async () => {
-      const { agent, close } = makeHarness();
+      const { agent, close } = makeAcpV2Harness({ mock: modelMock });
       await initializeV2(agent);
 
       const response = await agent.request('session/new', {
@@ -203,7 +103,7 @@ describe('ACP config options', () => {
 
   describe('session/set_config_option', () => {
     it('applies a model selection to the agent and echoes it in the response', async () => {
-      const { agent, mocks, close } = makeHarness();
+      const { agent, mocks, close } = makeAcpV2Harness({ mock: modelMock });
       await initializeV2(agent);
 
       const sessionId = await newSession(agent);
@@ -225,7 +125,7 @@ describe('ACP config options', () => {
     });
 
     it('applies a reasoning effort selection to the agent and echoes it in the response', async () => {
-      const { agent, mocks, close } = makeHarness();
+      const { agent, mocks, close } = makeAcpV2Harness({ mock: modelMock });
       await initializeV2(agent);
 
       const sessionId = await newSession(agent);
@@ -249,7 +149,7 @@ describe('ACP config options', () => {
     });
 
     it('applies the auto-approve toggle to the agent and echoes it in the response', async () => {
-      const { agent, mocks, close } = makeHarness();
+      const { agent, mocks, close } = makeAcpV2Harness({ mock: modelMock });
       await initializeV2(agent);
 
       const sessionId = await newSession(agent);
@@ -273,7 +173,7 @@ describe('ACP config options', () => {
     });
 
     it('rejects a boolean payload for a select option with invalid params', async () => {
-      const { agent, close } = makeHarness();
+      const { agent, close } = makeAcpV2Harness({ mock: modelMock });
       await initializeV2(agent);
 
       const sessionId = await newSession(agent);
@@ -291,7 +191,7 @@ describe('ACP config options', () => {
     });
 
     it('rejects a value-id payload for the boolean option with invalid params', async () => {
-      const { agent, mocks, close } = makeHarness();
+      const { agent, mocks, close } = makeAcpV2Harness({ mock: modelMock });
       await initializeV2(agent);
 
       const sessionId = await newSession(agent);
@@ -310,7 +210,7 @@ describe('ACP config options', () => {
     });
 
     it('rejects an unknown option id with invalid params', async () => {
-      const { agent, close } = makeHarness();
+      const { agent, close } = makeAcpV2Harness({ mock: modelMock });
       await initializeV2(agent);
 
       const sessionId = await newSession(agent);
@@ -328,7 +228,7 @@ describe('ACP config options', () => {
     });
 
     it('rejects an unknown select value with invalid params', async () => {
-      const { agent, close } = makeHarness();
+      const { agent, close } = makeAcpV2Harness({ mock: modelMock });
       await initializeV2(agent);
 
       const sessionId = await newSession(agent);
@@ -355,7 +255,7 @@ describe('ACP config options', () => {
     });
 
     it('emits a config_option_update carrying the new full option set', async () => {
-      const { agent, updates, close } = makeHarness();
+      const { agent, updates, close } = makeAcpV2Harness({ mock: modelMock });
       await initializeV2(agent);
 
       const sessionId = await newSession(agent);
@@ -384,8 +284,10 @@ describe('ACP config options', () => {
   });
 
   describe('config change forwarding', () => {
-    it('forwards a MODEL_CHANGE raised outside a request as config_option_update', async () => {
-      const { agent, mocks, updates, close } = makeHarness();
+    it('forwards a model config change raised outside a request as config_option_update', async () => {
+      const { agent, mocks, updates, close } = makeAcpV2Harness({
+        mock: modelMock,
+      });
       await initializeV2(agent);
 
       const sessionId = await newSession(agent);
@@ -410,14 +312,6 @@ describe('ACP config options', () => {
   });
 
   describe('config options reach the next turn', () => {
-    function successfulStream() {
-      return {
-        stream: (async function* emptyStream() {})(),
-        steps: Promise.resolve([{ response: { messages: [] } }]),
-        finalStep: Promise.resolve({ usage: {} }),
-      } as never;
-    }
-
     /** The props of the nth recorded `streamText` call. */
     function streamTextProps(call: number): {
       model: string;
@@ -438,7 +332,7 @@ describe('ACP config options', () => {
 
     beforeEach(() => {
       streamTextMock.mockReset();
-      streamTextMock.mockImplementation(successfulStream);
+      streamTextMock.mockImplementation(() => mockSuccessfulStream());
     });
 
     it('changes the model used by the next turn', async () => {

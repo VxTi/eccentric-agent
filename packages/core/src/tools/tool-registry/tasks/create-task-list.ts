@@ -24,7 +24,12 @@ export const createTaskList = createTool({
     return outputSchema;
   },
 
-  handle({ input: { tasks }, agent: { taskList } }) {
+  handle({
+    input: { tasks },
+    toolContext: {
+      agent: { taskList },
+    },
+  }) {
     const newList: Task[] = tasks.map(task => ({
       id: task.id,
       description: task.description,

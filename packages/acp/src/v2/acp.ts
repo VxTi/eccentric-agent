@@ -1,8 +1,8 @@
-import type { AcpClient } from '../common/acp-client';
+import type { IAcpClient } from '../common/acp-client';
 import {
   type AgentInstanceFactory,
   AgentMetadata,
-  Logger,
+  GlobalLogger,
   type SessionId,
 } from '@eccentric-agent/core';
 import { isNotNil } from '@vxti/typed';
@@ -30,7 +30,7 @@ export interface AcpV2ClientParams {
   agentFactory?: AgentInstanceFactory;
 }
 
-export class AcpV2 implements AcpClient {
+export class AcpV2 implements IAcpClient {
   private readonly app: v2.AgentApp;
   private readonly engine: AgentEngine;
 
@@ -67,15 +67,11 @@ export class AcpV2 implements AcpClient {
     const clientName = ctx.params.info.name;
     const elicitationCapability =
       ctx.params.capabilities?.elicitation ?? undefined;
-    Logger.global.log(
-      'initialize',
-      'client',
-      clientName,
-      'protocolVersion',
-      v2.PROTOCOL_VERSION,
-      'elicitationCapability',
-      elicitationCapability
-    );
+    GlobalLogger.log('initialize', {
+      client: clientName,
+      protocolVersion: v2.PROTOCOL_VERSION,
+      elicitationCapability,
+    });
     this.engine.captureElicitationCapability(elicitationCapability);
     return {
       protocolVersion: v2.PROTOCOL_VERSION,
@@ -97,32 +93,33 @@ export class AcpV2 implements AcpClient {
   protected async createSession(
     ctx: v2.AgentRequestContext<v2.NewSessionRequest>
   ): Promise<v2.NewSessionResponse> {
-    const mcpServers = ctx.params.mcpServers ?? [];
+    const { cwd, mcpServers = [] } = ctx.params;
     // Duplicate names, unadvertised transports (v1's `sse` included) and
     // relative stdio commands are rejected before any session is created.
     v2.assertSupportedMcpServers(mcpServers, MCP_CAPABILITIES);
-    const instance = this.engine.sessions.create({
-      cwd: ctx.params.cwd,
+    const instance = this.engine.sessionManager.create({
+      cwd,
       mcpServers: toSessionMcpServers(mcpServers),
     });
     const { agent, session, logger } = instance;
-    logger.log(
-      'session/new',
-      'cwd',
-      ctx.params.cwd,
-      'sessionId',
-      session.id,
-      'mcpServers',
-      mcpServers.length
-    );
-    await setupSession(instance, mcpServers.length, {
+    const sessionId = session.id;
+    logger.log('session/new', {
+      cwd,
+      sessionId,
+      mcpServers: mcpServers.length,
+    });
+    await setupSession(instance, {
       notifyCommands: () =>
-        notifyAvailableCommands(ctx.client, agent, session.id),
+        notifyAvailableCommands(
+          ctx.client,
+          instance.getCapabilities(),
+          sessionId
+        ),
       // Config options are baseline in v2: always advertised and always
       // watched for changes.
       notifyConfigOptions: options =>
         ctx.client.notify('session/update', {
-          sessionId: session.id,
+          sessionId,
           update: {
             sessionUpdate: 'config_option_update',
             configOptions: toV2ConfigOptions(options),
@@ -130,7 +127,7 @@ export class AcpV2 implements AcpClient {
         }),
       notifySessionInfo: title =>
         ctx.client.notify('session/update', {
-          sessionId: session.id,
+          sessionId,
           update: { sessionUpdate: 'session_info_update', title },
         }),
     });
@@ -138,9 +135,9 @@ export class AcpV2 implements AcpClient {
     // `session/new` response carry `availableCommands`, which replaces any
     // list from earlier updates, so no deferral past the response is needed.
     return {
-      sessionId: session.id,
+      sessionId,
       configOptions: buildConfigOptions(agent),
-      availableCommands: toAvailableCommands(agent),
+      availableCommands: toAvailableCommands(instance.getCapabilities()),
     };
   }
 
@@ -153,13 +150,15 @@ export class AcpV2 implements AcpClient {
       sessionId,
       'session/set_config_option'
     );
-    const lookup = this.engine.sessions.get(sessionId);
-    if (!lookup.hasValue()) {
+    const instanceLookup = this.engine.sessionManager.get(sessionId);
+    if (!instanceLookup.hasValue()) {
       throw v2.RequestError.sessionNotFound(sessionId);
     }
-    const { agent, logger } = lookup.value();
+    const instance = instanceLookup.value();
+    const { agent, logger } = instance;
+
     applyConfigOption(agent, ctx.params);
-    logger.log('session/set_config_option', 'configId', ctx.params.configId);
+    logger.log('session/set_config_option', { configId: ctx.params.configId });
     return { configOptions: buildConfigOptions(agent) };
   }
 
@@ -168,7 +167,7 @@ export class AcpV2 implements AcpClient {
   ): Promise<v2.PromptResponse> {
     const sessionId = ctx.params.sessionId as SessionId;
     rejectChildSession(this.engine.childSessions, sessionId, 'session/prompt');
-    const lookup = this.engine.sessions.get(sessionId);
+    const lookup = this.engine.sessionManager.get(sessionId);
     if (!lookup.hasValue()) {
       throw v2.RequestError.sessionNotFound(sessionId);
     }
@@ -192,10 +191,10 @@ export class AcpV2 implements AcpClient {
       return;
     }
 
-    const lookup = this.engine.sessions.get(sessionId);
+    const lookup = this.engine.sessionManager.get(sessionId);
     if (!lookup.hasValue()) return;
     const { logger, session } = lookup.value();
-    logger.log('session/cancel', 'sessionId', session.id);
+    logger.log('session/cancel', { sessionId: session.id });
     // Prompts received before the cancel but not yet inserted are answered
     // with `-32800` — the v2 `session/prompt` contract. A prompt arriving
     // after the cancel is not rejected: it is held until the cancelled work
@@ -212,8 +211,14 @@ export class AcpV2 implements AcpClient {
   }
 
   protected registerHandlers(): void {
+    // `onConnect` discards the handler's promise: an attach failure would go
+    // unhandled (v1 awaits it), so it is surfaced through the global log.
     this.app.onConnect(connection =>
-      this.engine.attachConnection(connection, this)
+      this.engine
+        .attachConnection(connection, this)
+        .catch(error =>
+          GlobalLogger.log('failed to attach connection', { error })
+        )
     );
     this.app.onRequest('initialize', ctx => this.initialize(ctx));
     this.app.onRequest('session/new', async ctx => this.createSession(ctx));
@@ -234,7 +239,7 @@ export class AcpV2 implements AcpClient {
    *  the other handlers. */
   private getLifecycleOptions(): LifecycleOptions {
     return {
-      sessions: this.engine.sessions,
+      sessionManager: this.engine.sessionManager,
       prompts: this.engine.prompts,
       childSessions: this.engine.childSessions,
     };
@@ -246,8 +251,9 @@ export class AcpV2 implements AcpClient {
     const sessionId = ctx.params.sessionId as SessionId;
     const options = this.getLifecycleOptions();
     rejectChildSession(options.childSessions, sessionId, 'session/resume');
-    const lookup = options.sessions.get(sessionId);
-    if (!lookup.hasValue()) {
+    const sessionLookup = options.sessionManager.get(sessionId);
+
+    if (!sessionLookup.hasValue()) {
       // Policy: an id this process does not hold is unknown. Nothing is
       // persisted — no transcript, no config snapshot — so a session cannot be
       // reconstructed after its connection (or the process) ended, and the
@@ -256,7 +262,8 @@ export class AcpV2 implements AcpClient {
       throw v2.RequestError.sessionNotFound(sessionId);
     }
 
-    const { agent, session, logger } = lookup.value();
+    const instance = sessionLookup.value();
+    const { agent, session, logger } = instance;
     const replayFrom = ctx.params.replayFrom;
     if (isNotNil(replayFrom) && replayFrom.type !== 'start') {
       // Unsupported cursors are rejected without replaying anything (v2
@@ -292,18 +299,19 @@ export class AcpV2 implements AcpClient {
     );
     return {
       configOptions: buildConfigOptions(agent),
-      availableCommands: toAvailableCommands(agent),
+      availableCommands: toAvailableCommands(instance.getCapabilities()),
     };
   }
 
   protected async closeSession(
     ctx: v2.AgentRequestContext<v2.CloseSessionRequest>
   ): Promise<void> {
-    const { childSessions, prompts, sessions } = this.getLifecycleOptions();
+    const { childSessions, prompts, sessionManager } =
+      this.getLifecycleOptions();
     const sessionId = ctx.params.sessionId as SessionId;
 
     rejectChildSession(childSessions, sessionId, 'session/close');
-    const lookup = sessions.get(sessionId);
+    const lookup = sessionManager.get(sessionId);
     // Closing a session that does not exist or is not active succeeds (v2
     // `session/close`; clients treat `-32002` as a successful close).
     if (!lookup.hasValue()) return;
@@ -319,6 +327,6 @@ export class AcpV2 implements AcpClient {
     // this no-op turn joins the live chain behind them.
     await session.enqueueTurn(() => Promise.resolve());
     childSessions.removeParent(sessionId);
-    sessions.teardown(sessionId);
+    await sessionManager.terminateSession(sessionId);
   }
 }

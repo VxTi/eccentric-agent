@@ -1,10 +1,8 @@
 import type { ModelMessage } from 'ai';
 import { vi } from 'vitest';
 import { ContextStore } from '../context-store';
-import { NotifierChannel } from '../events/notifier';
+import { Channel } from '../events/channel-registry';
 import { MessageType, type ToolCallMessage } from '@eccentric-agent/utils';
-import { mockSession } from './session-fixtures';
-import type { Session } from '../session/session';
 
 export function toolMessage(
   id: string,
@@ -162,21 +160,17 @@ export function store(cwd: string, ...messages: ModelMessage[]): ContextStore {
 }
 
 /**
- * A real `NotifierChannel`, so the interceptor pipeline and notifier binding
- * stay live; tests assert emissions by passing their own notifier spy.
+ * A real `NotifierChannel`, so the notifier binding stays live; tests assert
+ * emissions by passing their own notifier spy.
  */
 export function mockNotifierChannel<T>(
   updates: Partial<{
     channelId: string;
-    session: Session;
     notifier: (arg: T) => unknown;
-    interceptors: ((arg: T) => T)[];
   }> = {}
-): NotifierChannel<T> {
-  return new NotifierChannel<T>(
+): Channel<T> {
+  return new Channel<T>(
     updates.channelId ?? 'mock-notifier-channel',
-    updates.session ?? mockSession(),
-    updates.notifier ?? vi.fn(),
-    updates.interceptors ?? []
+    updates.notifier ?? vi.fn()
   );
 }

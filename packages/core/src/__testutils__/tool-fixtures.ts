@@ -1,32 +1,42 @@
 import type { ToolSet } from 'ai';
 import * as z from 'zod';
-import type { Modality } from '../models/types';
-import type { Session } from '../session/session';
-import { Result } from '@eccentric-agent/utils';
-import { Notifier, type NotifierChannel } from '../events/notifier';
-import type { ToolExecutionResult } from '../tools/common';
+import { type Modality } from '../models/types';
+import { Result, optional } from '@eccentric-agent/utils';
+import {
+  ChannelRegistry,
+  type Channel,
+  type ChannelNotifierFn,
+} from '../events/channel-registry';
+import type { LanguageServer } from '../lsp/server';
+import type { Session } from '../session';
+import { mockAgent } from './agent-fixtures';
+import type {
+  ToolChannelParams,
+  ToolContext,
+  ToolExecutionResult,
+  ToolHostContext,
+} from '../tools/common';
 import {
   createTool,
   type IToolDefinition,
   type SomeTool,
 } from '../tools/tool-definition';
-import { mockSession } from './session-fixtures';
 
 /** Notifier whose `subscribe` also records every subscribed message. */
-export class RecordingNotifier extends Notifier {
+export class RecordingNotifier extends ChannelRegistry {
   public readonly messages: unknown[] = [];
 
-  constructor(session: Session = mockSession()) {
-    super(session);
+  constructor() {
+    super();
   }
 
   public override subscribe<T>(
     channelId: string,
-    cb: (message: T) => void
-  ): NotifierChannel<T> {
-    return super.subscribe(channelId, (message: T) => {
+    cb: ChannelNotifierFn<T>
+  ): Channel<T> {
+    return super.subscribe(channelId, (message: T, channel: Channel<T>) => {
       this.messages.push(message);
-      cb(message);
+      cb(message, channel);
     });
   }
 }
@@ -76,4 +86,45 @@ export function makeTestTool(overrides: TestToolOverrides = {}): SomeTool {
     inputToString: inputToString ?? (() => `${toolName} input notice`),
     outputToString: outputToString ?? (() => `${toolName} output notice`),
   });
+}
+
+const MOCK_TOOL_CHANNEL_ID = 'mock-tool-channel';
+
+const MOCK_AGENT_CWD = '/tmp/eccentric-agent-tests';
+
+/** Tool host context bound to the given session, overridable per test. */
+export function mockToolHostContext(
+  session: Session,
+  updates: Partial<ToolHostContext> = {}
+): ToolHostContext {
+  return {
+    sessionId: session.id,
+    lifetimeSignal: session.lifetimeController.signal,
+    mcpServers: [],
+    getActiveLspServer: () => optional<LanguageServer>(),
+    activateLspServer: () => Promise.resolve(),
+    requestInput: () =>
+      Promise.reject(new Error('requestInput is not mocked for this test')),
+    ...updates,
+  };
+}
+
+export function mockToolContext(
+  updates: Partial<ToolContext> = {}
+): ToolContext {
+  const agent = mockAgent({ cwd: MOCK_AGENT_CWD });
+  const session = agent.session;
+
+  const host = mockToolHostContext(session);
+
+  return {
+    agent,
+    host,
+    channel: agent.notifier.subscribe<ToolChannelParams>(
+      MOCK_TOOL_CHANNEL_ID,
+      () => undefined
+    ),
+    signal: new AbortController().signal,
+    ...updates,
+  };
 }

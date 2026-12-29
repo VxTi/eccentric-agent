@@ -52,7 +52,9 @@ export const findFile = createTool({
 
   async handle({
     input: { pattern, directoryPath, maxResults },
-    agent: { cwd },
+    toolContext: {
+      agent: { cwd },
+    },
   }) {
     const dirPath = path.resolve(cwd, directoryPath);
 

@@ -363,7 +363,7 @@ describe('resize', () => {
   /** The length of the hr rule line among a parse's output lines. */
   const ruleLength = (output: string): number => {
     const rule = output.split('\n').find(line => /^—+$/.test(stripAnsi(line)));
-    if (rule === undefined) throw new Error('no hr rule line in output');
+    expect.assert(isNotNil(rule), 'no hr rule line in output');
     return stripAnsi(rule).length;
   };
 

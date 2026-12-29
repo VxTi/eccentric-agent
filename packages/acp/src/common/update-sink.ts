@@ -5,7 +5,7 @@ import type {
 } from '@agentclientprotocol/sdk/experimental/v2';
 import type { AcpStopReason } from './types';
 import {
-  type AgentBase,
+  type AbstractAgent,
   AgentEvents,
   type AgentInstance,
   type ContextUsageProps,
@@ -17,7 +17,7 @@ import {
   toolRegistry,
   type StreamMessageDelta,
   type SessionId,
-  Logger,
+  type ILogger,
   type Agent,
 } from '@eccentric-agent/core';
 import {
@@ -398,9 +398,11 @@ export interface ReasoningForwardState {
  *  never repeat, so the stale entry could never be needed again. Returns the
  *  detach function. */
 export function forwardReasoning(
-  agent: AgentBase,
-  state: ReasoningForwardState
-): () => void {
+  agent: AbstractAgent,
+  logger: ILogger,
+  state: ReasoningForwardState,
+  signal: AbortSignal
+): void {
   const { onActivity, sessionId, sink } = state;
   const forwarded = new Map<string, number>();
   const onReasoningDelta = (delta: StreamMessageDelta): void => {
@@ -408,15 +410,10 @@ export function forwardReasoning(
     if (text.length === 0) return;
     onActivity?.();
     sink.notifyThoughtChunk(sessionId, delta.id, text).catch(error => {
-      Logger.fromSession(sessionId).log(
-        'failed to deliver session/update to client',
-        'error',
-        error
-      );
+      logger.log('failed to deliver session/update to client', { error });
     });
   };
-  agent.on(AgentEvents.REASONING_DELTA, onReasoningDelta);
-  return () => agent.off(AgentEvents.REASONING_DELTA, onReasoningDelta);
+  agent.listen(AgentEvents.REASONING_DELTA, onReasoningDelta, signal);
 }
 
 /** What the compaction forwarder needs to deliver compaction updates. */
@@ -442,12 +439,13 @@ export interface CompactionForwardState {
  *  Returns the detach function. */
 export function forwardCompactionStatus(
   agent: Agent,
-  state: CompactionForwardState
-): Fn {
+  state: CompactionForwardState,
+  signal: AbortSignal
+): void {
   const { compactionId, isCancelled, onActivity, sessionId, sink, track } =
     state;
   let compacting = false;
-  return agent.status.onFlagChange(flags => {
+  agent.status.onFlagChange(flags => {
     if ((flags & StatusFlag.COMPACTING_CONTEXT_FAILED) !== 0) {
       compacting = false;
       onActivity?.();
@@ -480,5 +478,5 @@ export function forwardCompactionStatus(
         status: isCancelled() ? 'cancelled' : 'completed',
       })
     );
-  });
+  }, signal);
 }

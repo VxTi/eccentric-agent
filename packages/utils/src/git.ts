@@ -88,11 +88,12 @@ export async function getTrackedFiles(
 ): Promise<Set<string>> {
   if (filePaths.length === 0) return new Set();
 
-  // `:(top)` pins the pathspecs to the repository root and `--full-name`
-  // makes the output repo-relative, so the query behaves identically no
-  // matter which subdirectory of the repo it runs from.
+  // `:(top,literal)` pins the pathspecs to the repository root and treats
+  // every path as a literal instead of a glob, and `--full-name` makes the
+  // output repo-relative, so the query behaves identically no matter which
+  // subdirectory of the repo it runs from.
   const pathspecs = filePaths.map(
-    path => `'${`:(top)${path}`.replaceAll("'", "'\\''")}'`
+    path => `'${`:(top,literal)${path}`.replaceAll("'", "'\\''")}'`
   );
   const res = await execute(
     `git ls-files --full-name -- ${pathspecs.join(' ')}`,

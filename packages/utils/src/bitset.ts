@@ -1,12 +1,13 @@
 import type { NonEmptyArray } from '@vxti/typed';
-import type { EventCleanupFn } from './types/common';
-import { EventEmitter } from 'node:events';
+import type { Fn } from './types';
+import type { DisposableFn } from './disposable';
+import { SignalEmitter } from './signal-emitter';
 
 interface BitSetEventMap<T extends number> {
   'flag-change': [T];
 }
 
-export class BitSet<T extends number = number> extends EventEmitter<
+export class BitSet<T extends number = number> extends SignalEmitter<
   BitSetEventMap<T>
 > {
   private readonly _noneFlag: T;
@@ -69,9 +70,10 @@ export class BitSet<T extends number = number> extends EventEmitter<
     this.emit('flag-change', this._flags);
   }
 
-  public onFlagChange(cb: (flags: T) => any): EventCleanupFn {
-    this.on('flag-change', cb);
-
-    return () => this.off('flag-change', cb);
+  public onFlagChange(
+    callback: Fn<[flags: T]>,
+    signal?: AbortSignal
+  ): DisposableFn {
+    return this.listen('flag-change', callback, signal);
   }
 }

@@ -1,8 +1,8 @@
 import { isNil, isNotNil } from '@vxti/typed';
 import {
   getErrorMessage,
-  optional,
   type Optional,
+  wrapOptional,
 } from '@eccentric-agent/utils';
 import {
   discoverLspServers,
@@ -58,10 +58,12 @@ export class LspRegistry {
   }
 
   public activeServer(name: string): Optional<LanguageServer> {
-    const server = this._servers.get(name);
-    return isNotNil(server) && server.status === 'active'
-      ? optional(server)
-      : optional();
+    return wrapOptional(() => {
+      const server = this._servers.get(name);
+      if (isNotNil(server) && server.status === 'active') return server;
+
+      return undefined;
+    });
   }
 
   public isActive(name: string): boolean {

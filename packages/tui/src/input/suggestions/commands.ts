@@ -3,7 +3,7 @@ import {
   Command,
   CommandAvailability,
   getAgentCommands,
-  type Agent,
+  type AgentInstance,
   ReasoningEffort,
   ConfigKey,
   isActiveSkill,
@@ -12,6 +12,7 @@ import {
   getModelCatalog,
   requestAppView,
   requestUserInput,
+  type Capabilities,
 } from '@eccentric-agent/core';
 import type { Suggestion } from './types';
 import { isNil } from '@vxti/typed';
@@ -27,16 +28,21 @@ function buildSkillDescription(skill: StatefulAgentSkill): string {
     : description;
 }
 
-export function getCommandSuggestions(agent: Agent): Suggestion[] {
+export function getCommandSuggestions(
+  capabilities: Capabilities
+): Suggestion[] {
   // Skills are built below with TUI-specific state (active marker, disabled
   // reason), so only the built-in commands come from core.
-  const builtIn: Suggestion[] = getAgentCommands(agent, CommandAvailability.TUI)
+  const builtIn: Suggestion[] = getAgentCommands(
+    capabilities,
+    CommandAvailability.TUI
+  )
     .filter(command => command.type === 'command')
     .map(command => ({
       value: command.name,
       description: command.description,
     }));
-  const skills: Suggestion[] = agent.skills.map(s => {
+  const skills: Suggestion[] = capabilities.skills.map(s => {
     const base = {
       value: s.name,
       description: buildSkillDescription(s),
@@ -60,9 +66,11 @@ export function getCommandSuggestions(agent: Agent): Suggestion[] {
   ];
 }
 
-export function openEffortMenu(agent: Agent) {
+export function openEffortMenu(instance: AgentInstance) {
+  const { agent, session } = instance;
   void requestUserInput({
-    session: agent.session,
+    sessionId: session.id,
+    eventEmitter: agent.eventEmitter,
     title: 'Reasoning effort',
     description:
       'Select the reasoning effort level to use for subsequent requests.',
@@ -79,16 +87,18 @@ export function openEffortMenu(agent: Agent) {
     }
 
     agent.setConfigValue(ConfigKey.REASONING_EFFORT, result.value);
-    agent.session.eventEmitter.emitMessage({
+    agent.eventEmitter.emitMessage({
       type: MessageType.GENERIC,
       content: `Reasoning effort set to \`${result.value}\``,
     });
   });
 }
 
-export function openModelMenu(agent: Agent) {
+export function openModelMenu(instance: AgentInstance) {
+  const { agent } = instance;
   void requestUserInput({
-    session: agent.session,
+    sessionId: instance.session.id,
+    eventEmitter: agent.eventEmitter,
     title: 'Model',
     description: 'Select the model to use for subsequent requests.',
     options: getModelCatalog().map(model => ({
@@ -105,7 +115,7 @@ export function openModelMenu(agent: Agent) {
       return;
     }
     agent.model = result.value;
-    agent.session.eventEmitter.emitMessage({
+    agent.eventEmitter.emitMessage({
       type: MessageType.GENERIC,
       // A catalog entry's `id` is a provider model-id string, though the
       // `LanguageModel` union also admits model instances.
@@ -114,7 +124,11 @@ export function openModelMenu(agent: Agent) {
   });
 }
 
-export async function processCommand(command: string, agent: Agent) {
+export async function processCommand(
+  command: string,
+  instance: AgentInstance
+): Promise<void> {
+  const { agent } = instance;
   const commands = getCommandSuggestions(agent);
   if (!commands.some(c => c.value === command)) {
     return;
@@ -126,10 +140,7 @@ export async function processCommand(command: string, agent: Agent) {
     case Command.CLEAR: {
       agent.clear();
       dispatch(clearMessages());
-      // Cleared context: the ↓ total resets and the occupancy snapshot drops
-      // to zero.
-      agent.session.eventEmitter.emitResponseTokens({ output: 0, reset: true });
-      agent.session.eventEmitter.emitContextUsage({ input: 0, output: 0 });
+      agent.eventEmitter.emitContextUsage({ reset: true });
       break;
     }
     case Command.COMPACT:
@@ -140,10 +151,10 @@ export async function processCommand(command: string, agent: Agent) {
       break;
     }
     case Command.EFFORT:
-      openEffortMenu(agent);
+      openEffortMenu(instance);
       break;
     case Command.MODEL:
-      openModelMenu(agent);
+      openModelMenu(instance);
       break;
     case Command.MCP: {
       requestAppView(AppView.MCP_OVERVIEW);
@@ -159,7 +170,7 @@ export async function processCommand(command: string, agent: Agent) {
       break;
     }
     case Command.SYSTEM_PROMPT:
-      agent.session.eventEmitter.emitMessage({
+      agent.eventEmitter.emitMessage({
         type: MessageType.GENERIC,
         content: `Here is the system prompt:\n\n${await agent.getSystemPrompt()}`,
       });
@@ -170,7 +181,7 @@ export async function processCommand(command: string, agent: Agent) {
       );
 
       if (isNil(skill)) {
-        agent.session.eventEmitter.emitMessage({
+        agent.eventEmitter.emitMessage({
           type: MessageType.ASSISTANT,
           content: `Unable to load skill \`${command}\``,
         });
@@ -178,13 +189,13 @@ export async function processCommand(command: string, agent: Agent) {
       }
       if (isActiveSkill(skill)) {
         agent.deactivateSkill(skill.name);
-        agent.session.eventEmitter.emitMessage({
+        agent.eventEmitter.emitMessage({
           type: MessageType.ASSISTANT,
           content: `Deactivated skill \`${command}\``,
         });
         return;
       }
-      agent.session.eventEmitter.emitMessage({
+      agent.eventEmitter.emitMessage({
         type: MessageType.ASSISTANT,
         content: `Using skill \`${command}\``,
       });

@@ -1,47 +1,11 @@
 import {
-  client,
   type ClientContext,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import { createSessionId, type SessionId } from '@eccentric-agent/core';
-import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
-import {
-  MockAgent,
-  type MockAgentProps,
-} from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
-import { AcpV2 } from './acp';
-import { connectOverPipe, initializeV2, newSession } from '../__testutils__';
-
-interface Harness {
-  agent: ClientContext;
-  updates: UpdateSessionNotification[];
-  mocks: MockAgent[];
-  close: () => void;
-}
-
-function makeHarness(configs: MockAgentProps[]): Harness {
-  const mocks: MockAgent[] = [];
-  const acp = new AcpV2({
-    agentFactory: factoryProps => {
-      const mock = new MockAgent({
-        ...factoryProps,
-        ...configs[mocks.length],
-      });
-      mocks.push(mock);
-      return mockAgentInstance(mock);
-    },
-  });
-
-  const updates: UpdateSessionNotification[] = [];
-  const clientApp = client({ name: 'test-client' });
-  clientApp.onNotification('session/update', ctx => {
-    updates.push(ctx.params);
-  });
-
-  const pipe = connectOverPipe(acp, clientApp);
-  return { agent: pipe.connection.agent, updates, mocks, close: pipe.close };
-}
+import { initializeV2, newSession } from '../__testutils__';
+import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
 
 type UsageUpdateNotification = UpdateSessionNotification & {
   update: Extract<
@@ -103,14 +67,16 @@ async function prompt(
 
 describe('ACP usage_update mapping', () => {
   it('maps a CONTEXT_USAGE event for session A to one usage_update on session A only', async () => {
-    const { agent, updates, mocks, close } = makeHarness([
-      {
-        hold: true,
-        contextWindow: 163_000,
-        contextUsages: [{ input: 300, output: 120 }],
-      },
-      { hold: true },
-    ]);
+    const { agent, updates, mocks, close } = makeAcpV2Harness({
+      sessionConfigs: [
+        {
+          hold: true,
+          contextWindow: 163_000,
+          contextUsages: [{ input: 300, output: 120 }],
+        },
+        { hold: true },
+      ],
+    });
     await initializeV2(agent);
     const sessionIdA = await newSession(agent);
     const sessionIdB = await newSession(agent);
@@ -133,16 +99,18 @@ describe('ACP usage_update mapping', () => {
   });
 
   it('does not produce a usage_update for a sub-agent CONTEXT_USAGE event', async () => {
-    const { agent, updates, close } = makeHarness([
-      {
-        contextWindow: 163_000,
-        // A sub-agent mints its own session id; its usage never occupies
-        // the primary window.
-        contextUsages: [
-          { input: 300, output: 120, asSessionId: createSessionId() },
-        ],
-      },
-    ]);
+    const { agent, updates, close } = makeAcpV2Harness({
+      sessionConfigs: [
+        {
+          contextWindow: 163_000,
+          // A sub-agent mints its own session id; its usage never occupies
+          // the primary window.
+          contextUsages: [
+            { input: 300, output: 120, asSessionId: createSessionId() },
+          ],
+        },
+      ],
+    });
     await initializeV2(agent);
     const sessionIdA = await newSession(agent);
 
@@ -153,17 +121,19 @@ describe('ACP usage_update mapping', () => {
   });
 
   it('produces a usage_update with used and size set for each completed step, without summing snapshots', async () => {
-    const { agent, updates, close } = makeHarness([
-      {
-        contextWindow: 163_000,
-        // The second step's snapshot replaces the first instead of
-        // accumulating.
-        contextUsages: [
-          { input: 100, output: 10 },
-          { input: 210, output: 20 },
-        ],
-      },
-    ]);
+    const { agent, updates, close } = makeAcpV2Harness({
+      sessionConfigs: [
+        {
+          contextWindow: 163_000,
+          // The second step's snapshot replaces the first instead of
+          // accumulating.
+          contextUsages: [
+            { input: 100, output: 10 },
+            { input: 210, output: 20 },
+          ],
+        },
+      ],
+    });
     await initializeV2(agent);
     const sessionIdA = await newSession(agent);
 
@@ -181,12 +151,14 @@ describe('ACP usage_update mapping', () => {
   });
 
   it('sends no cost field', async () => {
-    const { agent, updates, close } = makeHarness([
-      {
-        contextWindow: 163_000,
-        contextUsages: [{ input: 300, output: 120 }],
-      },
-    ]);
+    const { agent, updates, close } = makeAcpV2Harness({
+      sessionConfigs: [
+        {
+          contextWindow: 163_000,
+          contextUsages: [{ input: 300, output: 120 }],
+        },
+      ],
+    });
     await initializeV2(agent);
     const sessionIdA = await newSession(agent);
 

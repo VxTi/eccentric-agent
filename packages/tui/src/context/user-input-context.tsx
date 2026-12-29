@@ -291,7 +291,7 @@ export function UserInputProvider({ children }: { children: ReactNode }) {
     // with a follow-up message; only once the agent is idle does it quit.
     if (event.isKeyCombinationPressed(KeyCombination.INTERRUPT_TURN)) {
       if (agent.streaming) {
-        agent.cancelStreaming();
+        agent.interrupt();
         return;
       }
 

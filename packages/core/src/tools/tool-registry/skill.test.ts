@@ -1,17 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { makeSkill, testAgent } from '../../__testutils__/agent-fixtures';
-import type { AgentBase } from '../../agent-base';
-import type { ToolChannelParams } from '../tool-definition';
-import { mockNotifierChannel } from '../../__testutils__/message-fixtures';
+import { mockToolContext } from '../../__testutils__/tool-fixtures';
+import type { IAgent } from '../../agent-base';
 import { useSkill } from './skill';
 
-function runTool(agent: AgentBase, input: { skill: string }) {
-  const channel = mockNotifierChannel<ToolChannelParams>();
+function runTool(agent: IAgent, input: { skill: string }) {
   return useSkill.handle({
     input,
-    channel,
-    signal: new AbortController().signal,
-    agent,
+    toolContext: mockToolContext({ agent }),
   }) as {
     ok: boolean;
     data?: { data?: Record<string, unknown> };
@@ -31,7 +27,9 @@ describe('use_skill', () => {
       data: { data: { skill: 'caveman' } },
     });
     expect(Object.keys(result.data?.data ?? {})).toEqual(['skill']);
-    expect(agent.getSkillByName('caveman')?.active).toBe(true);
+    const skill = agent.getSkillByName('caveman');
+    expect.assert(skill.hasValue(), 'expected the skill to be loaded');
+    expect(skill.value().active).toBe(true);
   });
 
   it('fails for a skill that was never loaded', () => {

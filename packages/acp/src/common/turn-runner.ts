@@ -11,7 +11,6 @@ import {
   eventOn,
   type UserInputRequestEvent,
   type SessionId,
-  Logger,
 } from '@eccentric-agent/core';
 import { type Message } from '@eccentric-agent/utils';
 import { isNil, isNonEmptyArray, isNotNil } from '@vxti/typed';
@@ -27,9 +26,9 @@ import {
   type PermissionPayloadBuilder,
 } from './input-requests';
 import {
-  createSubagentForwarder,
   type ChildSessionRegistry,
-} from './subagents';
+  createSubagentForwarder,
+} from './sub-agents';
 import { AcpStopReason, type ElicitationCapability } from './types';
 import {
   type ForwardMessageState,
@@ -115,14 +114,13 @@ export class TurnRunner {
       sink,
       toPermissionPayload,
     } = this.options;
-    const session = this.instance.session;
+    const { session, agent, logger } = this.instance;
     const sessionId = session.id;
-    const logger = Logger.fromSession(sessionId);
-    const agent = this.instance.agent;
+    const eventController = new AbortController();
 
     // Core's agent discards the interrupted turn and returns to idle, so the
     // session accepts prompts again after a cancel.
-    const onTurnAborted = (): void => agent.cancelStreaming();
+    const onTurnAborted = (): void => agent.interrupt();
     turn.signal.addEventListener('abort', onTurnAborted, { once: true });
 
     const forwarded = new Map<string, number>();
@@ -137,11 +135,7 @@ export class TurnRunner {
       pendingNotifications.add(notification);
       void notification
         .catch(error => {
-          logger.log(
-            'failed to deliver session/update to client',
-            'error',
-            error
-          );
+          logger.log('failed to deliver session/update to client', { error });
         })
         .finally(() => pendingNotifications.delete(notification));
       return notification;
@@ -157,10 +151,13 @@ export class TurnRunner {
     const leadWith = (state: 'running' | 'requires_action'): void => {
       if (isNotNil(leadState)) return;
       leadState = state;
+      // Caught here, not just at the `finally` await: a turn whose agent
+      // never unblocks never reaches that await, and an uncaught lead
+      // rejection would surface as an unhandled rejection.
       leadWrite = Promise.all([
         track(sink.notifyState(session.id, { state })),
         track(sink.notifyUserMessage(session.id, promptMessageId, prompt.text)),
-      ]);
+      ]).catch(() => undefined);
     };
 
     const forwardState: ForwardMessageState = {
@@ -185,44 +182,58 @@ export class TurnRunner {
       stopReason = AcpStopReason.CANCELLED;
     };
 
-    agent.on(AgentEvents.MESSAGE, forward);
-    agent.on(AgentEvents.TURN_INTERRUPTED, onAgentInterrupted);
+    agent.listen(AgentEvents.MESSAGE, forward, eventController.signal);
+    agent.listen(
+      AgentEvents.TURN_INTERRUPTED,
+      onAgentInterrupted,
+      eventController.signal
+    );
     // Reasoning streams through the same turn-scoped wiring, so the lead
     // snapshot precedes the first thought chunk too.
-    const detachReasoning = forwardReasoning(agent, {
-      sink,
-      sessionId,
-      onActivity: () => leadWith('running'),
-    });
+    forwardReasoning(
+      agent,
+      logger,
+      {
+        sink,
+        sessionId,
+        onActivity: () => leadWith('running'),
+      },
+      eventController.signal
+    );
     // Tool channels and sub-agents emit on the process-wide bus with the
     // owning session id in the event: forward this session's traffic, route
     // announced children's through the forwarder, leave other sessions' to
     // their own turn.
-    const onGlobalMessage = (event: AgentMessageEvent): void => {
-      const { sessionId, message } = event.detail;
-      leadWith('running');
-      if (sessionId === agent.sessionId) {
-        forwardMessage(message, forwardState);
-        return;
-      }
-      subagents.onChildMessage(sessionId, message);
-    };
-    const offGlobalMessages = eventOn(EventName.AGENT_MESSAGE, onGlobalMessage);
-    const offSubagentStates = eventOn(
+    eventOn(
+      EventName.AGENT_MESSAGE,
+      (event: AgentMessageEvent): void => {
+        const { sessionId, message } = event.detail;
+        leadWith('running');
+        if (sessionId === agent.session.id) {
+          forwardMessage(message, forwardState);
+          return;
+        }
+        subagents.onChildMessage(sessionId, message);
+      },
+      eventController.signal
+    );
+    eventOn(
       EventName.SUBAGENT,
       (event: { detail: SubagentStateChangeEventDetails }) => {
-        if (event.detail.parentSessionId !== agent.sessionId) return;
+        if (event.detail.parentSessionId !== agent.session.id) return;
         leadWith('running');
         subagents.onSubagentState(event.detail);
-      }
+      },
+      eventController.signal
     );
-    const offChildReasoning = eventOn(
+    eventOn(
       EventName.AGENT_REASONING_DELTA,
       (event: {
         detail: { sessionId: SessionId; id: string; content: string };
       }) => {
         subagents.onChildReasoning(event.detail.sessionId, event.detail);
-      }
+      },
+      eventController.signal
     );
     // No TUI answers input requests in this process: unanswered, an approval
     // would block the turn forever. A request from another session is left to
@@ -246,12 +257,12 @@ export class TurnRunner {
       leadState = 'running';
       await track(sink.notifyState(session.id, { state: 'running' }));
     };
-    const offInputRequests = eventOn(
+    eventOn(
       EventName.REQUEST_INPUT,
       (event: UserInputRequestEvent<ToolSelectionOption>) => {
         const request = event.detail;
         const isChild = subagents.isChildSession(request.sessionId);
-        if (request.sessionId !== agent.sessionId && !isChild) return;
+        if (request.sessionId !== agent.session.id && !isChild) return;
         openInputRequests++;
         leadWith('requires_action');
         void answerInputRequest(
@@ -282,30 +293,34 @@ export class TurnRunner {
             );
           })
           .catch(error =>
-            logger.log(
-              'failed to emit INPUT_RESPONSE for an input request',
-              'error',
-              error
-            )
+            logger.log('failed to emit INPUT_RESPONSE for an input request', {
+              error,
+            })
           );
-      }
+      },
+      eventController.signal
     );
-    const offContextUsage = eventOn(
+    eventOn(
       EventName.CONTEXT_USAGE,
       (event: ContextUsageEvent) => {
-        if (event.detail.sessionId !== agent.sessionId) return;
+        if (event.detail.sessionId !== agent.session.id) return;
         leadWith('running');
         void track(sink.notifyUsage(this.instance, event.detail));
-      }
+      },
+      eventController.signal
     );
-    const offCompaction = forwardCompactionStatus(agent, {
-      sink,
-      sessionId,
-      track,
-      compactionId: crypto.randomUUID(),
-      isCancelled: () => turn.signal.aborted,
-      onActivity: () => leadWith('running'),
-    });
+    forwardCompactionStatus(
+      agent,
+      {
+        sink,
+        sessionId,
+        track,
+        compactionId: crypto.randomUUID(),
+        isCancelled: () => turn.signal.aborted,
+        onActivity: () => leadWith('running'),
+      },
+      eventController.signal
+    );
 
     try {
       onPromptAccepted?.();
@@ -314,9 +329,9 @@ export class TurnRunner {
         command.hasValue() &&
         isAdvertisedCommand(agent, command.value().name)
       ) {
-        const slash = command.value();
-        logger.log('slash command', 'name', slash.name);
-        await executeAgentCommand(agent, slash);
+        const slashCommand = command.value();
+        logger.log('slash command', { name: slashCommand.name });
+        await executeAgentCommand(agent, slashCommand);
       } else {
         await agent.submitMessage(
           prompt.text,
@@ -328,12 +343,12 @@ export class TurnRunner {
     } catch (error) {
       stopReason = AcpStopReason.ERROR;
       turnError = toTurnError(error);
-      logger.log('turn failed', 'error', turnError.message);
+      logger.log('turn failed', { error: turnError.message });
     } finally {
       // A turn with no forwarded activity never triggered the lead; a failed
       // lead write was already logged by `track`.
       leadWith('running');
-      await leadWrite.catch(() => undefined);
+      await leadWrite;
       // Await in-flight updates so they reach the client before the idle
       // report, in emission order.
       await Promise.allSettled([...pendingNotifications]);
@@ -342,15 +357,7 @@ export class TurnRunner {
       // children never stay stuck on `running`.
       await subagents.settle(SUBAGENT_SETTLE_TIMEOUT_MS);
       turn.signal.removeEventListener('abort', onTurnAborted);
-      agent.off(AgentEvents.MESSAGE, forward);
-      detachReasoning();
-      offGlobalMessages();
-      offSubagentStates();
-      offChildReasoning();
-      offInputRequests();
-      offContextUsage();
-      offCompaction();
-      agent.off(AgentEvents.TURN_INTERRUPTED, onAgentInterrupted);
+      eventController.abort();
     }
 
     // A plan board open at turn end never reached its settled snapshot and
@@ -358,7 +365,7 @@ export class TurnRunner {
     removeOpenPlans(forwardState).forEach(removal => track(removal));
 
     // The idle snapshot ends the turn, before any queued prompt starts its own turn.
-    logger.log('session/prompt', 'stopReason', stopReason);
+    logger.log('session/prompt', { stopReason });
     const snapshot: SessionStateSnapshot = {
       state: 'idle',
       stopReason,

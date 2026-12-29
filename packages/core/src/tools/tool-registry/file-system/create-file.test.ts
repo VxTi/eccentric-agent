@@ -1,27 +1,20 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { NotifierChannel } from '../../../events';
-import { type ToolChannelParams } from '../../tool-definition';
-import { ConfigKey, type AgentBase } from '../../../agent-base';
-import { createAgent, mockSession } from '../../../__testutils__';
+import { ConfigKey } from '../../../agent-base';
+import { createAgent } from '../../../__testutils__';
+import { mockToolContext } from '../../../__testutils__/tool-fixtures';
 import {
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { createFile } from './create-file';
 
-const channel = new NotifierChannel<ToolChannelParams>(
-  'test',
-  mockSession(),
-  () => {}
-);
-const signal = new AbortController().signal;
-
 const fixtureDir = '/create-file-test';
 const filePath = `${fixtureDir}/fixture.txt`;
 const EXISTING_CONTENT = 'existing';
 const NEW_CONTENT = 'replacement';
 
-const agent: AgentBase = createAgent(fixtureDir);
+const agent = createAgent(fixtureDir);
+const toolContext = mockToolContext({ agent });
 
 beforeEach(() => {
   resetMockFs();
@@ -57,9 +50,7 @@ describe('create_file', () => {
 
       const result = await createFile.handle({
         input: { path: filePath, content: NEW_CONTENT, overwrite },
-        channel,
-        signal,
-        agent,
+        toolContext,
       });
 
       const rejected = overwrite !== true && !autoApprove;
@@ -74,9 +65,7 @@ describe('create_file', () => {
 
     const result = await createFile.handle({
       input: { path: filePath, content: NEW_CONTENT },
-      channel,
-      signal,
-      agent,
+      toolContext,
     });
 
     expect(result.ok).toBe(true);
@@ -94,8 +83,7 @@ describe('create_file', () => {
       expect(
         createFile.requiresApproval({
           input: { path: filePath, content: NEW_CONTENT },
-          agent,
-          channel: {} as never,
+          toolContext,
         })
       ).toBe(requiresApproval);
     }

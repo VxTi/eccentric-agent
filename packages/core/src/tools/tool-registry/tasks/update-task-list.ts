@@ -22,7 +22,12 @@ export const updateTaskList = createTool({
     return outputSchema;
   },
 
-  handle({ input: { updates }, agent: { taskList } }) {
+  handle({
+    input: { updates },
+    toolContext: {
+      agent: { taskList },
+    },
+  }) {
     if (!taskList.hasTasks) {
       return Result.Error(
         'No task list exists. Call `create_task_list` before updating tasks.'

@@ -1,30 +1,29 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentBase } from '../../agent-base';
-import type { ToolChannelParams } from '../tool-definition';
+import { mockAgent } from '../../__testutils__';
+import type { IAgent } from '../../agent-base';
+import type { ToolChannelParams } from '../common';
 import { mockNotifierChannel } from '../../__testutils__/message-fixtures';
+import { mockToolContext } from '../../__testutils__/tool-fixtures';
 import { reportTaskStatus } from './report-task-status';
 
-type HandleInput = Parameters<typeof reportTaskStatus.handle>[0];
-
 /** Runs the tool against a recording channel and the given mock agent. */
-function runTool(agent: unknown, input: { status: string }) {
+function runTool(agent: IAgent, input: { status: string }) {
   const notified: ToolChannelParams[] = [];
   const channel = mockNotifierChannel<ToolChannelParams>({
     notifier: (message: ToolChannelParams) => notified.push(message),
   });
+  const toolContext = mockToolContext({ agent, channel });
 
-  const props: Omit<HandleInput, 'input'> = {
-    channel,
-    signal: new AbortController().signal,
-    agent: agent as AgentBase,
+  return {
+    notified,
+    result: reportTaskStatus.handle({ input, toolContext }),
   };
-  return { notified, result: reportTaskStatus.handle({ input, ...props }) };
 }
 
 describe('report_task_status', () => {
   it('invokes the agent status hook with the reported status and notifies nothing', () => {
     const onStatusReport = vi.fn();
-    const agent = { onStatusReport } as unknown as AgentBase;
+    const agent = { onStatusReport } as unknown as IAgent;
     const { notified, result } = runTool(agent, { status: 'reading files' });
 
     expect(result).toMatchObject({
@@ -39,7 +38,7 @@ describe('report_task_status', () => {
   });
 
   it('resolves as an error without invoking any hook for a non-task agent', () => {
-    const agent = {} as unknown as AgentBase;
+    const agent = mockAgent();
     const { notified, result } = runTool(agent, { status: 'reading files' });
 
     expect(result).toMatchObject({

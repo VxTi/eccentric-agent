@@ -1,9 +1,11 @@
-import { mockNotifierChannel } from '../../__testutils__';
-import { type AgentBase } from '../../agent-base';
 // Deep import: keeps the __testutils__ barrel (agent/emitters chain) out of
+import { mockAgent, mockSession } from '../../__testutils__';
 // this file's module graph.
+import {
+  mockToolContext,
+  mockToolHostContext,
+} from '../../__testutils__/tool-fixtures';
 import { optional } from '@eccentric-agent/utils';
-import { type ToolChannelParams } from '../tool-definition';
 import {
   mockFs,
   resetMockFs,
@@ -30,7 +32,6 @@ const FILE_PATH = `${FIXTURE_DIR}/src/sample.ts`;
 const SOURCE = 'const alpha = 1;\nconst beta = alpha;\n';
 const URI = `file://${FILE_PATH}`;
 
-const channel = mockNotifierChannel<ToolChannelParams>();
 const signal = new AbortController().signal;
 
 interface MockServer {
@@ -48,19 +49,18 @@ const server: MockServer = {
 const activeServer = vi.fn();
 const activateLspServer = vi.fn();
 
-const agent = {
-  cwd: FIXTURE_DIR,
-  lspRegistry: { activeServer },
-  activateLspServer,
-} as unknown as AgentBase;
+const session = mockSession();
+const toolContext = mockToolContext({
+  agent: mockAgent({ cwd: FIXTURE_DIR }),
+  host: mockToolHostContext(session, {
+    getActiveLspServer: activeServer,
+    activateLspServer,
+  }),
+  signal,
+});
 
 function run(input: LspInput) {
-  return lsp.handle({
-    input,
-    channel,
-    signal,
-    agent,
-  });
+  return lsp.handle({ input, toolContext });
 }
 
 const locationOf = (line: number, character: number) => ({

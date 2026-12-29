@@ -1,7 +1,11 @@
 import type { ToolSet } from 'ai';
-import { MessageType, type ToolCallMessage } from '@eccentric-agent/utils';
-import type { AgentBase } from './agent-base';
-import type { NotifierChannel } from './events/notifier';
+import {
+  MessageType,
+  Result,
+  type ToolCallMessage,
+} from '@eccentric-agent/utils';
+import type { AbstractAgent } from './agent-base';
+import type { Channel } from './events/channel-registry';
 import {
   type AgentMessagePayload,
   type AgentReasoningDeltaEvent,
@@ -9,19 +13,17 @@ import {
   eventOn,
   type SubagentStateChangeEventDetails,
 } from './events';
-import { type SessionId } from './session/common';
-import { createSessionId } from './session';
-import type { ToolChannelParams } from './tools/tool-definition';
+import type { ToolChannelParams } from './tools/common';
 import {
   createAgent,
   makeSkill,
   mockStream,
   mockSuccessfulStream,
-} from './__testutils__/agent-fixtures';
-import { executeTool, makeTestTool } from './__testutils__/tool-fixtures';
-import { mockNotifierChannel } from './__testutils__/message-fixtures';
-import { mockSession } from './__testutils__/session-fixtures';
-import { Result } from '@eccentric-agent/utils';
+  executeTool,
+  makeTestTool,
+  mockNotifierChannel,
+  mockToolHostContext,
+} from './__testutils__';
 import { describe, expect, it, vi } from 'vitest';
 import { SkillInclusion } from './skills/model';
 import { SubAgent } from './sub-agent';
@@ -33,25 +35,22 @@ vi.mock('ai', async importOriginal => {
   return { ...actual, streamText: streamTextMock };
 });
 
-const parentSessionId = createSessionId();
-
 const channel = mockNotifierChannel<ToolChannelParams>({
   channelId: 'test-channel',
-  session: mockSession({ sessionId: parentSessionId }),
 });
 
 function buildSubAgent(
-  primary: AgentBase,
+  parent: AbstractAgent,
   skills?: string[],
-  signal: AbortSignal = new AbortController().signal,
-  callback: (data: Result<string, Error>) => void = () => {}
+  signal: AbortSignal = new AbortController().signal
 ): SubAgent {
   return new SubAgent({
     goal: 'do the thing',
-    callback,
+    title: 'Task',
     signal,
     channel,
-    primaryAgent: primary,
+    parent,
+    host: mockToolHostContext(parent.session),
     cwd: '/virtual/cwd',
     skills,
   });
@@ -102,11 +101,8 @@ describe('SubAgent system prompt', () => {
   });
 });
 
-function expectAbortedError(result: Result<string, Error> | undefined): Error {
-  expect.assert(
-    result !== undefined && !result.ok,
-    'Expected the sub-agent to abort.'
-  );
+function expectAbortedError(result: Result<string, Error>): Error {
+  expect.assert(!result.ok, 'Expected the sub-agent to abort.');
   return result.error;
 }
 
@@ -115,26 +111,24 @@ describe('SubAgent session identity', () => {
     const primary = createAgent('/virtual/cwd');
     const sub = buildSubAgent(primary);
 
-    expect(sub.sessionId).not.toBe(primary.sessionId);
-    expect(sub.sessionId).not.toBe(parentSessionId);
-    expect(sub.parentSessionId).toBe(parentSessionId);
+    expect(sub.session.id).not.toBe(primary.session.id);
+    expect(sub.parentSessionId).toBe(primary.session.id);
   });
 });
 
 describe('SubAgent abort', () => {
-  it('rejects with the abort error before any model step when the signal is already aborted', async () => {
+  it('settles with the abort error before any model step when the signal is already aborted', async () => {
     const controller = new AbortController();
     controller.abort();
 
-    const results: Result<string, Error>[] = [];
     const primary = createAgent('/virtual/cwd');
-    buildSubAgent(primary, undefined, controller.signal, r =>
-      results.push(r)
-    ).start();
+    const result = await buildSubAgent(
+      primary,
+      undefined,
+      controller.signal
+    ).run();
 
-    await vi.waitFor(() => expect(results).toHaveLength(1));
-
-    expect(expectAbortedError(results[0]).message).toBe(
+    expect(expectAbortedError(result).message).toBe(
       'Sub-agent aborted before accomplishing its goal.'
     );
     expect(streamTextMock).not.toHaveBeenCalled();
@@ -146,11 +140,8 @@ describe('SubAgent abort', () => {
       neverEndingStream(controller.signal)
     );
 
-    const results: Result<string, Error>[] = [];
     const primary = createAgent('/virtual/cwd');
-    buildSubAgent(primary, undefined, controller.signal, r =>
-      results.push(r)
-    ).start();
+    const pending = buildSubAgent(primary, undefined, controller.signal).run();
 
     await vi.waitFor(() => expect(streamTextMock).toHaveBeenCalledTimes(1));
     const call = streamTextMock.mock.calls[0] as unknown as [
@@ -160,8 +151,7 @@ describe('SubAgent abort', () => {
 
     controller.abort();
 
-    await vi.waitFor(() => expect(results).toHaveLength(1));
-    expect(expectAbortedError(results[0]).message).toBe(
+    expect(expectAbortedError(await pending).message).toBe(
       'Sub-agent aborted before accomplishing its goal.'
     );
   });
@@ -171,13 +161,12 @@ const DELEGATE_CHANNEL_ID = 'delegate-call-1';
 
 /** A channel shaped like the delegating tool's, recording what reaches it. */
 function recordingDelegateChannel(): {
-  channel: NotifierChannel<ToolChannelParams>;
+  channel: Channel<ToolChannelParams>;
   forwarded: ToolChannelParams[];
 } {
   const forwarded: ToolChannelParams[] = [];
   const channel = mockNotifierChannel<ToolChannelParams>({
     channelId: DELEGATE_CHANNEL_ID,
-    session: mockSession({ sessionId: 'parent-session' as SessionId }),
     notifier: (message: ToolChannelParams) => forwarded.push(message),
   });
   return { channel, forwarded };
@@ -239,32 +228,32 @@ describe('SubAgent lifecycle announcements', () => {
     const sub = new SubAgent({
       goal: 'do the thing',
       title: 'Research task',
-      callback: () => {},
       signal,
       channel: recordingDelegateChannel().channel,
-      primaryAgent: primary,
+      parent: primary,
+      host: mockToolHostContext(primary.session),
       cwd: '/virtual/cwd',
     });
     streamTextMock
       .mockImplementationOnce(() => mockSuccessfulStream())
       .mockImplementationOnce(() => mockSuccessfulStream());
-    sub.start();
+    void sub.run();
 
     await executeTool(toolsetOf(sub), 'complete_goal');
     await vi.waitFor(() => expect(states).toHaveLength(2));
 
     expect(states).toEqual([
       {
-        sessionId: sub.sessionId,
-        parentSessionId: 'parent-session',
+        sessionId: sub.session.id,
+        parentSessionId: primary.session.id,
         toolCallId: DELEGATE_CHANNEL_ID,
         title: 'Research task',
         description: 'do the thing',
         state: 'running',
       },
       {
-        sessionId: sub.sessionId,
-        parentSessionId: 'parent-session',
+        sessionId: sub.session.id,
+        parentSessionId: primary.session.id,
         toolCallId: DELEGATE_CHANNEL_ID,
         title: 'Research task',
         description: 'do the thing',
@@ -277,17 +266,15 @@ describe('SubAgent lifecycle announcements', () => {
 
   it('reports idle with the error stop reason when the loop never accomplishes the goal', async () => {
     const { states, off } = collectSubagentStates();
-    const results: Result<string, Error>[] = [];
     const primary = createAgent('/virtual/cwd');
-    const sub = buildSubAgent(primary, undefined, undefined, r =>
-      results.push(r)
-    );
+    const sub = buildSubAgent(primary);
     streamTextMock.mockImplementation(() => mockSuccessfulStream());
-    sub.start();
 
-    await vi.waitFor(() => expect(results).toHaveLength(1));
+    const result = await sub.run();
+
+    expect(result.ok).toBe(false);
     expect(states.at(-1)).toMatchObject({
-      sessionId: sub.sessionId,
+      sessionId: sub.session.id,
       state: 'idle',
       stopReason: 'error',
     });
@@ -302,7 +289,7 @@ describe('SubAgent lifecycle announcements', () => {
     streamTextMock.mockImplementation(() =>
       neverEndingStream(controller.signal)
     );
-    sub.start();
+    void sub.run();
     await vi.waitFor(() => expect(streamTextMock).toHaveBeenCalled());
 
     controller.abort();
@@ -324,30 +311,31 @@ describe('SubAgent child traffic', () => {
     const primary = createAgent('/virtual/cwd');
     const probe = makeTestTool({
       internalName: 'probe_tool',
-      handle: ({ channel: toolChannel }) => {
-        toolChannel.notify({ content: '  probe notice  ' });
+      handle: ({ toolContext }) => {
+        toolContext.channel.notify({ content: '  probe notice  ' });
         return Result.Ok({ data: { ok: true } });
       },
     });
     const sub = new SubAgent({
       goal: 'do the thing',
-      callback: () => {},
+      title: 'Task',
       signal: controller.signal,
       channel,
-      primaryAgent: primary,
+      parent: primary,
+      host: mockToolHostContext(primary.session),
       cwd: '/virtual/cwd',
       tools: [probe],
     });
     streamTextMock.mockImplementation(() =>
       neverEndingStream(controller.signal)
     );
-    sub.start();
+    void sub.run();
 
     await executeTool(toolsetOf(sub), 'probe_tool');
     controller.abort();
 
     const childMessages = messages.filter(
-      ({ sessionId }) => sessionId === sub.sessionId
+      ({ sessionId }) => sessionId === sub.session.id
     );
     const notices = childMessages.map(
       ({ message }) => message as ToolCallMessage
@@ -407,14 +395,14 @@ describe('SubAgent child traffic', () => {
         ] as never)
       )
       .mockImplementation(() => neverEndingStream(controller.signal));
-    sub.start();
+    void sub.run();
 
     await vi.waitFor(() => expect(messages.length).toBeGreaterThan(0));
     controller.abort();
 
     const text = messages.filter(
       ({ sessionId, message }) =>
-        sessionId === sub.sessionId && message.type === MessageType.ASSISTANT
+        sessionId === sub.session.id && message.type === MessageType.ASSISTANT
     );
     expect(text.map(({ message }) => message.content)).toEqual([
       'Hello',
@@ -438,15 +426,19 @@ describe('SubAgent child traffic', () => {
         ] as never)
       )
       .mockImplementation(() => neverEndingStream(controller.signal));
-    sub.start();
+    void sub.run();
 
     await vi.waitFor(() => expect(deltas.length).toBeGreaterThan(0));
     controller.abort();
 
     expect(deltas).toEqual([
-      { sessionId: sub.sessionId, id: expect.any(String), content: 'thinking' },
       {
-        sessionId: sub.sessionId,
+        sessionId: sub.session.id,
+        id: expect.any(String),
+        content: 'thinking',
+      },
+      {
+        sessionId: sub.session.id,
         id: deltas[0]!.id,
         content: 'thinking harder',
       },

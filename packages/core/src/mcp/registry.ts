@@ -1,8 +1,7 @@
-import type { Session } from '../session/session';
+import type { SessionEventEmitter } from '../session/session-event-emitter';
 import type { DisabledMcpConfig, McpInitFailure } from './discovery';
 import type { McpServerConfig } from './models';
 import { getErrorMessage } from '@eccentric-agent/utils';
-import { emitFailedConfigs } from './discovery';
 import { loadMcpConfig, MCP } from './mcp';
 
 /** An MCP server handed to a single agent instance, e.g. by an ACP client in
@@ -19,6 +18,19 @@ export class McpRegistry {
   private _failures: McpInitFailure[] = [];
   private _disabled: DisabledMcpConfig[] = [];
 
+  /** The failures of the last load; a fresh load clears them up front, so a
+   *  failed load leaves an empty list (prior servers are kept, matching the
+   *  historical behavior). */
+  public get failures(): McpInitFailure[] {
+    return this._failures;
+  }
+
+  /** The disabled server configs of the last load, as discovery reported
+   *  them. */
+  public get disabled(): DisabledMcpConfig[] {
+    return this._disabled;
+  }
+
   public register(server: MCP): void {
     this._servers.add(server);
   }
@@ -27,57 +39,54 @@ export class McpRegistry {
     return Array.from(this._servers);
   }
 
-  public get failures(): McpInitFailure[] {
-    return this._failures;
-  }
-
-  public get disabled(): DisabledMcpConfig[] {
-    return this._disabled;
-  }
-
   /**
    * Clears previously reported failures up front so a failed load leaves an
    * empty failure list (prior servers are kept, matching existing behavior).
    */
-  public async load(props: {
+  public async initialize(props: {
     cwd: string;
     signal: AbortSignal;
-    session: Session;
+    eventEmitter: SessionEventEmitter;
     extraServers?: SessionMcpServer[];
-  }): Promise<void> {
-    const { cwd, signal, session, extraServers = [] } = props;
+  }): Promise<{ failures: McpInitFailure[] }> {
+    try {
+      const { cwd, signal, extraServers = [] } = props;
 
-    this._failures = [];
-    this._disabled = [];
-    const { servers, failures, disabled } = await loadMcpConfig(
-      cwd,
-      signal,
-      session
-    );
-    this._failures = failures;
-    this._disabled = disabled;
-    servers.forEach(server => this.register(server));
+      const initFailures: McpInitFailure[] = [];
 
-    const extraFailures: McpInitFailure[] = [];
-    for (const { name, config } of extraServers) {
-      const created = await MCP.create(name, config, SESSION_SOURCE, signal);
-      if (created.ok) {
-        this.register(created.data);
-      } else {
-        extraFailures.push({
-          name,
-          reason: getErrorMessage(created.error),
-          sourcePath: SESSION_SOURCE,
-        });
+      const { servers, failures, disabled } = await loadMcpConfig(cwd, signal);
+      this._disabled = disabled;
+      initFailures.push(...failures);
+      servers.forEach(server => this.register(server));
+
+      for (const { name, config } of extraServers) {
+        const created = await MCP.create(name, config, SESSION_SOURCE, signal);
+        if (created.ok) {
+          this.register(created.data);
+        } else {
+          initFailures.push({
+            name,
+            reason: getErrorMessage(created.error),
+            sourcePath: SESSION_SOURCE,
+          });
+        }
       }
-    }
-    if (extraFailures.length > 0) {
-      this._failures.push(...extraFailures);
-      emitFailedConfigs(session, extraFailures);
+
+      this._failures = initFailures;
+      return { failures: initFailures };
+    } catch (error: unknown) {
+      this._failures = [
+        {
+          name: 'unknown',
+          reason: getErrorMessage(error),
+          sourcePath: SESSION_SOURCE,
+        },
+      ];
+      return { failures: this._failures };
     }
   }
 
-  public async close(): Promise<void> {
+  public async stop(): Promise<void> {
     await Promise.allSettled(this.servers.map(server => server.close()));
   }
 }

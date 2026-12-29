@@ -1,9 +1,6 @@
 import {
-  client,
   type ClientContext,
   type PromptResponse,
-  type RequestPermissionRequest,
-  type RequestPermissionResponse,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
@@ -12,69 +9,10 @@ import {
   ToolSelectionOption,
 } from '@eccentric-agent/core';
 import { MessageType, type ToolCallMessage } from '@eccentric-agent/utils';
-import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
-import {
-  MockAgent,
-  type MockAgentProps,
-  type MockSubagent,
-} from '@eccentric-agent/core/__testutils__/mock-agent';
+import { type MockSubagent } from '@eccentric-agent/core/__testutils__/mock-agent';
 import { describe, expect, it, vi } from 'vitest';
-import { AcpV2 } from './acp';
-import { connectOverPipe, initializeV2, newSession } from '../__testutils__';
-
-interface Harness {
-  agent: ClientContext;
-  updates: UpdateSessionNotification[];
-  permissionRequests: RequestPermissionRequest[];
-  mocks: MockAgent[];
-  close: () => void;
-}
-
-const CANCELLED_PERMISSION: RequestPermissionResponse = {
-  outcome: { outcome: 'cancelled' },
-};
-
-function makeHarness(
-  configureMock: (props: MockAgentProps) => MockAgentProps = mock => ({
-    ...mock,
-    script: ['done'],
-  }),
-  answerPermission: (
-    request: RequestPermissionRequest
-  ) => RequestPermissionResponse = () => CANCELLED_PERMISSION
-): Harness {
-  const mocks: MockAgent[] = [];
-  const acp = new AcpV2({
-    agentFactory: factoryProps => {
-      const mock = new MockAgent({
-        ...factoryProps,
-        ...configureMock(factoryProps),
-      });
-      mocks.push(mock);
-      return mockAgentInstance(mock);
-    },
-  });
-
-  const updates: UpdateSessionNotification[] = [];
-  const clientApp = client({ name: 'test-client' });
-  clientApp.onNotification('session/update', ctx => {
-    updates.push(ctx.params);
-  });
-  const permissionRequests: RequestPermissionRequest[] = [];
-  clientApp.onRequest('session/request_permission', ctx => {
-    permissionRequests.push(ctx.params);
-    return answerPermission(ctx.params);
-  });
-
-  const pipe = connectOverPipe(acp, clientApp);
-  return {
-    agent: pipe.connection.agent,
-    updates,
-    permissionRequests,
-    mocks,
-    close: pipe.close,
-  };
-}
+import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
+import { initializeV2, newSession } from '../__testutils__';
 
 type StateUpdateUpdate = Extract<
   UpdateSessionNotification['update'],
@@ -206,10 +144,9 @@ describe('ACP subagent child sessions (capable client)', () => {
         }),
       ],
     });
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      subagents: [child],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { subagents: [child] },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -253,10 +190,9 @@ describe('ACP subagent child sessions (capable client)', () => {
         }),
       ],
     });
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      subagents: [child],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { subagents: [child] },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -294,10 +230,9 @@ describe('ACP subagent child sessions (capable client)', () => {
 
     const first = mockChild({ sessionId: child1SessionId, title: 'First' });
     const second = mockChild({ sessionId: child2SessionId, title: 'Second' });
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      subagents: [first, second],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { subagents: [first, second] },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -329,17 +264,18 @@ describe('ACP subagent child sessions (capable client)', () => {
     const child1SessionId = createSessionId();
     const child2SessionId = createSessionId();
 
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      subagents: [
-        mockChild({ sessionId: child1SessionId, title: 'Fine' }),
-        mockChild({
-          sessionId: child2SessionId,
-          title: 'Broken',
-          settle: 'error',
-        }),
-      ],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: {
+        subagents: [
+          mockChild({ sessionId: child1SessionId, title: 'Fine' }),
+          mockChild({
+            sessionId: child2SessionId,
+            title: 'Broken',
+            settle: 'error',
+          }),
+        ],
+      },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -379,10 +315,9 @@ describe('ACP subagent child sessions (capable client)', () => {
       sessionId: child1SessionId,
       hangsUntilCancel: true,
     });
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      subagents: [child],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { subagents: [child] },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -430,11 +365,9 @@ describe('ACP subagent child sessions (capable client)', () => {
       ],
       text: ['Found', ' it'],
     });
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      script: [],
-      subagents: [child],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { script: [], subagents: [child] },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -482,11 +415,9 @@ describe('ACP subagent child sessions (capable client)', () => {
     async ({ settle, stopReason }) => {
       const childSessionId = createSessionId();
       const child = mockChild({ sessionId: childSessionId, settle });
-      const { agent, updates, close } = makeHarness(mock => ({
-        ...mock,
-        script: [],
-        subagents: [child],
-      }));
+      const { agent, updates, close } = makeAcpV2Harness({
+        mock: { script: [], subagents: [child] },
+      });
       await initializeV2(agent);
       const sessionId = await newSession(agent);
 
@@ -513,10 +444,12 @@ describe('ACP subagent child sessions (capable client)', () => {
         ],
       },
     });
-    const { agent, updates, permissionRequests, close } = makeHarness(
-      mock => ({ ...mock, subagents: [child] }),
-      () => ({ outcome: { outcome: 'selected', optionId: 'allow' } })
-    );
+    const { agent, updates, permissionRequests, close } = makeAcpV2Harness({
+      mock: { subagents: [child] },
+      answerPermission: () => ({
+        outcome: { outcome: 'selected', optionId: 'allow' },
+      }),
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
 
@@ -569,11 +502,9 @@ describe('ACP subagent child sessions (capable client)', () => {
         }),
       ],
     });
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      script: ['done'],
-      subagents: [first, second],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { script: ['done'], subagents: [first, second] },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     updates.length = 0;
@@ -622,10 +553,9 @@ describe('ACP subagent child sessions (capable client)', () => {
 describe('client requests addressed to a child session', () => {
   it('rejects a prompt naming a child session with invalid params', async () => {
     const childSessionId = createSessionId();
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      subagents: [mockChild({ sessionId: childSessionId })],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { subagents: [mockChild({ sessionId: childSessionId })] },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, updates, sessionId);
@@ -641,10 +571,9 @@ describe('client requests addressed to a child session', () => {
 
   it('rejects a config-option change naming a child session with invalid params', async () => {
     const childSessionId = createSessionId();
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      subagents: [mockChild({ sessionId: childSessionId })],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { subagents: [mockChild({ sessionId: childSessionId })] },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, updates, sessionId);
@@ -662,10 +591,9 @@ describe('client requests addressed to a child session', () => {
 
   it('ignores a cancel naming a child session and keeps the parent working', async () => {
     const childSessionId = createSessionId();
-    const { agent, updates, close } = makeHarness(mock => ({
-      ...mock,
-      subagents: [mockChild({ sessionId: childSessionId })],
-    }));
+    const { agent, updates, close } = makeAcpV2Harness({
+      mock: { subagents: [mockChild({ sessionId: childSessionId })] },
+    });
     await initializeV2(agent);
     const sessionId = await newSession(agent);
     await prompt(agent, updates, sessionId);

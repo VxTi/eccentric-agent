@@ -114,4 +114,44 @@ describe('buildTreeRows', () => {
     const fileRows = rows.filter(row => row.kind === 'file');
     expect(fileRows.map(row => row.fileIndex)).toEqual([0, 1]);
   });
+
+  it.each`
+    changedFiles                                       | parentFileIndex | nestedFileIndex
+    ${[{ filePath: 'src' }, { filePath: 'src/x.ts' }]} | ${0}            | ${1}
+    ${[{ filePath: 'src/x.ts' }, { filePath: 'src' }]} | ${1}            | ${0}
+  `(
+    'renders a path that is both file and directory as the file row plus its children',
+    ({ changedFiles, parentFileIndex, nestedFileIndex }) => {
+      const rows = makeFileTreeRows(changedFiles);
+
+      expect(rows).toEqual([
+        {
+          kind: 'file',
+          filePath: 'src',
+          label: 'src',
+          prefix: '└ ',
+          fileIndex: parentFileIndex,
+        },
+        {
+          kind: 'file',
+          filePath: 'src/x.ts',
+          label: 'x.ts',
+          prefix: '  └ ',
+          fileIndex: nestedFileIndex,
+        },
+      ]);
+    }
+  );
+
+  it.each`
+    scenario                                             | files
+    ${'plain nesting'}                                   | ${[{ filePath: 'src' }, { filePath: 'src/x.ts' }]}
+    ${'file before its nested file'}                     | ${[{ filePath: 'src' }, { filePath: 'src/x.ts' }]}
+    ${'nested file before its parent path'}              | ${[{ filePath: 'src/x.ts' }, { filePath: 'src' }]}
+    ${'file colliding with a nested directory ancestor'} | ${[{ filePath: 'src/a' }, { filePath: 'src/a/b.ts' }]}
+  `('keeps row keys unique: $scenario', ({ files }) => {
+    const rows = makeFileTreeRows(files);
+
+    expect(new Set(rows.map(row => row.filePath)).size).toBe(rows.length);
+  });
 });

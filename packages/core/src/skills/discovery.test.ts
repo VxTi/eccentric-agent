@@ -1,11 +1,14 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockSession, makeSkill, skillMarkdown } from '../__testutils__';
+import { makeSkill, skillMarkdown } from '../__testutils__';
+import { createSessionId, createSessionEventEmitter } from '../session';
 import {
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { discoverSkillFiles } from './discovery';
+
+const eventEmitter = createSessionEventEmitter(createSessionId());
 
 const skillsRootPathsRef: { current?: { user?: string; project?: string } } =
   {};
@@ -40,7 +43,7 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, mockSession());
+    const skills = await discoverSkillFiles(testCwd, eventEmitter);
 
     expect(skills.map(skill => skill.name).sort()).toEqual([
       'project-skill',
@@ -62,7 +65,7 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, mockSession());
+    const skills = await discoverSkillFiles(testCwd, eventEmitter);
 
     expect(skills).toHaveLength(1);
     expect(skills[0]?.description).toBe('Project version');
@@ -80,7 +83,7 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, mockSession());
+    const skills = await discoverSkillFiles(testCwd, eventEmitter);
 
     expect(skills).toHaveLength(1);
     expect(skills[0]?.name).toBe('flat-skill');
@@ -100,7 +103,7 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, mockSession());
+    const skills = await discoverSkillFiles(testCwd, eventEmitter);
 
     expect(skills).toHaveLength(1);
     expect(skills[0]?.name).toBe('dir-skill');
@@ -125,7 +128,7 @@ describe('discoverSkillFiles', () => {
     mockFs.files.set(path.join(skillDir, 'scripts', 'run.sh'), 'run');
     mockFs.files.set(path.join(skillDir, 'references', 'guide.md'), 'Guide.');
 
-    const [skill] = await discoverSkillFiles(testCwd, mockSession());
+    const [skill] = await discoverSkillFiles(testCwd, eventEmitter);
 
     expect(skill?.rootPath).toBe(skillDir);
     expect(skill?.bundledFiles).toEqual([
@@ -146,7 +149,7 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const [skill] = await discoverSkillFiles(testCwd, mockSession());
+    const [skill] = await discoverSkillFiles(testCwd, eventEmitter);
 
     expect(skill?.rootPath).toBeUndefined();
     expect(skill?.bundledFiles).toBeUndefined();
@@ -176,7 +179,7 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, mockSession());
+    const skills = await discoverSkillFiles(testCwd, eventEmitter);
 
     expect(skills.map(skill => skill.name).sort()).toEqual([
       'dir-skill',
@@ -189,7 +192,7 @@ describe('discoverSkillFiles', () => {
     await mockFs.mkdir(skillDir);
     mockFs.files.set(path.join(skillDir, 'README.md'), 'Not a skill.');
 
-    const skills = await discoverSkillFiles(testCwd, mockSession());
+    const skills = await discoverSkillFiles(testCwd, eventEmitter);
 
     expect(skills).toEqual([]);
   });
@@ -208,7 +211,7 @@ describe('discoverSkillFiles', () => {
       )
     );
 
-    const skills = await discoverSkillFiles(testCwd, mockSession());
+    const skills = await discoverSkillFiles(testCwd, eventEmitter);
 
     expect(skills).toEqual([]);
   });
@@ -216,7 +219,7 @@ describe('discoverSkillFiles', () => {
   it('returns no skills when the skills root does not exist', async () => {
     skillsRootPathsRef.current = { project: path.join(skillsRoot, 'missing') };
 
-    const skills = await discoverSkillFiles(testCwd, mockSession());
+    const skills = await discoverSkillFiles(testCwd, eventEmitter);
 
     expect(skills).toEqual([]);
   });

@@ -1,30 +1,31 @@
 import type { ModelMessage, ToolSet } from 'ai';
-import type { ModelDefinition } from './models';
-import { type SessionId } from './session/common';
-import type { StreamMessageDelta } from './stream-blocks';
-import { Notifier } from './events';
-import {
-  type Message,
-  BitSet,
-  type EventCleanupFn,
+import type {
+  DisposableFn,
+  EmittableMessage,
+  Message,
+  Optional,
 } from '@eccentric-agent/utils';
 import {
-  type MaybePromise,
-  isNil,
-  isNotNil,
-  type Nullable,
-  isEmptyArray,
-  compact,
-} from '@vxti/typed';
-import { Session } from './session/session';
+  BitSet,
+  SignalEmitter,
+  filterOptionalValues,
+  optional,
+} from '@eccentric-agent/utils';
+import { type MaybePromise, isEmptyArray, isNil, isNotNil } from '@vxti/typed';
+import { type ILogger, SessionLogger } from './logger';
+import type { ModelDefinition } from './models';
+import {
+  type Session,
+  type SessionEventEmitter,
+  createSessionEventEmitter,
+} from './session';
+import type { StreamMessageDelta } from './stream-blocks';
+import { ChannelRegistry, type ReasoningText } from './events';
 import { TaskList } from './tasks';
-import { EventEmitter } from 'node:events';
 import { ContextCompactor } from './context-compaction';
 import { ContextStore } from './context-store';
 import { AgentMemory } from './agent-memory';
 import { DEFAULT_MODEL } from './models';
-import { McpRegistry, type SessionMcpServer } from './mcp';
-import { LspRegistry } from './lsp';
 import {
   constructSkillActivationMessage,
   constructSkillStateReminder,
@@ -76,12 +77,14 @@ export const enum AgentEvents {
   SKILL_LOADED = 'skill-loaded',
   SKILL_ACTIVATED = 'skill-activated',
   SKILL_DEACTIVATED = 'skill-deactivated',
-  MCPS_LOADED = 'mcps-loaded',
-  LSP_STATE_CHANGE = 'lsp-state-change',
+  SKILL_LOAD_FAILED = 'skill-load-failed',
   CONFIG_CHANGE = 'config-change',
 }
 
 export type HookFn<TOut, TIn extends any[] = []> = (...input: TIn) => TOut;
+
+export type StatusReportHook = (status: string) => unknown;
+
 type InferHookReturnType<T> = T extends HookFn<infer Ret, any> ? Ret : never;
 type InferHookArgs<T> = any[] & (T extends HookFn<any, infer F> ? F : []);
 
@@ -92,22 +95,24 @@ export const enum HookType {
 
 interface HookMap {
   [HookType.SYSTEM_PROMPT_INITIALIZATION]: HookFn<MaybePromise<string>>;
-  [HookType.STATUS_UPDATE]: HookFn<any, [string]>;
+  [HookType.STATUS_UPDATE]: StatusReportHook;
 }
 
-interface EventMap {
+export interface AgentEventMap {
   [AgentEvents.MESSAGE]: [Message];
   [AgentEvents.REASONING_DELTA]: [StreamMessageDelta];
-  [AgentEvents.USER_MESSAGE_SUBMITTED]: [string];
-  [AgentEvents.CONVERSATION_SUMMARY]: [string];
+  [AgentEvents.USER_MESSAGE_SUBMITTED]: [prompt: string];
+  [AgentEvents.CONVERSATION_SUMMARY]: [summary: string];
   [AgentEvents.TURN_INTERRUPTED]: [];
-  [AgentEvents.MODEL_CHANGE]: [ModelDefinition];
-  [AgentEvents.CONFIG_CHANGE]: [ConfigKey, AgentConfigMap[ConfigKey]];
-  [AgentEvents.SKILL_LOADED]: [AgentSkill];
-  [AgentEvents.SKILL_ACTIVATED]: [AgentSkill];
-  [AgentEvents.SKILL_DEACTIVATED]: [AgentSkill];
-  [AgentEvents.MCPS_LOADED]: [];
-  [AgentEvents.LSP_STATE_CHANGE]: [];
+  [AgentEvents.CONFIG_CHANGE]: [
+    key: ConfigKey,
+    value: AgentConfigMap[ConfigKey],
+  ];
+  [AgentEvents.SKILL_LOADED]: [skill: AgentSkill];
+  [AgentEvents.SKILL_ACTIVATED]: [skill: AgentSkill];
+  [AgentEvents.SKILL_DEACTIVATED]: [skill: AgentSkill];
+  [AgentEvents.SKILL_LOAD_FAILED]: [];
+  [AgentEvents.MESSAGE_QUEUE_SIZE_CHANGE]: [count: number];
 }
 
 export enum ConfigKey {
@@ -127,29 +132,68 @@ export interface AgentConfigMap {
 type AgentConfig = Partial<AgentConfigMap>;
 type AgentHooks = Partial<HookMap>;
 
-export interface AgentBaseProps {
-  signal: AbortSignal;
+export interface AgentEventSink {
+  emitMessage(message: EmittableMessage): void;
+  emitReasoningDelta(text: ReasoningText): void;
+}
+
+export interface IAgent {
+  readonly session: Session;
+  readonly cwd: string;
+  readonly context: ContextStore;
+  readonly memory: AgentMemory;
+  readonly taskList: TaskList;
+  readonly notifier: ChannelRegistry;
+  readonly toolset: ToolSet;
+  readonly onStatusReport: StatusReportHook | undefined;
+  get autoApprove(): boolean;
+  set autoApprove(value: boolean);
+
+  get model(): ModelDefinition;
+  set model(model: ModelDefinition);
+
+  get reasoningEffort(): ReasoningEffort;
+  readonly events: AgentEventSink;
+  readonly skills: AgentSkill[];
+  getSkillByName(skillName: SkillName): Optional<StatefulAgentSkill>;
+  activateSkill(name: SkillName): void;
+  deactivateSkill(name: SkillName): void;
+  getConfigValue<K extends keyof AgentConfigMap>(
+    key: K,
+    defaultValue: AgentConfigMap[K]
+  ): AgentConfigMap[K];
+  setConfigValue<K extends keyof AgentConfigMap>(
+    key: K,
+    value: AgentConfigMap[K]
+  ): void;
+  onConfigChange<K extends keyof AgentConfigMap>(
+    key: K,
+    listener: (value: AgentConfigMap[K]) => void,
+    signal: AbortSignal
+  ): DisposableFn;
+  listen: SignalEmitter<AgentEventMap>['listen'];
+  getSystemPrompt(): Promise<string>;
+  interrupt(): void;
+}
+
+export interface AbstractAgentProps {
   cwd: string;
-  /** Fixed session id; a fresh uuid is minted when omitted. */
-  sessionId?: SessionId;
-  lifetimeController?: AbortController;
+  session: Session;
   systemPrompt?: string;
   toolset?: ToolSet;
   hooks?: AgentHooks;
-  /** Extra MCP servers scoped to this agent instance; never persisted to the
-   *  user's config files. */
-  mcpServers?: SessionMcpServer[];
+  gitIgnore?: Set<string>;
+  logger?: ILogger;
+  eventEmitter?: SessionEventEmitter;
 }
 
-export abstract class AgentBase extends EventEmitter<EventMap> {
+export abstract class AbstractAgent
+  extends SignalEmitter<AgentEventMap>
+  implements IAgent
+{
   private _systemPrompt?: string;
   private readonly _taskList: TaskList;
   private readonly _memory: AgentMemory;
-  private readonly _mcpRegistry = new McpRegistry();
-  private readonly _mcpServers: SessionMcpServer[];
-  private readonly _lspRegistry = new LspRegistry(() =>
-    this.emit(AgentEvents.LSP_STATE_CHANGE)
-  );
   private readonly _skills: StatefulSkillMap = new Map<
     SkillName,
     StatefulAgentSkill
@@ -163,39 +207,40 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
 
   protected readonly _context: ContextStore;
   protected readonly _contextCompactor = new ContextCompactor();
-  protected readonly _notifier: Notifier;
-  protected readonly _signal: AbortSignal;
-
-  public readonly session: Session;
 
   protected _toolset?: ToolSet;
   protected _requestController?: AbortController;
   protected _status: BitSet<StatusFlag> = new BitSet<StatusFlag>(
     StatusFlag.NONE
   );
+
+  public readonly notifier: ChannelRegistry;
+  public readonly eventEmitter: SessionEventEmitter;
+  public readonly logger: ILogger;
+  public readonly session: Session;
   public readonly cwd: string;
 
   protected constructor({
-    signal,
     cwd,
-    sessionId,
-    lifetimeController,
+    session,
     systemPrompt,
     toolset,
     hooks,
-    mcpServers,
-  }: AgentBaseProps) {
+    logger,
+    eventEmitter,
+  }: AbstractAgentProps) {
     super();
-    this._signal = signal;
     this.cwd = cwd;
-    // Built here so both stay readonly: the agent owns its session, and the
-    // `AgentInstance` pair is handed out by the agent factory.
-    this.session = new Session({ sessionId, lifetimeController });
+    this.session = session;
+    this.eventEmitter =
+      eventEmitter ?? createSessionEventEmitter(this.session.id);
+    this.logger = logger ?? new SessionLogger(this.session.id);
+
     this._memory = new AgentMemory(cwd);
     this._systemPrompt = systemPrompt;
     this._taskList = new TaskList();
     this._context = new ContextStore(cwd);
-    this._notifier = new Notifier(this.session);
+    this.notifier = new ChannelRegistry();
     this._toolset = toolset;
     this._config = {
       reasoningEffort: ReasoningEffort.MEDIUM,
@@ -203,26 +248,16 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
       autoApprove: AUTO_APPROVE_DEFAULT_VALUE,
     };
     this._hooks = hooks ?? {};
-    this._mcpServers = mcpServers ?? [];
-    // Session teardown must not leave MCP child processes behind.
-    signal.addEventListener('abort', () => void this._mcpRegistry.close(), {
-      once: true,
-    });
   }
 
-  /** The session this agent belongs to; its global emissions carry it. */
-  public get sessionId(): SessionId {
-    return this.session.id;
-  }
-
-  public getConfigValue<K extends keyof AgentConfig>(
+  public getConfigValue<K extends keyof AgentConfigMap>(
     key: K,
     defaultValue: AgentConfigMap[K]
   ): AgentConfigMap[K] {
     return this._config[key] ?? defaultValue;
   }
 
-  public setConfigValue<K extends keyof AgentConfig>(
+  public setConfigValue<K extends keyof AgentConfigMap>(
     key: K,
     value: AgentConfigMap[K]
   ): void {
@@ -249,7 +284,7 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
 
   /** The registered `STATUS_UPDATE` hook, if any. Only delegated task agents
    *  register one, so its presence marks the agent as a task agent. */
-  public get onStatusReport(): HookFn<any, [string]> | undefined {
+  public get onStatusReport(): StatusReportHook | undefined {
     return this._hooks[HookType.STATUS_UPDATE];
   }
 
@@ -261,13 +296,28 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     return this._memory;
   }
 
+  public get context(): ContextStore {
+    return this._context;
+  }
+
+  public get toolset(): ToolSet {
+    return this._toolset ?? {};
+  }
+
+  public setToolset(toolset: ToolSet): void {
+    this._toolset = toolset;
+  }
+
+  public get events(): AgentEventSink {
+    return this.eventEmitter;
+  }
+
   public get model(): ModelDefinition {
     return this.getConfigValue(ConfigKey.MODEL, DEFAULT_MODEL);
   }
 
   public set model(model: ModelDefinition) {
-    this._config.model = model;
-    this.emit(AgentEvents.MODEL_CHANGE, model);
+    this.setConfigValue(ConfigKey.MODEL, model);
   }
 
   public get reasoningEffort(): ReasoningEffort {
@@ -284,13 +334,14 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     );
   }
 
-  public set autoApprove(enabled: boolean) {
-    this.setConfigValue(ConfigKey.AUTO_APPROVE, enabled);
+  public set autoApprove(value: boolean) {
+    this.setConfigValue(ConfigKey.AUTO_APPROVE, value);
   }
 
   public toggleAutoApprove(): boolean {
-    this.autoApprove = !this.autoApprove;
-    return this.autoApprove;
+    const enabled = !this.autoApprove;
+    this.setConfigValue(ConfigKey.AUTO_APPROVE, enabled);
+    return enabled;
   }
 
   /**
@@ -299,28 +350,20 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
    */
   public onConfigChange<K extends keyof AgentConfigMap>(
     key: K,
-    listener: (value: AgentConfigMap[K]) => void
-  ): EventCleanupFn {
-    const handler = (
-      changedKey: ConfigKey,
-      value: AgentConfigMap[ConfigKey]
-    ): void => {
-      if (changedKey === key) listener(value as AgentConfigMap[K]);
-    };
-    this.on(AgentEvents.CONFIG_CHANGE, handler);
-    return () => this.off(AgentEvents.CONFIG_CHANGE, handler);
+    listener: (value: AgentConfigMap[K]) => void,
+    signal: AbortSignal
+  ): DisposableFn {
+    return this.listen(
+      AgentEvents.CONFIG_CHANGE,
+      (changedKey: ConfigKey, value: AgentConfigMap[ConfigKey]): void => {
+        if (changedKey === key) listener(value as AgentConfigMap[K]);
+      },
+      signal
+    );
   }
 
-  public get mcpRegistry(): McpRegistry {
-    return this._mcpRegistry;
-  }
-
-  public get lspRegistry(): LspRegistry {
-    return this._lspRegistry;
-  }
-
-  public getSkillByName(skillName: SkillName): Nullable<StatefulAgentSkill> {
-    return this._skills.get(skillName);
+  public getSkillByName(skillName: SkillName): Optional<StatefulAgentSkill> {
+    return optional(this._skills.get(skillName));
   }
 
   public get skills(): AgentSkill[] {
@@ -360,13 +403,29 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
     return skill;
   }
 
+  /** Reports the outcome of the MCP load the owning `AgentInstance` performed:
+   *  the flags and the system prompt are agent state, while the registry and
+   *  its lifecycle belong to the instance. */
+  public reportMcpLoadResult(succeeded: boolean): void {
+    if (succeeded) {
+      this._status.clear(
+        StatusFlag.LOADING_MCPS,
+        StatusFlag.ERROR_LOADING_MCPS
+      );
+    } else {
+      this._status.clear(StatusFlag.LOADING_MCPS);
+      this._status.set(StatusFlag.ERROR_LOADING_MCPS);
+    }
+    this.invalidateSystemPrompt();
+  }
+
   public async loadSkills(): Promise<boolean> {
     try {
       this._status.update({
         set: [StatusFlag.LOADING_SKILLS],
         clear: [StatusFlag.ERROR_LOADING_SKILLS],
       });
-      const skills = await discoverSkillFiles(this.cwd, this.session);
+      const skills = await discoverSkillFiles(this.cwd, this.eventEmitter);
       skills.forEach(skill => this.loadSkill(skill));
       return true;
     } catch {
@@ -374,49 +433,8 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
         set: [StatusFlag.ERROR_LOADING_SKILLS],
         clear: [StatusFlag.LOADING_SKILLS],
       });
+      this.emit(AgentEvents.SKILL_LOAD_FAILED);
       return false;
-    }
-  }
-
-  public async loadMcpServers(): Promise<boolean> {
-    this._status.update({
-      set: [StatusFlag.LOADING_MCPS],
-      clear: [StatusFlag.ERROR_LOADING_MCPS],
-    });
-    try {
-      await this._mcpRegistry.load({
-        cwd: this.cwd,
-        signal: this._signal,
-        session: this.session,
-        extraServers: this._mcpServers,
-      });
-      this._status.clear(StatusFlag.LOADING_MCPS);
-      this.invalidateSystemPrompt();
-      return true;
-    } catch {
-      this._status.update({
-        set: [StatusFlag.ERROR_LOADING_MCPS],
-        clear: [StatusFlag.LOADING_MCPS],
-      });
-      return false;
-    } finally {
-      this.emit(AgentEvents.MCPS_LOADED);
-    }
-  }
-
-  public async activateLspServer(name: string): Promise<void> {
-    try {
-      await this._lspRegistry.activate(name, this.cwd, this._signal);
-    } finally {
-      this.emit(AgentEvents.LSP_STATE_CHANGE);
-    }
-  }
-
-  public async startLspServers(): Promise<void> {
-    try {
-      await this._lspRegistry.activateAll(this.cwd, this._signal);
-    } finally {
-      this.emit(AgentEvents.LSP_STATE_CHANGE);
     }
   }
 
@@ -518,12 +536,12 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
       ...new Set(getActivatedSkillsFromModelMessages(messages)),
     ];
 
-    return compact(
-      skillNamesInHistory.map(name => {
-        if (this._skillsInContext.has(name)) return;
-
-        return this.getSkillByName(name);
-      })
+    return filterOptionalValues(
+      skillNamesInHistory.map(name =>
+        this._skillsInContext.has(name)
+          ? optional<StatefulAgentSkill>()
+          : this.getSkillByName(name)
+      )
     );
   }
 
@@ -558,12 +576,8 @@ export abstract class AgentBase extends EventEmitter<EventMap> {
    * keep their place in the context; text that was still streaming is
    * discarded and the agent returns to idle, ready for the next message.
    */
-  public cancelStreaming(): void {
+  public interrupt(): void {
     this._requestController?.abort();
     this.status.clear(StatusFlag.STREAMING);
   }
-}
-
-export function throwIfAborted(signal: AbortSignal, message: string): void {
-  if (signal.aborted) throw new Error(message);
 }

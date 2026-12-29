@@ -78,14 +78,16 @@ export const replaceInFile = createTool({
     return outputSchema;
   },
 
-  requiresApproval: ({ agent }) => {
+  requiresApproval: ({ toolContext: { agent } }) => {
     return !agent.getConfigValue(ConfigKey.AUTO_APPROVE, false);
   },
 
   handle: async ({
     input: { filePath, oldString, newString, replaceAll = false },
-    signal,
-    agent: { cwd },
+    toolContext: {
+      agent: { cwd },
+      signal,
+    },
   }) => {
     if (isEmptyString(oldString)) {
       return Result.Error('`oldString` is empty.');

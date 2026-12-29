@@ -1,21 +1,20 @@
-import type { EventCleanupFn } from '@eccentric-agent/utils';
 import type { SessionPromptRegistry } from './prompt-registry';
-import type { ChildSessionRegistry } from './subagents';
+import type { ChildSessionRegistry } from './sub-agents';
 import { v2 } from '../acp';
 import {
   AgentEvents,
+  AgentInstanceEvent,
   type AgentInstance,
-  Logger,
   type SessionId,
   type SessionManager,
+  GlobalLogger,
 } from '@eccentric-agent/core';
 import { isNil } from '@vxti/typed';
-import { type ConfigOption, watchConfigOptions } from './config-options';
-import { watchSkillCommands } from './commands';
+import { type ConfigOption, toConfigOptions } from './config-options';
 
 /** Everything the baseline lifecycle handlers need from the ACP wiring. */
 export interface LifecycleOptions {
-  sessions: SessionManager;
+  sessionManager: SessionManager;
   prompts: Map<string, SessionPromptRegistry>;
   childSessions: ChildSessionRegistry;
 }
@@ -40,64 +39,98 @@ export interface SessionSetupSends {
  *  are logged, never thrown — a failed startup must not fail the session. */
 export async function setupSession(
   instance: AgentInstance,
-  mcpServerCount: number,
   sends: SessionSetupSends
 ): Promise<void> {
   const { session, agent, logger } = instance;
+  const { signal } = session.lifetimeController;
 
-  const { notifyCommands, notifyConfigOptions, notifySessionInfo } = sends;
-  if (mcpServerCount > 0) {
-    const loaded = await agent.loadMcpServers();
-    if (!loaded) {
-      logger.log('session/new', 'one or more mcp servers failed to start');
-    }
-  }
-  const skillsLoaded = await agent.loadSkills();
-  if (!skillsLoaded) {
-    logger.log('session/new', 'skill discovery failed');
-  }
-  // The advertised slash commands follow the skills: re-sent on every skill
-  // change, and sent once here, after the agent is fully set up.
-  const detachSkills = watchSkillCommands(instance, notifyCommands);
-  session.lifetimeController.signal.addEventListener('abort', detachSkills, {
-    once: true,
-  });
+  const { notifyConfigOptions, notifySessionInfo } = sends;
+
+  // Registered before `initialize` so a failure during it is captured. Each
+  // load failure is emitted by its owner: the registries on the instance,
+  // skill discovery on the agent.
+  instance.listen(
+    AgentInstanceEvent.MCP_LOAD_FAILURE,
+    () => logger.log('session/new one or more mcp servers failed to start'),
+    signal
+  );
+  agent.listen(
+    AgentEvents.SKILL_LOAD_FAILED,
+    () => logger.log('session/new skill discovery failed'),
+    signal
+  );
+
+  await instance.initialize();
+  watchSkillStateChanges(instance, sends, signal);
+
   // The session title follows the conversation: re-sent on every summary the
   // agent generates, starting with the one after the first turn.
-  const detachSessionInfo = watchSessionInfo(instance, notifySessionInfo);
-  session.lifetimeController.signal.addEventListener(
-    'abort',
-    detachSessionInfo,
-    { once: true }
+  agent.listen(
+    AgentEvents.CONVERSATION_SUMMARY,
+    title => {
+      notifySessionInfo(title).catch(error => {
+        logger.log('failed to deliver session_info_update to client', {
+          error,
+        });
+      });
+    },
+    signal
   );
-  if (isNil(notifyConfigOptions)) return;
 
-  const detachConfigOptions = watchConfigOptions(instance, notifyConfigOptions);
-  session.lifetimeController.signal.addEventListener(
-    'abort',
-    detachConfigOptions,
-    { once: true }
+  if (isNil(notifyConfigOptions)) return;
+  watchConfigOptions(instance, notifyConfigOptions, signal);
+}
+
+function watchSkillStateChanges(
+  instance: AgentInstance,
+  sends: SessionSetupSends,
+  signal: AbortSignal
+): void {
+  const events = [
+    AgentEvents.SKILL_LOADED,
+    AgentEvents.SKILL_ACTIVATED,
+    AgentEvents.SKILL_DEACTIVATED,
+  ] as const;
+  events.forEach(event =>
+    instance.agent.listen(
+      event,
+      () => {
+        sends
+          .notifyCommands()
+          .catch(error =>
+            instance.logger.log(
+              'failed to deliver available_commands_update to client',
+              { error }
+            )
+          );
+      },
+      signal
+    )
   );
 }
 
-/** Delivers the session title whenever the agent generates a conversation
- *  summary, so the client sees the `session_info_update` without polling.
- *  Returns the detach function. */
-export function watchSessionInfo(
-  { agent, logger }: AgentInstance,
-  send: (title: string) => Promise<void>
-): EventCleanupFn {
-  const onSummary = (title: string): void => {
-    void send(title).catch(error =>
-      logger.log(
-        'failed to deliver session_info_update to client',
-        'error',
-        error
-      )
-    );
-  };
-  agent.on(AgentEvents.CONVERSATION_SUMMARY, onSummary);
-  return () => agent.off(AgentEvents.CONVERSATION_SUMMARY, onSummary);
+/** Subscribes to the agent's config and model changes and reports each one to
+ *  the client as a config option update. The events are agent-instance
+ *  emissions, so the subscription only ever sees this session's changes.
+ *  `send` receives the neutral option set; the version adapter maps it onto
+ *  its wire shape. Returns a detach function. */
+function watchConfigOptions(
+  instance: AgentInstance,
+  notifyConfigOptions: (options: ConfigOption[]) => Promise<void>,
+  signal: AbortSignal
+): void {
+  const { agent, logger } = instance;
+  agent.listen(
+    AgentEvents.CONFIG_CHANGE,
+    (): void => {
+      notifyConfigOptions(toConfigOptions(agent)).catch(error =>
+        logger.log('failed to deliver config_option_update to client', {
+          error,
+        })
+      );
+    },
+    signal
+  );
 }
 
 /** v2: the only client message that may name a child session is the
@@ -140,17 +173,17 @@ export interface ListSessionsResult {
  *  process run — or from a dropped connection, whose teardown tears its
  *  sessions down — does not exist and is never listed. */
 export function listSessions(
-  options: Pick<LifecycleOptions, 'sessions'>,
+  options: Pick<LifecycleOptions, 'sessionManager'>,
   params: ListSessionsParams
 ): ListSessionsResult {
   // Only same-directory sessions match the filter: subdirectories and
   // additional directories do not (`session/list`).
   const cwd = params.cwd ?? undefined;
-  const sessions = options.sessions
+  const sessions = options.sessionManager
     .list()
     .filter(({ agent }) => isNil(cwd) || agent.cwd === cwd)
     .map(toSessionInfo);
-  Logger.global.log('session/list', 'sessions', sessions.length);
+  GlobalLogger.log('session/list', { sessions: sessions.length });
   return { sessions };
 }
 

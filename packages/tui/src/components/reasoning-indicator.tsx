@@ -15,7 +15,7 @@ export function ReasoningIndicator() {
     () =>
       eventOn(EventName.AGENT_REASONING, ({ detail }) => {
         // Only this TUI's session drives the indicator.
-        if (detail.sessionId !== agent.sessionId) return;
+        if (detail.sessionId !== agent.session.id) return;
         setReasoning(detail);
       }),
     [agent]

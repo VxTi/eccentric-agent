@@ -19,7 +19,7 @@ describe('McpRegistry.close', () => {
     registry.register(mockServer({ name: 'first', close: firstClose }));
     registry.register(mockServer({ name: 'second', close: secondClose }));
 
-    await registry.close();
+    await registry.stop();
 
     expect(firstClose).toHaveBeenCalledOnce();
     expect(secondClose).toHaveBeenCalledOnce();
@@ -32,7 +32,7 @@ describe('McpRegistry.close', () => {
     registry.register(mockServer({ name: 'broken', close: brokenClose }));
     registry.register(mockServer({ name: 'healthy', close: healthyClose }));
 
-    await expect(registry.close()).resolves.toBeUndefined();
+    await expect(registry.stop()).resolves.toBeUndefined();
 
     expect(healthyClose).toHaveBeenCalledOnce();
   });

@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MessageType } from '@eccentric-agent/utils';
 import { EventName, eventOn, type AgentMessagePayload } from '../events';
 // Deep import: this file is part of a vi.mock module graph, so it must not
 // pull the whole __testutils__ barrel in.
-import { mockSession } from '../__testutils__/session-fixtures';
 
 const { connectMock } = vi.hoisted(() => ({
   connectMock: vi.fn(),
@@ -12,7 +10,6 @@ const { connectMock } = vi.hoisted(() => ({
 // MCP failures are announced on the process-wide bus through the session
 // emitter, so the tests observe them with a bus listener.
 const emitted: AgentMessagePayload[] = [];
-let detachEmissions: () => void;
 
 vi.mock('@modelcontextprotocol/client', () => ({
   Client: class {
@@ -51,7 +48,6 @@ import { type McpServerConfig, McpUrlTransport } from './models';
 import { connectClient, loadMcpConfig, MCP } from './mcp';
 
 const testCwd = '/project';
-const session = mockSession();
 
 function mockDiscoveredServers(
   servers: Record<string, McpServerConfig>,
@@ -75,16 +71,18 @@ function hangingClient(): Client {
   } as unknown as Client;
 }
 
+let cleanups = new DisposableStack();
 beforeEach(() => {
   connectMock.mockReset();
   emitted.length = 0;
-  detachEmissions = eventOn(EventName.AGENT_MESSAGE, event =>
-    emitted.push(event.detail)
+  cleanups.use(
+    eventOn(EventName.AGENT_MESSAGE, event => emitted.push(event.detail))
   );
 });
 
 afterEach(() => {
-  detachEmissions();
+  cleanups.dispose();
+  cleanups = new DisposableStack();
 });
 
 describe('loadMcpConfig', () => {
@@ -102,8 +100,7 @@ describe('loadMcpConfig', () => {
 
     const { servers, failures } = await loadMcpConfig(
       testCwd,
-      new AbortController().signal,
-      session
+      new AbortController().signal
     );
 
     expect(servers.map(server => server.params.name)).toEqual(['weather']);
@@ -115,13 +112,6 @@ describe('loadMcpConfig', () => {
         sourcePath: `${testCwd}/.agents/mcp.json`,
       },
     ]);
-    const failureMessage = emitted
-      .map(({ message }) => message as { content: string })
-      .find(message => message.content.includes('broken'));
-    expect(failureMessage).toMatchObject({
-      type: MessageType.GENERIC,
-      failure: true,
-    });
   });
 
   it('registers a loaded server', async () => {
@@ -135,8 +125,7 @@ describe('loadMcpConfig', () => {
 
     const { servers } = await loadMcpConfig(
       testCwd,
-      new AbortController().signal,
-      session
+      new AbortController().signal
     );
 
     expect(servers[0]).toBeInstanceOf(MCP);
@@ -162,8 +151,7 @@ describe('loadMcpConfig', () => {
 
     const { disabled: passed } = await loadMcpConfig(
       testCwd,
-      new AbortController().signal,
-      session
+      new AbortController().signal
     );
 
     expect(passed).toEqual(disabled);

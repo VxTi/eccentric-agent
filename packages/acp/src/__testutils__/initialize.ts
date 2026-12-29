@@ -1,17 +1,9 @@
-import {
-  type ClientCapabilities,
-  type ClientContext,
-  type InitializeResponse,
-} from '@agentclientprotocol/sdk';
-import {
-  type ClientCapabilities as V2ClientCapabilities,
-  type ClientContext as V2ClientContext,
-} from '@agentclientprotocol/sdk/experimental/v2';
 import type { SessionId } from '@eccentric-agent/core';
+import type { v1, v2 } from '../acp';
 
 /** Every capability a v1 client can advertise; the gating tests drop entries
  *  from it. */
-export const ALL_CAPABILITIES: ClientCapabilities = {
+export const ALL_CAPABILITIES: v1.ClientCapabilities = {
   session: { configOptions: { boolean: {} }, notices: {}, compaction: {} },
   plan: {},
   subagents: {},
@@ -21,8 +13,8 @@ export const ALL_CAPABILITIES: ClientCapabilities = {
 export const TEST_CWD = '/tmp/acp-test-cwd';
 
 export async function initializeV2(
-  agent: V2ClientContext,
-  capabilities?: V2ClientCapabilities
+  agent: v2.ClientContext,
+  capabilities?: v2.ClientCapabilities
 ): Promise<void> {
   await agent.request('initialize', {
     protocolVersion: 2,
@@ -32,9 +24,9 @@ export async function initializeV2(
 }
 
 export async function initializeV1(
-  agent: ClientContext,
-  capabilities: ClientCapabilities = ALL_CAPABILITIES
-): Promise<InitializeResponse> {
+  agent: v1.ClientContext,
+  capabilities: v1.ClientCapabilities = ALL_CAPABILITIES
+): Promise<v1.InitializeResponse> {
   return agent.request('initialize', {
     protocolVersion: 1,
     clientInfo: { name: 'test-client', version: '1.0.0' },

@@ -1,55 +1,24 @@
+import type { Message } from '@eccentric-agent/utils';
+import type { ChildSessionRegistry } from './child-session-registry';
+import { isNotNil } from '@vxti/typed';
 import {
-  type StreamMessageDelta,
   type Session,
+  type SessionId,
+  type StreamMessageDelta,
   SubagentState,
   type SubagentStateChangeEventDetails,
   SubagentStopReason,
-  type SessionId,
 } from '@eccentric-agent/core';
-import type { Message } from '@eccentric-agent/utils';
-import { isNil, isNotNil } from '@vxti/typed';
-import { AcpStopReason } from './types';
+import { AcpStopReason } from '../types';
 import {
   type DelegateToolCall,
-  forwardMessage,
   type ForwardMessageState,
   type SessionStateSnapshot,
   type SubagentAnnouncement,
-  takeUnseenSuffix,
   type UpdateSink,
-} from './update-sink';
-
-/** Connection-lifetime registry of announced child sessions, grouped by the
- *  parent that announced them: the ACP handlers answer requests that name a
- *  child as their version prescribes, and `session/close` drops the closed
- *  parent's entries so its forgotten children stop answering as children. */
-export class ChildSessionRegistry {
-  private readonly _childrenByParent = new Map<SessionId, Set<SessionId>>();
-
-  public register(parentSessionId: SessionId, childSessionId: SessionId): void {
-    const children = this._childrenByParent.get(parentSessionId);
-    if (isNotNil(children)) {
-      children.add(childSessionId);
-      return;
-    }
-    this._childrenByParent.set(parentSessionId, new Set([childSessionId]));
-  }
-
-  public isChildSession(sessionId: SessionId): boolean {
-    return this._childrenByParent
-      .values()
-      .some(children => children.has(sessionId));
-  }
-
-  /** Forgets every child of `parentSessionId` — the `session/close` sweep. */
-  public removeParent(parentSessionId: SessionId): void {
-    this._childrenByParent.delete(parentSessionId);
-  }
-
-  public clear(): void {
-    this._childrenByParent.clear();
-  }
-}
+  forwardMessage,
+  takeUnseenSuffix,
+} from '../update-sink';
 
 /** Everything the child-session forwarder needs: it presents each delegated
  *  task as its own child session under `session` (the parent). `childSessions`
@@ -73,7 +42,7 @@ interface ChildRecord {
 interface DelegateRecord {
   toolCallId: string;
   childIds: Set<SessionId>;
-  settledIds: Set<string>;
+  settledIds: Set<SessionId>;
   announced: boolean;
 }
 
@@ -102,6 +71,7 @@ export function createSubagentForwarder(
   state: SubagentForwardState
 ): SubagentForwarder {
   const { childSessions, session, sink, track } = state;
+  const parentSessionId = session.id;
   const children = new Map<SessionId, ChildRecord>();
   const delegates = new Map<string, DelegateRecord>();
   const settleWaiters: Array<() => void> = [];
@@ -110,40 +80,41 @@ export function createSubagentForwarder(
     delegates.values().every(isDelegateSettled);
 
   const onSubagentState = (detail: SubagentStateChangeEventDetails): void => {
-    let delegate = delegates.get(detail.toolCallId);
+    const { sessionId, toolCallId } = detail;
+    let delegate = delegates.get(toolCallId);
     if (!delegate) {
       delegate = {
-        toolCallId: detail.toolCallId,
+        toolCallId,
         childIds: new Set(),
         settledIds: new Set(),
         announced: false,
       };
-      delegates.set(detail.toolCallId, delegate);
+      delegates.set(toolCallId, delegate);
     }
     const snapshot = toStateSnapshot(detail);
     const announcement: SubagentAnnouncement = {
-      sessionId: detail.sessionId,
+      sessionId,
       title: detail.title,
       description: detail.description,
       state: snapshot,
     };
 
     if (detail.state === SubagentState.RUNNING) {
-      // Core mints the child id once per sub-agent (AgentBase's sessionId), so
+      // Core mints the child id once per sub-agent (AbstractAgent's sessionId), so
       // every snapshot of a child carries the same id — register it once.
-      childSessions.register(session.id, detail.sessionId);
+      childSessions.register(parentSessionId, sessionId);
       // The parent's association mirror leads, then the child reports its own
       // snapshot. Both notifications are issued before any await, so the
       // announce still precedes the child's own state update and all of its
       // traffic on the wire.
-      track(sink.notifySubagentState(session.id, announcement));
-      track(sink.notifyState(detail.sessionId, snapshot));
-      if (!children.has(detail.sessionId)) {
-        children.set(detail.sessionId, {
+      track(sink.notifySubagentState(parentSessionId, announcement));
+      track(sink.notifyState(sessionId, snapshot));
+      if (!children.has(sessionId)) {
+        children.set(sessionId, {
           forwardState: {
             sink,
             track,
-            sessionId: detail.sessionId,
+            sessionId,
             forwarded: new Map<string, number>(),
             announcedToolCalls: new Set<string>(),
             openPlans: new Set<string>(),
@@ -151,27 +122,33 @@ export function createSubagentForwarder(
           reasoning: new Map<string, number>(),
         });
       }
-      delegate.childIds.add(detail.sessionId);
+      delegate.childIds.add(sessionId);
       track(
-        sink.notifyDelegateToolCall(session.id, toDelegateToolCall(delegate))
+        sink.notifyDelegateToolCall(
+          parentSessionId,
+          toDelegateToolCall(delegate)
+        )
       );
       delegate.announced = true;
       return;
     }
 
-    delegate.settledIds.add(detail.sessionId);
+    delegate.settledIds.add(sessionId);
     // The child's terminal updates precede this event (core emits them before
     // settling), so the child's idle snapshot follows its final traffic; the
     // parent mirror is issued alongside it.
-    track(sink.notifySubagentState(session.id, announcement));
-    track(sink.notifyState(detail.sessionId, snapshot));
+    track(sink.notifySubagentState(parentSessionId, announcement));
+    track(sink.notifyState(sessionId, snapshot));
     if (isDelegateSettled(delegate)) {
       track(
-        sink.notifyDelegateToolCall(session.id, toDelegateToolCall(delegate))
+        sink.notifyDelegateToolCall(
+          parentSessionId,
+          toDelegateToolCall(delegate)
+        )
       );
     }
     if (isEveryDelegateSettled()) {
-      settleWaiters.splice(0).forEach(resolve => resolve());
+      settleWaiters.forEach(resolve => resolve());
     }
   };
 
@@ -189,8 +166,11 @@ export function createSubagentForwarder(
       settleWaiters.push(finish);
     });
 
-  const onChildMessage = (sessionId: SessionId, message: Message): void => {
-    const child = children.get(sessionId);
+  const onChildMessage = (
+    childSessionId: SessionId,
+    message: Message
+  ): void => {
+    const child = children.get(childSessionId);
     if (!child) return;
     forwardMessage(message, child.forwardState);
   };
@@ -223,7 +203,7 @@ export function createSubagentForwarder(
 function toDelegateToolCall(delegate: DelegateRecord): DelegateToolCall {
   return {
     toolCallId: delegate.toolCallId,
-    childSessionIds: [...delegate.childIds],
+    childSessionIds: delegate.childIds.values().toArray(),
     announced: delegate.announced,
     settled: isDelegateSettled(delegate),
   };
@@ -237,7 +217,10 @@ function toStateSnapshot(
   if (detail.state === SubagentState.RUNNING) return { state: 'running' };
   const stopReason = toAcpStopReason(detail.stopReason);
 
-  return isNil(stopReason) ? { state: 'idle' } : { state: 'idle', stopReason };
+  return {
+    state: 'idle',
+    ...(isNotNil(stopReason) ? { stopReason } : {}),
+  };
 }
 
 function toAcpStopReason(

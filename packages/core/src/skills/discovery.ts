@@ -1,5 +1,5 @@
 import type { FilePath } from '@eccentric-agent/utils';
-import { type Session } from '../session/session';
+import type { SessionEventEmitter } from '../session/session-event-emitter';
 import type { AgentSkill, SkillName } from './model';
 import { MessageType } from '@eccentric-agent/utils';
 import { compact, isNil, isNotNil, type Nullable } from '@vxti/typed';
@@ -16,13 +16,13 @@ const SKILL_FILE_NAME = 'SKILL.md';
 
 export async function discoverSkillFiles(
   cwd: string,
-  session: Session
+  eventEmitter: SessionEventEmitter
 ): Promise<AgentSkill[]> {
   const rootDirPaths = getScopedRootDirs(getSkillsRootDirPaths(cwd));
   if (rootDirPaths.length === 0) return [];
 
   const skillsPerRoot = await Promise.all(
-    rootDirPaths.map(dirPath => readSkillsFromPath(dirPath, session))
+    rootDirPaths.map(dirPath => readSkillsFromPath(dirPath, eventEmitter))
   );
 
   return overrideByName(skillsPerRoot);
@@ -42,12 +42,12 @@ function overrideByName(skillGroups: AgentSkill[][]): AgentSkill[] {
   skillGroups.forEach(group =>
     group.forEach(skill => byName.set(skill.name, skill))
   );
-  return [...byName.values()];
+  return byName.values().toArray();
 }
 
 async function readSkillsFromPath(
   directoryPath: FilePath,
-  session: Session
+  eventEmitter: SessionEventEmitter
 ): Promise<AgentSkill[]> {
   const entries = await readdir(directoryPath, { withFileTypes: true });
 
@@ -65,7 +65,7 @@ async function readSkillsFromPath(
   const skills = await Promise.all([
     ...skillFilePaths.map(async filePath => await readSkillFile(filePath)),
     ...skillDirPaths.map(
-      async dirPath => await readDirectorySkill(dirPath, session)
+      async dirPath => await readDirectorySkill(dirPath, eventEmitter)
     ),
   ]);
 
@@ -74,7 +74,7 @@ async function readSkillsFromPath(
 
 async function readDirectorySkill(
   dirPath: FilePath,
-  session: Session
+  eventEmitter: SessionEventEmitter
 ): Promise<Nullable<AgentSkill>> {
   const skillFilePath: FilePath = path.join(dirPath, SKILL_FILE_NAME);
   if (!existsSync(skillFilePath)) return;
@@ -83,7 +83,7 @@ async function readDirectorySkill(
   if (isNil(skill)) return;
 
   if (skill.name !== path.basename(dirPath)) {
-    session.eventEmitter.emitMessage({
+    eventEmitter.emitMessage({
       type: MessageType.GENERIC,
       content: `Skipping skill directory ${dirPath}: directory name does not match skill name '${skill.name}'`,
     });

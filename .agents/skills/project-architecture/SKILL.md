@@ -84,7 +84,7 @@ in core:
 - *Identity*: `AgentBase` requires a `sessionId` (public getter) and is itself a
   `SessionRef` (`{ readonly sessionId: SessionId }`, from `session.ts`). Every global
   (process-wide `eventTarget`) event emitted on an agent's behalf carries the id —
-  `REQUEST_VIEW` is the exception (UI-global). `NotifierChannel` carries the owning
+  `REQUEST_VIEW` is the exception (UI-global). `Channel` carries the owning
   `session: SessionRef` (`Notifier(session)` stamps subscribed channels); emitter
   helpers take a `SessionRef` explicitly, never read it from a global — call sites
   pass `this` (agents) or `channel.session` (tool code). `INPUT_RESPONSE`
@@ -92,12 +92,12 @@ in core:
   another session's prompt. `SubAgent` mints its own fresh id and records
   `parentSessionId`.
 - *Management*: `session-manager.ts` exports `Session` — `agent`, a `sessionId`
-  getter, the lifetime controller (`lifetimeController`, aborted only on teardown,
+  getter, the lifetime controller (`lifetimeController`, aborted only on terminateSession,
   never by a turn cancel), `enqueueTurn(work)` (turns serialize; a rejected turn
   never breaks the chain), `interruptTurns()` — and `SessionManager` (injectable
   `AgentInstanceFactory` defaulting to `props => new Agent(props)`; `create({ cwd })`
   registers under the agent's `sessionId`; `get(id)` returns `Optional<Session>`;
-  `teardownAll()` is connection teardown). `packages/acp` passes the `Session`
+  `teardownAll()` is connection terminateSession). `packages/acp` passes the `Session`
   object (not bare ids) through its turn plumbing; the TUI may adopt it
   later. There is deliberately no process-wide registry: never auto-register
   agents globally.

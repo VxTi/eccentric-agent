@@ -6,7 +6,6 @@ import {
   type ContextUsageEvent,
   EventName,
   eventOn,
-  type ResponseTokensEvent,
 } from '@eccentric-agent/core';
 import { KeyCombination } from '../constants';
 import { Color, formatTokenCount } from '@eccentric-agent/utils';
@@ -64,11 +63,11 @@ function AgentStreamingCancellationNotice() {
 
   return (
     <>
-      <Button onMousePress={() => agent.cancelStreaming()}>
+      <Button onMousePress={() => agent.interrupt()}>
         <InputHint
           actionText="interrupt"
           shortcut={KeyCombination.INTERRUPT_TURN}
-          onClick={() => agent.cancelStreaming()}
+          onClick={() => agent.interrupt()}
         />
       </Button>
       <DotSeparator />
@@ -101,35 +100,34 @@ function ContextOccupancyInfo() {
 
   const [contextWindow, setContextWindow] = useState(agent.model.contextWindow);
   const [occupancy, setOccupancy] = useState<Occupancy>(ZERO);
-  const [responseTokens, setResponseTokens] = useState(0);
 
   useEffect(() => {
-    const unsubscribeRes = eventOn(
-      EventName.RESPONSE_TOKENS,
-      ({ detail }: ResponseTokensEvent) => {
-        // Only this TUI's session drives the counters.
-        if (detail.sessionId !== agent.sessionId) return;
-        const { output, reset } = detail;
-        setResponseTokens(prev => (reset ? 0 : prev + output));
-      }
-    );
-    const unsubscribeContextUsage = eventOn(
+    const controller = new AbortController();
+    eventOn(
       EventName.CONTEXT_USAGE,
       ({ detail }: ContextUsageEvent) => {
-        if (detail.sessionId !== agent.sessionId) return;
-        const { input, output } = detail;
-        setOccupancy({ input, output });
-      }
+        if (detail.sessionId !== agent.session.id) return;
+
+        const { inputTokens, outputTokens, reset } = detail;
+
+        if (reset) {
+          setOccupancy(ZERO);
+          return;
+        }
+        setOccupancy(prev => ({
+          input: inputTokens ?? prev.input,
+          output: prev.output + (outputTokens ?? 0),
+        }));
+      },
+      controller.signal
     );
-    const unsubscribeModelChange = agent.onConfigChange(ConfigKey.MODEL, () =>
-      setContextWindow(agent.model.contextWindow)
+    agent.onConfigChange(
+      ConfigKey.MODEL,
+      () => setContextWindow(agent.model.contextWindow),
+      controller.signal
     );
 
-    return () => {
-      unsubscribeRes();
-      unsubscribeContextUsage();
-      unsubscribeModelChange();
-    };
+    return () => controller.abort();
   }, [agent]);
 
   const occupancyPercentage = Math.round(
@@ -143,7 +141,7 @@ function ContextOccupancyInfo() {
       </Text>
       <DotSeparator />
       <Text color={Color.DISABLED_FG}>
-        {`↑ ${formatTokenCount(occupancy.input)} ↓ ${formatTokenCount(responseTokens)}`}
+        {`↑ ${formatTokenCount(occupancy.input)} ↓ ${formatTokenCount(occupancy.output)}`}
       </Text>
     </Box>
   );

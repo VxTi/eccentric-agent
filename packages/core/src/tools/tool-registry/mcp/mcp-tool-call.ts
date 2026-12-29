@@ -1,6 +1,6 @@
 import { isNonEmptyArray } from '@vxti/typed';
 import { Result } from '@eccentric-agent/utils';
-import { getMCPServer } from '../../../mcp/mcp';
+import { getMcpToolServer } from '../../common';
 import * as z from 'zod';
 import { createTool, ToolSelectionOption } from '../../tool-definition';
 import { ConfigKey } from '../../../agent-base';
@@ -21,10 +21,9 @@ export const callMcpTool = createTool({
 
   handle: async ({
     input: { mcpServer, toolName, arguments: args },
-    agent,
-    signal,
+    toolContext: { host, signal },
   }) => {
-    const mcp = getMCPServer(mcpServer, agent.mcpRegistry.servers);
+    const mcp = getMcpToolServer(mcpServer, host.mcpServers);
 
     const result = await mcp.withAuth(() =>
       mcp.params.client.callTool(
@@ -46,13 +45,16 @@ export const callMcpTool = createTool({
     });
   },
 
-  requiresApproval({ input: { mcpServer, toolName }, agent }) {
+  requiresApproval({
+    input: { mcpServer, toolName },
+    toolContext: { agent, host },
+  }) {
     // If trusted, no approval needed
     if (isTrusted({ mcpServer, toolName })) return false;
 
     if (agent.getConfigValue(ConfigKey.AUTO_APPROVE, false)) return false;
 
-    const mcp = getMCPServer(mcpServer, agent.mcpRegistry.servers);
+    const mcp = getMcpToolServer(mcpServer, host.mcpServers);
 
     // If no auto-approve options are present, we require approval (always)
     if (!isNonEmptyArray(mcp.params.config.autoApprove)) return true;

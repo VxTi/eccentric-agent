@@ -1,21 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentBase } from '../agent-base';
-import type { ToolExecutionResult } from './common';
+import type { IAgent } from '../agent-base';
+import type {
+  InputRequest,
+  ToolContext,
+  ToolExecutionResult,
+  ToolHostContext,
+  ToolInputOptions,
+} from './common';
 import { Modality } from '../models/types';
 import {
   mockModelDefinition,
   testAgent,
-} from '../__testutils__/agent-fixtures';
-import {
   executeTool,
   makeTestTool,
-  RecordingNotifier,
+  mockToolContext,
   type TestToolOverrides,
-} from '../__testutils__/tool-fixtures';
+} from '../__testutils__';
 import { type ToolSet } from 'ai';
 import { Result } from '@eccentric-agent/utils';
-import { type EmittableMessage, MessageType } from '@eccentric-agent/utils';
+import { MessageType, type ToolCallMessage } from '@eccentric-agent/utils';
+import type { NonEmptyArray } from '@vxti/typed';
 import { EventName, eventOn, type AgentMessagePayload } from '../events';
+import type { SelectedInputOption } from '../events/events';
 import { makeToolSet, supportsRequiredModalities } from './core';
 import { type SomeTool, ToolSelectionOption } from './tool-definition';
 
@@ -114,72 +120,91 @@ const artifactTool = makeTestTool({
   outputToString: () => 'artifact output notice',
 });
 
+/** Mirrors the production wiring in `agent-instance.ts`: the host serves the
+ *  agent's session and input requests route through the session's input
+ *  emitter, which the module mock replaces. */
+function makeHostContext(
+  agent: IAgent,
+  overrides: Partial<ToolHostContext> = {}
+): ToolHostContext {
+  return {
+    ...mockToolContext().host,
+    sessionId: agent.session.id,
+    lifetimeSignal: agent.session.lifetimeController.signal,
+    requestInput: <T>(request: InputRequest<T>, options: ToolInputOptions) =>
+      requestUserInputMock({
+        ...request,
+        sessionId: agent.session.id,
+        signal: options.signal,
+        timeoutMs: options.timeoutMs,
+      }) as Promise<NonEmptyArray<SelectedInputOption<T>>>,
+    ...overrides,
+  };
+}
+
+function takeToolCalls(): ToolCallMessage[] {
+  return emitted
+    .filter(({ message }) => message.type === MessageType.TOOL_CALL)
+    .map(({ message }) => message as ToolCallMessage);
+}
+
 function buildToolSet(
   tools: SomeTool[],
-  agent: AgentBase,
-  notifier: RecordingNotifier = new RecordingNotifier(),
-  signal: AbortSignal = new AbortController().signal
+  agent: IAgent,
+  host: ToolHostContext = makeHostContext(agent)
 ): ToolSet {
-  return makeToolSet(tools, notifier, signal, agent);
+  return makeToolSet(tools, agent, host);
 }
 
 describe('makeToolSet quiet flag', () => {
   it('a loud tool notifies its input and output messages', async () => {
-    const notifier = new RecordingNotifier();
-    const toolSet = buildToolSet([loudTool], agent, notifier);
+    const toolSet = buildToolSet([loudTool], agent);
 
     await executeTool(toolSet, 'loud_tool');
 
-    expect(notifier.messages).toHaveLength(3);
-    expect(notifier.messages[0]).toMatchObject({
+    const toolCalls = takeToolCalls();
+    expect(toolCalls).toHaveLength(3);
+    expect(toolCalls[0]).toMatchObject({
       loading: true,
       content: 'loud input notice',
     });
     // The queued notice is repeated when execution starts so consumers can
     // tell a pending call from a running one.
-    expect(notifier.messages[1]).toMatchObject({
+    expect(toolCalls[1]).toMatchObject({
       loading: true,
       content: 'loud input notice',
     });
-    expect(notifier.messages[2]).toMatchObject({
+    expect(toolCalls[2]).toMatchObject({
       loading: false,
       content: expect.stringContaining('loud output notice'),
     });
   });
 
   it('a quiet tool notifies nothing', async () => {
-    const notifier = new RecordingNotifier();
-    const toolSet = buildToolSet([quietTool], agent, notifier);
+    const toolSet = buildToolSet([quietTool], agent);
 
     await executeTool(toolSet, 'quiet_tool');
 
-    expect(notifier.messages).toHaveLength(0);
+    expect(takeToolCalls()).toHaveLength(0);
   });
 
   it('a quiet tool that fails still notifies', async () => {
-    const notifier = new RecordingNotifier();
-    const toolSet = buildToolSet([quietFailingTool], agent, notifier);
+    const toolSet = buildToolSet([quietFailingTool], agent);
 
     await executeTool(toolSet, 'quiet_failing_tool');
 
-    expect(notifier.messages).toHaveLength(1);
-    expect(notifier.messages[0]).toMatchObject({ failure: true });
+    expect(takeToolCalls()).toHaveLength(1);
+    expect(takeToolCalls()[0]).toMatchObject({ failure: true });
   });
 });
 
 describe('makeToolSet message routing', () => {
   it('ordinary input and output notifications emit TOOL_CALL rows stamped with the internal tool name', async () => {
-    const notifier = new RecordingNotifier();
-    const toolSet = buildToolSet([loudTool], agent, notifier);
+    const toolSet = buildToolSet([loudTool], agent);
 
     await executeTool(toolSet, 'loud_tool');
 
-    const toolCalls = emitted
-      .filter(({ message }) => message.type === MessageType.TOOL_CALL)
-      .map(
-        ({ message }) =>
-          message as Extract<EmittableMessage, { type: MessageType.TOOL_CALL }>
-      );
+    const toolCalls = takeToolCalls();
 
     expect(toolCalls).toHaveLength(3);
     expect(toolCalls[0]).toMatchObject({
@@ -199,18 +224,17 @@ describe('makeToolSet message routing', () => {
     expect(toolCalls[2]!.content).toContain('loud output notice');
   });
 
-  it('emits tool channel messages under the owning agent sessionId', async () => {
-    // Production wires the agent's own notifier, whose session id the agent
-    // supplied at construction; mirror that wiring here.
-    const notifier = new RecordingNotifier(agent.session);
-    const toolSet = buildToolSet([loudTool], agent, notifier);
+  it('emits tool channel messages under the owning agent session id', async () => {
+    // Production wires the agent's own notifier and stamps every emission
+    // with the agent's session id; mirror that wiring here.
+    const toolSet = buildToolSet([loudTool], agent);
 
     await executeTool(toolSet, 'loud_tool');
 
     expect(emitted.map(({ sessionId }) => sessionId)).toEqual([
-      agent.sessionId,
-      agent.sessionId,
-      agent.sessionId,
+      agent.session.id,
+      agent.session.id,
+      agent.session.id,
     ]);
   });
 });
@@ -224,13 +248,12 @@ describe('makeToolSet approval denial', () => {
     requestUserInputMock.mockResolvedValue([
       { value: ToolSelectionOption.DENY },
     ]);
-    const notifier = new RecordingNotifier();
-    const toolSet = buildToolSet([approvalTool], agent, notifier);
+    const toolSet = buildToolSet([approvalTool], agent);
 
     const result = await executeTool(toolSet, 'approval_tool');
 
     expect(result.ok).toBe(false);
-    expect(notifier.messages.at(-1)).toMatchObject({
+    expect(takeToolCalls().at(-1)).toMatchObject({
       loading: false,
       content: expect.stringContaining('denied'),
     });
@@ -240,13 +263,12 @@ describe('makeToolSet approval denial', () => {
     requestUserInputMock.mockResolvedValue([
       { value: ToolSelectionOption.ALLOW, cancelled: true },
     ]);
-    const notifier = new RecordingNotifier();
-    const toolSet = buildToolSet([approvalTool], agent, notifier);
+    const toolSet = buildToolSet([approvalTool], agent);
 
     const result = await executeTool(toolSet, 'approval_tool');
 
     expect(result.ok).toBe(false);
-    expect(notifier.messages.at(-1)).toMatchObject({
+    expect(takeToolCalls().at(-1)).toMatchObject({
       loading: false,
       content: expect.stringContaining('cancelled'),
     });
@@ -256,8 +278,9 @@ describe('makeToolSet approval denial', () => {
 describe('makeToolSet abort propagation', () => {
   it('aborts tool.handle with the per-call signal the AI SDK forwards', async () => {
     const controller = new AbortController();
-    const handle = vi.fn((_props: { signal: AbortSignal }) =>
-      Result.Ok({ data: { ok: true } })
+    const handle = vi.fn(
+      (_props: { input: unknown; toolContext: ToolContext }) =>
+        Result.Ok({ data: { ok: true } })
     );
     const signalTool = makeTestTool({
       internalName: 'signal_tool',
@@ -272,7 +295,7 @@ describe('makeToolSet abort propagation', () => {
     controller.abort();
     await pending;
 
-    expect(handle.mock.calls[0]![0].signal.aborted).toBe(true);
+    expect(handle.mock.calls[0]![0].toolContext.signal.aborted).toBe(true);
   });
 
   it('cancels a pending approval prompt with the per-call signal', async () => {
@@ -304,26 +327,30 @@ describe('makeToolSet abort propagation', () => {
     );
   });
 
-  it('falls back to the toolset signal when the call carries none', async () => {
-    const handle = vi.fn((_props: { signal: AbortSignal }) =>
-      Result.Ok({ data: { ok: true } })
+  it('falls back to the host lifetime signal when the call carries none', async () => {
+    const handle = vi.fn(
+      (_props: { input: unknown; toolContext: ToolContext }) =>
+        Result.Ok({ data: { ok: true } })
     );
     const signalTool = makeTestTool({
       internalName: 'signal_tool',
       name: 'Signal Tool',
       handle,
     });
-    const fallbackController = new AbortController();
+    const lifetimeController = new AbortController();
     const toolSet = buildToolSet(
       [signalTool],
       agent,
-      undefined,
-      fallbackController.signal
+      makeHostContext(agent, { lifetimeSignal: lifetimeController.signal })
     );
 
     await executeTool(toolSet, 'signal_tool');
 
-    expect(handle.mock.calls[0]![0].signal).toBe(fallbackController.signal);
+    // The per-call signal is a combined signal, so the fallback shows as the
+    // call's signal following the host lifetime signal.
+    const { toolContext } = handle.mock.calls[0]![0];
+    lifetimeController.abort();
+    expect(toolContext.signal.aborted).toBe(true);
   });
 });
 
@@ -370,8 +397,7 @@ describe('makeToolSet modality gating', () => {
 describe('makeToolSet modality safety guard', () => {
   it('refuses to run an unmet tool that survived in a stale toolset', async () => {
     const staleAgent = testAgent([Modality.TEXT, Modality.IMAGE]);
-    const notifier = new RecordingNotifier();
-    const toolSet = buildToolSet([imageTool], staleAgent, notifier);
+    const toolSet = buildToolSet([imageTool], staleAgent);
     // The model switches to a text-only model after the toolset was built.
     staleAgent.model = mockModelDefinition({ modalities: [Modality.TEXT] });
 
@@ -379,7 +405,7 @@ describe('makeToolSet modality safety guard', () => {
 
     expect(imageToolHandle).not.toHaveBeenCalled();
     expect(result.ok).toBe(false);
-    expect(notifier.messages.at(-1)).toMatchObject({
+    expect(takeToolCalls().at(-1)).toMatchObject({
       failure: true,
       loading: false,
       content: expect.stringContaining('image'),
@@ -394,8 +420,7 @@ describe('makeToolSet modality safety guard', () => {
       internalName: 'guarded_approval_tool',
       requiresModality: [Modality.IMAGE],
     });
-    const notifier = new RecordingNotifier();
-    const toolSet = buildToolSet([guardedApprovalTool], staleAgent, notifier);
+    const toolSet = buildToolSet([guardedApprovalTool], staleAgent);
     staleAgent.model = mockModelDefinition({ modalities: [Modality.TEXT] });
 
     const result = await executeTool(toolSet, 'guarded_approval_tool');
@@ -471,8 +496,7 @@ describe('makeTool toModelOutput', () => {
   });
 
   it('passes a handle failure through as json', async () => {
-    const notifier = new RecordingNotifier();
-    const toolSet = buildToolSet([quietFailingTool], agent, notifier);
+    const toolSet = buildToolSet([quietFailingTool], agent);
 
     const output = await executeTool(toolSet, 'quiet_failing_tool');
     const modelOutput = getModelOutput(toolSet, 'quiet_failing_tool', output);

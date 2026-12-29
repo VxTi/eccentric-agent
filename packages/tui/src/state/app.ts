@@ -13,9 +13,9 @@ export interface AppState {
 // in-flight turn as the app winds down. Ctrl+C only aborts it when the agent
 // is idle; while a turn is streaming it interrupts the request instead (see
 // `Agent.cancel`).
-export const defaultController = new AbortController();
+export const appLifetimeController = new AbortController();
 const initialState: AppState = {
-  controller: defaultController,
+  controller: appLifetimeController,
   io: {
     stdin: process.stdin,
     stdout: process.stdout,
@@ -53,5 +53,5 @@ export const app = {
 };
 
 export function exitApp() {
-  defaultController.abort();
+  appLifetimeController.abort();
 }

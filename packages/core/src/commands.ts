@@ -1,4 +1,4 @@
-import type { AgentBase } from './agent-base';
+import type { Capabilities } from './agent-instance';
 import { isNil } from '@vxti/typed';
 import { SkillInclusion } from './skills/model';
 
@@ -98,10 +98,10 @@ export const AGENT_COMMANDS: AgentBaseCommand[] = [
  *  exactly that front end. Skills carry no availability and are always
  *  offered, since they belong to the agent rather than any front end. */
 export function getAgentCommands(
-  agent: AgentBase,
+  capabilities: Capabilities,
   availability?: Exclude<CommandAvailability, CommandAvailability.ALL>
 ): AgentCommand[] {
-  const skills = agent.skills
+  const skills = capabilities.skills
     .filter(skill => skill.inclusion !== SkillInclusion.ALWAYS)
     .map(skill => CommandType.Skill(skill.name, skill.description));
   const baseCommands = isNil(availability)

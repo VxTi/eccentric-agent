@@ -7,7 +7,6 @@ import {
   type ContextUsageProps,
   type ReasoningState,
   type ReasoningText,
-  type ResponseTokensProps,
   type SubagentStateChangeEventDetails,
   type UserInputRequest,
 } from '../events/events';
@@ -18,9 +17,6 @@ export interface SessionEventEmitter {
 
   emitReasoningState(state: ReasoningState): void;
   emitReasoningDelta(text: ReasoningText): void;
-
-  /** Reports response tokens produced since the last reset, as a running sum. */
-  emitResponseTokens(props: ResponseTokensProps): void;
 
   /**
    * Reports the current primary context-window occupancy as an absolute
@@ -52,9 +48,6 @@ export function createSessionEventEmitter(
     },
     emitReasoningDelta(delta: ReasoningText): void {
       emitEvent(EventName.AGENT_REASONING_DELTA, sessionId, delta);
-    },
-    emitResponseTokens(props: ResponseTokensProps): void {
-      emitEvent(EventName.RESPONSE_TOKENS, sessionId, props);
     },
     emitContextUsage(props: ContextUsageProps): void {
       emitEvent(EventName.CONTEXT_USAGE, sessionId, props);

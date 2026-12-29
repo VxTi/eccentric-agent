@@ -1,14 +1,10 @@
 import {
-  client,
   type AnyMessage,
   type CancelRequestNotification,
   type ClientCapabilities,
   type ClientContext,
   type CreateElicitationRequest,
-  type CreateElicitationResponse,
   type ElicitationSchema,
-  type RequestPermissionRequest,
-  type RequestPermissionResponse,
   type UpdateSessionNotification,
 } from '@agentclientprotocol/sdk/experimental/v2';
 import {
@@ -16,31 +12,16 @@ import {
   ToolSelectionOption,
   type SessionId,
 } from '@eccentric-agent/core';
-import { mockAgentInstance } from '@eccentric-agent/core/__testutils__/agent-instance-fixtures';
 import {
-  MockAgent,
   type MockAgentProps,
+  requireMock,
 } from '@eccentric-agent/core/__testutils__/mock-agent';
+import { makeAcpV2Harness } from '../__testutils__/acp-fixtures';
 import { describe, expect, it, vi } from 'vitest';
-import { AcpV2 } from './acp';
-import { connectOverPipe, initializeV2, newSession } from '../__testutils__';
+import { initializeV2, newSession } from '../__testutils__';
 
 const ELICITATION_FORM: ClientCapabilities = { elicitation: { form: {} } };
 const ELICITATION_URL_ONLY: ClientCapabilities = { elicitation: { url: {} } };
-
-interface Harness {
-  agent: ClientContext;
-  mocks: MockAgent[];
-  updates: UpdateSessionNotification[];
-  elicitationRequests: CreateElicitationRequest[];
-  permissionRequests: RequestPermissionRequest[];
-  /** Raw agent→client messages, in wire order. */
-  wire: AnyMessage[];
-  /** How many held requests the client dismissed because their request
-   *  signal aborted — the `$/cancel_request` side effect. */
-  dismissals: { permissions: number; elicitations: number };
-  close: () => void;
-}
 
 /** The `$/cancel_request` notifications on the wire, in order. */
 function cancelRequestsOf(wire: AnyMessage[]): CancelRequestNotification[] {
@@ -50,85 +31,6 @@ function cancelRequestsOf(wire: AnyMessage[]): CancelRequestNotification[] {
         'method' in message && message.method === '$/cancel_request'
     )
     .map(message => message.params as CancelRequestNotification);
-}
-
-const CANCELLED_PERMISSION: RequestPermissionResponse = {
-  outcome: { outcome: 'cancelled' },
-};
-
-const CANCELLED_ELICITATION: CreateElicitationResponse = { action: 'cancel' };
-
-/** Resolves once the client-side request signal aborts — the SDK aborts it
- *  when the agent cancels the request with `$/cancel_request`. */
-function holdUntilCancelled(signal: AbortSignal): Promise<void> {
-  return new Promise(resolve => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    signal.addEventListener('abort', () => resolve(), { once: true });
-  });
-}
-
-function makeHarness(
-  configureMock: (props: MockAgentProps) => MockAgentProps = mock => mock,
-  answerElicitation: (
-    request: CreateElicitationRequest
-  ) => CreateElicitationResponse = () => ({ action: 'accept' }),
-  holdPendingRequests = false
-): Harness {
-  const mocks: MockAgent[] = [];
-  const acp = new AcpV2({
-    agentFactory: factoryProps => {
-      const mock = new MockAgent(configureMock(factoryProps));
-      mocks.push(mock);
-      return mockAgentInstance(mock);
-    },
-  });
-
-  const clientApp = client({ name: 'test-client' });
-  const updates: UpdateSessionNotification[] = [];
-  clientApp.onNotification('session/update', ctx => {
-    updates.push(ctx.params);
-  });
-  // Every raw agent→client message, so the tests can observe notifications the
-  // SDK client consumes internally (such as `$/cancel_request`).
-  const wire: AnyMessage[] = [];
-  const elicitationRequests: CreateElicitationRequest[] = [];
-  const permissionRequests: RequestPermissionRequest[] = [];
-  const dismissals = { permissions: 0, elicitations: 0 };
-  clientApp.onRequest('elicitation/create', ctx => {
-    elicitationRequests.push(ctx.params);
-    if (holdPendingRequests) {
-      return holdUntilCancelled(ctx.signal).then(() => {
-        dismissals.elicitations++;
-        return CANCELLED_ELICITATION;
-      });
-    }
-    return answerElicitation(ctx.params);
-  });
-  clientApp.onRequest('session/request_permission', ctx => {
-    permissionRequests.push(ctx.params);
-    if (holdPendingRequests) {
-      return holdUntilCancelled(ctx.signal).then(() => {
-        dismissals.permissions++;
-        return CANCELLED_PERMISSION;
-      });
-    }
-    return CANCELLED_PERMISSION;
-  });
-
-  const pipe = connectOverPipe(acp, clientApp, message => wire.push(message));
-  return {
-    agent: pipe.connection.agent,
-    mocks,
-    updates,
-    elicitationRequests,
-    permissionRequests,
-    wire,
-    dismissals,
-    close: pipe.close,
-  };
 }
 
 type StateUpdateUpdate = Extract<
@@ -187,12 +89,6 @@ function optionsRequest(
   };
 }
 
-function requireMock(mocks: MockAgent[]): MockAgent {
-  const mock = mocks[0];
-  if (!mock) throw new Error('mock agent was not created');
-  return mock;
-}
-
 /** The agent only sends form elicitations; the union type just does not know. */
 function schemaOf(request: CreateElicitationRequest): ElicitationSchema {
   return (request as Extract<CreateElicitationRequest, { mode: 'form' }>)
@@ -201,10 +97,14 @@ function schemaOf(request: CreateElicitationRequest): ElicitationSchema {
 
 describe('ACP elicitation input requests', () => {
   it('maps a non-tool single-choice request to a form elicitation and resolves the choice', async () => {
-    const { agent, mocks, updates, elicitationRequests, close } = makeHarness(
-      mock => ({ ...mock, inputRequest: optionsRequest() }),
-      () => ({ action: 'accept', content: { choice: 'b' } })
-    );
+    const { agent, mocks, updates, elicitationRequests, close } =
+      makeAcpV2Harness({
+        mock: { inputRequest: optionsRequest() },
+        answerElicitation: () => ({
+          action: 'accept',
+          content: { choice: 'b' },
+        }),
+      });
     await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
@@ -238,20 +138,23 @@ describe('ACP elicitation input requests', () => {
   });
 
   it('maps allowMultiple to a multi-select property and resolves the selected options', async () => {
-    const { agent, mocks, updates, elicitationRequests, close } = makeHarness(
-      mock => ({
-        ...mock,
-        inputRequest: optionsRequest({
-          options: [
-            { label: 'Door A', value: 'a' },
-            { label: 'Door B', value: 'b' },
-            { label: 'Door C', value: 'c' },
-          ],
-          allowMultiple: true,
+    const { agent, mocks, updates, elicitationRequests, close } =
+      makeAcpV2Harness({
+        mock: {
+          inputRequest: optionsRequest({
+            options: [
+              { label: 'Door A', value: 'a' },
+              { label: 'Door B', value: 'b' },
+              { label: 'Door C', value: 'c' },
+            ],
+            allowMultiple: true,
+          }),
+        },
+        answerElicitation: () => ({
+          action: 'accept',
+          content: { choices: ['c', 'a'] },
         }),
-      }),
-      () => ({ action: 'accept', content: { choices: ['c', 'a'] } })
-    );
+      });
     await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
@@ -282,13 +185,14 @@ describe('ACP elicitation input requests', () => {
   });
 
   it('maps allowTextInput to a free-text property and resolves the typed text', async () => {
-    const { agent, mocks, updates, elicitationRequests, close } = makeHarness(
-      mock => ({
-        ...mock,
-        inputRequest: optionsRequest({ allowTextInput: true }),
-      }),
-      () => ({ action: 'accept', content: { text: 'the purple door' } })
-    );
+    const { agent, mocks, updates, elicitationRequests, close } =
+      makeAcpV2Harness({
+        mock: { inputRequest: optionsRequest({ allowTextInput: true }) },
+        answerElicitation: () => ({
+          action: 'accept',
+          content: { text: 'the purple door' },
+        }),
+      });
     await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
@@ -321,10 +225,10 @@ describe('ACP elicitation input requests', () => {
   `(
     'answers a $action elicitation as a cancelled input',
     async ({ action }) => {
-      const { agent, mocks, updates, close } = makeHarness(
-        mock => ({ ...mock, inputRequest: optionsRequest() }),
-        () => ({ action })
-      );
+      const { agent, mocks, updates, close } = makeAcpV2Harness({
+        mock: { inputRequest: optionsRequest() },
+        answerElicitation: () => ({ action }),
+      });
       await initializeV2(agent, ELICITATION_FORM);
       const sessionId = await newSession(agent);
 
@@ -336,10 +240,13 @@ describe('ACP elicitation input requests', () => {
   );
 
   it('answers an acceptance without a usable reply as a cancelled input', async () => {
-    const { agent, mocks, updates, close } = makeHarness(
-      mock => ({ ...mock, inputRequest: optionsRequest() }),
-      () => ({ action: 'accept', content: { choice: 'nonexistent' } })
-    );
+    const { agent, mocks, updates, close } = makeAcpV2Harness({
+      mock: { inputRequest: optionsRequest() },
+      answerElicitation: () => ({
+        action: 'accept',
+        content: { choice: 'nonexistent' },
+      }),
+    });
     await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
@@ -363,7 +270,10 @@ describe('ACP elicitation input requests', () => {
         elicitationRequests,
         permissionRequests,
         close,
-      } = makeHarness(mock => ({ ...mock, inputRequest: optionsRequest() }));
+      } = makeAcpV2Harness({
+        mock: { inputRequest: optionsRequest() },
+        answerElicitation: () => ({ action: 'accept' }),
+      });
       await initializeV2(agent, clientCapabilities);
       const sessionId = await newSession(agent);
 
@@ -384,9 +294,8 @@ describe('ACP elicitation input requests', () => {
       elicitationRequests,
       permissionRequests,
       close,
-    } = makeHarness(
-      mock => ({
-        ...mock,
+    } = makeAcpV2Harness({
+      mock: {
         inputRequest: {
           title: 'Approval required',
           toolCallId: 'call-1',
@@ -395,9 +304,12 @@ describe('ACP elicitation input requests', () => {
             { label: 'Deny', value: ToolSelectionOption.DENY },
           ],
         },
+      },
+      answerElicitation: () => ({
+        action: 'accept',
+        content: { choice: 'allow' },
       }),
-      () => ({ action: 'accept', content: { choice: 'allow' } })
-    );
+    });
     await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
@@ -420,12 +332,12 @@ describe('ACP elicitation input requests', () => {
   });
 
   it('answers a failed elicitation request as a cancelled input', async () => {
-    const { agent, mocks, updates, close } = makeHarness(
-      mock => ({ ...mock, inputRequest: optionsRequest() }),
-      () => {
+    const { agent, mocks, updates, close } = makeAcpV2Harness({
+      mock: { inputRequest: optionsRequest() },
+      answerElicitation: () => {
         throw new Error('client exploded');
-      }
-    );
+      },
+    });
     await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
@@ -444,9 +356,8 @@ describe('ACP elicitation input requests', () => {
       wire,
       dismissals,
       close,
-    } = makeHarness(
-      mock => ({
-        ...mock,
+    } = makeAcpV2Harness({
+      mock: {
         inputRequestAtStart: {
           title: 'Approval required',
           toolCallId: 'call-1',
@@ -455,10 +366,9 @@ describe('ACP elicitation input requests', () => {
             { label: 'Deny', value: ToolSelectionOption.DENY },
           ],
         },
-      }),
-      () => ({ action: 'accept' }),
-      true
-    );
+      },
+      holdPendingRequests: true,
+    });
     await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 
@@ -496,11 +406,10 @@ describe('ACP elicitation input requests', () => {
       wire,
       dismissals,
       close,
-    } = makeHarness(
-      mock => ({ ...mock, inputRequestAtStart: optionsRequest() }),
-      () => ({ action: 'accept' }),
-      true
-    );
+    } = makeAcpV2Harness({
+      mock: { inputRequestAtStart: optionsRequest() },
+      holdPendingRequests: true,
+    });
     await initializeV2(agent, ELICITATION_FORM);
     const sessionId = await newSession(agent);
 

@@ -3,7 +3,7 @@ import {
   type ContextUsageProps,
   type AgentInstance,
   type SessionId,
-  Logger,
+  SessionLogger,
 } from '@eccentric-agent/core';
 import {
   MessagePartType,
@@ -109,6 +109,7 @@ export class V2UpdateSink implements UpdateSink {
     message: ToolCallMessage,
     announced: boolean
   ): Promise<void> {
+    const logger = new SessionLogger(sessionId);
     const status = toolCallStatus(message, announced);
     const locations = toolLocations(message);
     const update: v2.SessionUpdate = announced
@@ -128,13 +129,7 @@ export class V2UpdateSink implements UpdateSink {
           ...(isNonEmptyArray(locations) ? { locations } : {}),
           ...(isNotNil(message.input) ? { rawInput: message.input } : {}),
         };
-    Logger.fromSession(sessionId).log(
-      'session/update',
-      'toolCallId',
-      message.id,
-      'status',
-      status
-    );
+    logger.log('session/update', { toolCallId: message.id, status });
     await this.send(sessionId, update);
   }
 
@@ -166,7 +161,7 @@ export class V2UpdateSink implements UpdateSink {
   ): Promise<void> {
     return this.send(instance.session.id, {
       sessionUpdate: 'usage_update',
-      used: usage.input + usage.output,
+      used: (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0),
       size: instance.agent.model.contextWindow,
     });
   }

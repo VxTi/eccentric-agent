@@ -1,21 +1,17 @@
 import { TEST_CWD } from '@eccentric-agent/utils/__testutils__';
 import { describe, expect, it, vi } from 'vitest';
-import { Agent, type AgentInstanceFactory } from '../agent';
-import { Logger } from '../logger';
-import { type SessionId } from './common';
-import { createSessionId, Session } from './session';
+import { Agent } from '../agent';
+import {
+  createAgentInstance,
+  type AgentInstanceFactory,
+} from '../agent-instance';
+import { mockAgent, mockAgentInstance } from '../__testutils__/agent-fixtures';
+import { createSessionId, type SessionId } from './common';
 import { SessionManager } from './session-manager';
 
 function stubAgentFactory(): AgentInstanceFactory {
-  return ({ sessionId, cwd, signal, lifetimeController }) => {
-    const agent = { sessionId, cwd, signal } as unknown as Agent;
-    // A real session so the turn-chain behaviours below keep exercising it.
-    const session = new Session({
-      sessionId,
-      lifetimeController,
-    });
-    return { agent, session, logger: Logger.fromSession(session.id) };
-  };
+  return ({ sessionId, cwd, lifetimeController }) =>
+    mockAgentInstance(mockAgent({ sessionId, cwd, lifetimeController }));
 }
 
 describe('SessionManager.create', () => {
@@ -42,7 +38,6 @@ describe('SessionManager.create', () => {
 
     expect(captured).toEqual({
       cwd: 'factory-props',
-      signal: session.lifetimeController.signal,
       lifetimeController: session.lifetimeController,
     });
   });
@@ -62,13 +57,13 @@ describe('SessionManager.create', () => {
   });
 
   it('builds a core Agent with the default factory', () => {
-    const manager = new SessionManager();
+    const manager = new SessionManager(createAgentInstance);
 
     const instance = manager.create({ cwd: '/tmp/default-factory' });
 
     expect(instance.agent).toBeInstanceOf(Agent);
     expect(instance.session.lifetimeController.signal.aborted).toBe(false);
-    expect(manager.get(instance.agent.sessionId).hasValue()).toBe(true);
+    expect(manager.get(instance.session.id).hasValue()).toBe(true);
   });
 
   it('rejects a factory that returns an already-registered sessionId', () => {
@@ -206,23 +201,23 @@ describe('SessionManager.list', () => {
     expect(listed).toEqual([first, second]);
   });
 
-  it('lists no sessions once they are torn down', () => {
+  it('lists no sessions once they are torn down', async () => {
     const manager = new SessionManager(stubAgentFactory());
     manager.create({ cwd: 'first-session' });
 
-    manager.teardownAll();
+    await manager.terminateAllSessions();
 
     expect(manager.list()).toEqual([]);
   });
 });
 
 describe('SessionManager.teardown', () => {
-  it('aborts the session lifetime controller and drops only that session', () => {
+  it('aborts the session lifetime controller and drops only that session', async () => {
     const manager = new SessionManager(stubAgentFactory());
     const first = manager.create({ cwd: 'first-session' });
     const second = manager.create({ cwd: 'second-session' });
 
-    manager.teardown(first.session.id);
+    await manager.terminateSession(first.session.id);
 
     expect(first.session.lifetimeController.signal.aborted).toBe(true);
     expect(second.session.lifetimeController.signal.aborted).toBe(false);
@@ -230,14 +225,64 @@ describe('SessionManager.teardown', () => {
     expect(manager.get(second.session.id).hasValue()).toBe(true);
   });
 
-  it('leaves the registry unchanged for an unknown sessionId', () => {
+  it('leaves the registry unchanged for an unknown sessionId', async () => {
     const manager = new SessionManager(stubAgentFactory());
     const only = manager.create({ cwd: 'only-session' });
 
-    manager.teardown('unknown' as SessionId);
+    await manager.terminateSession('unknown' as SessionId);
 
     expect(only.session.lifetimeController.signal.aborted).toBe(false);
     expect(manager.get(only.session.id).hasValue()).toBe(true);
+  });
+});
+
+describe('SessionManager.teardown failures', () => {
+  it('clears the registry and resolves even when one teardown fails', async () => {
+    const firstSessionId = createSessionId();
+    const secondSessionId = createSessionId();
+    const manager = new SessionManager(stubAgentFactory());
+    const failing = manager.create({
+      sessionId: firstSessionId,
+      cwd: TEST_CWD,
+    });
+    const succeeding = manager.create({
+      sessionId: secondSessionId,
+      cwd: TEST_CWD,
+    });
+    vi.spyOn(failing, 'stop').mockRejectedValue(
+      new Error('mcp registry stop failed')
+    );
+    const failingLog = vi
+      .spyOn(failing.logger, 'log')
+      .mockImplementation(() => {});
+
+    await expect(manager.terminateAllSessions()).resolves.toBeUndefined();
+
+    expect(failing.session.lifetimeController.signal.aborted).toBe(true);
+    expect(succeeding.session.lifetimeController.signal.aborted).toBe(true);
+    expect(manager.get(firstSessionId).hasValue()).toBe(false);
+    expect(manager.get(secondSessionId).hasValue()).toBe(false);
+    expect(failingLog).toHaveBeenCalledWith('failed to stop session', {
+      error: expect.anything(),
+    });
+  });
+
+  it('drops a failing teardown from the registry and resolves', async () => {
+    const manager = new SessionManager(stubAgentFactory());
+    const instance = manager.create({ cwd: TEST_CWD });
+    vi.spyOn(instance, 'stop').mockRejectedValue(new Error('lsp close failed'));
+    const instanceLog = vi
+      .spyOn(instance.logger, 'log')
+      .mockImplementation(() => {});
+
+    await expect(
+      manager.terminateSession(instance.session.id)
+    ).resolves.toBeUndefined();
+
+    expect(manager.get(instance.session.id).hasValue()).toBe(false);
+    expect(instanceLog).toHaveBeenCalledWith('failed to stop session', {
+      error: expect.anything(),
+    });
   });
 });
 
@@ -263,7 +308,7 @@ describe('Session.hasPendingTurns', () => {
 });
 
 describe('SessionManager.teardownAll', () => {
-  it('aborts every session lifetime controller and empties the registry', () => {
+  it('aborts every session lifetime controller and empties the registry', async () => {
     const firstSessionId = createSessionId();
     const secondSessionId = createSessionId();
 
@@ -277,7 +322,7 @@ describe('SessionManager.teardownAll', () => {
       cwd: TEST_CWD,
     });
 
-    manager.teardownAll();
+    await manager.terminateAllSessions();
 
     expect(first.session.lifetimeController.signal.aborted).toBe(true);
     expect(second.session.lifetimeController.signal.aborted).toBe(true);

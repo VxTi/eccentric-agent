@@ -1,7 +1,8 @@
+import type { McpTool } from '../../../mcp';
 import { compact, isNonEmptyString, isNotNil } from '@vxti/typed';
 import * as z from 'zod';
 import { Result } from '@eccentric-agent/utils';
-import { getMCPServer, type McpTool } from '../../../mcp/mcp';
+import { getMcpToolServer } from '../../common';
 import { createTool } from '../../tool-definition';
 
 export const listMcpTools = createTool({
@@ -17,8 +18,8 @@ export const listMcpTools = createTool({
     return outputSchema;
   },
 
-  async handle({ input: { mcpServer, toolName }, agent }) {
-    const mcp = getMCPServer(mcpServer, agent.mcpRegistry.servers);
+  async handle({ input: { mcpServer, toolName }, toolContext: { host } }) {
+    const mcp = getMcpToolServer(mcpServer, host.mcpServers);
     const allTools = new Map<string, McpTool>();
 
     let cursor: string | undefined;

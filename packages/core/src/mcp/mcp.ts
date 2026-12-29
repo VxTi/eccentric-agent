@@ -17,11 +17,9 @@ import { isNil } from '@vxti/typed';
 import { first } from 'lodash-es';
 import { EventEmitter } from 'node:events';
 import { AgentMetadata } from '../constants';
-import { Logger } from '../logger';
-import { type Session } from '../session/session';
+import { GlobalLogger } from '../logger';
 import {
   discoverMcpConfigs,
-  emitFailedConfigs,
   type DisabledMcpConfig,
   type McpInitFailure,
 } from './discovery';
@@ -41,8 +39,7 @@ const CONNECT_TIMEOUT_MS = 30_000;
 
 export async function loadMcpConfig(
   cwd: string,
-  signal: AbortSignal,
-  session: Session
+  signal: AbortSignal
 ): Promise<{
   servers: MCP[];
   failures: McpInitFailure[];
@@ -64,7 +61,6 @@ export async function loadMcpConfig(
     }
   }
 
-  emitFailedConfigs(session, failures);
   return { servers: mcpList, failures, disabled };
 }
 
@@ -220,24 +216,23 @@ export class MCP extends EventEmitter {
       // `handleOAuthUnauthorized` → `auth()`), so the browser is open and our
       // local listener is running. We only need to wait for the code, exchange
       // it for tokens, and reconnect.
-      Logger.global.debug(`[MCP ${name}] waiting for OAuth callback...`);
+      GlobalLogger.debug(`[MCP ${name}] waiting for OAuth callback...`);
       const code = await authProvider.waitForAuthorizationCode();
-      Logger.global.debug(
+      GlobalLogger.debug(
         `[MCP ${name}] received OAuth code, exchanging for tokens...`
       );
       try {
         await transport.finishAuth(code);
       } catch (exchangeError) {
-        Logger.global.debug(
-          `[MCP ${name}] token exchange failed:`,
-          'error',
-          exchangeError instanceof Error
-            ? (exchangeError.stack ?? exchangeError.message)
-            : exchangeError
-        );
+        GlobalLogger.debug(`[MCP ${name}] token exchange failed:`, {
+          error:
+            exchangeError instanceof Error
+              ? (exchangeError.stack ?? exchangeError.message)
+              : exchangeError,
+        });
         throw exchangeError;
       }
-      Logger.global.debug(`[MCP ${name}] tokens saved, reconnecting...`);
+      GlobalLogger.debug(`[MCP ${name}] tokens saved, reconnecting...`);
 
       // The original Client was closed when the initial handshake threw
       // (Client.connect catches the initialize error and calls close()), and
@@ -252,7 +247,7 @@ export class MCP extends EventEmitter {
             });
       const retryClient = this.makeClient();
       await connectClient(retryClient, retryTransport, signal);
-      Logger.global.debug(`[MCP ${name}] authenticated and connected.`);
+      GlobalLogger.debug(`[MCP ${name}] authenticated and connected.`);
       return {
         client: retryClient,
         transport: retryTransport,

@@ -64,7 +64,7 @@ function StatusFlags() {
 }
 
 export function TopInfoBar() {
-  const { reasoningEffort, agent } = useAgent();
+  const { reasoningEffort, agent, instance } = useAgent();
 
   return (
     <Box
@@ -83,7 +83,7 @@ export function TopInfoBar() {
       <Box gap={1}>
         <TextButton
           label={agent.model.label}
-          onPress={() => openModelMenu(agent)}
+          onPress={() => openModelMenu(instance)}
         >
           <Text color={Color.PRIMARY_FG} bold>
             {agent.model.label}
@@ -92,7 +92,7 @@ export function TopInfoBar() {
         <DotSeparator shape="circle" />
         <TextButton
           label={reasoningEffort}
-          onPress={() => openEffortMenu(agent)}
+          onPress={() => openEffortMenu(instance)}
         >
           <Text color={Color.DISABLED_FG}>
             {reasoningEffortChars[getReasoningEffortIdx(reasoningEffort)]}{' '}
