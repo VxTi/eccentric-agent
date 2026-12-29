@@ -1,5 +1,4 @@
 import {
-  AgentEvents,
   CommandAvailability,
   ConfigKey,
   getAgentCommands,
@@ -9,7 +8,6 @@ import {
   ReasoningEffort,
   type AbstractAgent,
   Command,
-  type AgentInstance,
   type Agent,
   type Capabilities,
 } from '@eccentric-agent/core';
@@ -18,7 +16,6 @@ import {
   type EmittableMessage,
   type Optional,
   optional,
-  type Fn,
 } from '@eccentric-agent/utils';
 import { isNil, isNonEmptyString } from '@vxti/typed';
 
@@ -37,31 +34,6 @@ export function toAgentCommands(capabilities: Capabilities): AgentCommand[] {
   return getAgentCommands(capabilities, CommandAvailability.ACP).map(
     ({ name, description }) => ({ name, description })
   );
-}
-
-/** Re-delivers the command list whenever the agent's skills change, so the
- *  advertised list follows `SKILL_LOADED` / `SKILL_ACTIVATED` /
- *  `SKILL_DEACTIVATED`. Returns the detach function. */
-export function watchSkillCommands(
-  instance: AgentInstance,
-  send: () => Promise<void>,
-  signal: AbortSignal
-): void {
-  const { agent, logger } = instance;
-  const events = [
-    AgentEvents.SKILL_LOADED,
-    AgentEvents.SKILL_ACTIVATED,
-    AgentEvents.SKILL_DEACTIVATED,
-  ] as const;
-  const onSkillChange: Fn = () => {
-    void send().catch(error =>
-      logger.log('failed to deliver available_commands_update to client', {
-        error,
-      })
-    );
-  };
-
-  events.forEach(event => agent.listen(event, onSkillChange, signal));
 }
 
 /** A `/command` line of a prompt: the name up to the first whitespace, with

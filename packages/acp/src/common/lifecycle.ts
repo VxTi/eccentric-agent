@@ -11,7 +11,6 @@ import {
 } from '@eccentric-agent/core';
 import { isNil } from '@vxti/typed';
 import { type ConfigOption, watchConfigOptions } from './config-options';
-import { watchSkillCommands } from './commands';
 
 /** Everything the baseline lifecycle handlers need from the ACP wiring. */
 export interface LifecycleOptions {
@@ -52,24 +51,35 @@ export async function setupSession(
   // skill discovery on the agent.
   instance.listen(
     AgentInstanceEvent.MCP_LOAD_FAILURE,
-    () => {
-      logger.log('session/new one or more mcp servers failed to start');
-    },
+    () => logger.log('session/new one or more mcp servers failed to start'),
     signal
   );
   agent.listen(
     AgentEvents.SKILL_LOAD_FAILED,
-    () => {
-      logger.log('session/new skill discovery failed');
-    },
+    () => logger.log('session/new skill discovery failed'),
     signal
   );
 
   await instance.initialize();
+  const events = [
+    AgentEvents.SKILL_LOADED,
+    AgentEvents.SKILL_ACTIVATED,
+    AgentEvents.SKILL_DEACTIVATED,
+  ] as const;
+  events.forEach(event =>
+    agent.listen(
+      event,
+      () => {
+        notifyCommands().catch(error =>
+          logger.log('failed to deliver available_commands_update to client', {
+            error,
+          })
+        );
+      },
+      signal
+    )
+  );
 
-  // The advertised slash commands follow the skills: re-sent on every skill
-  // change, and sent once here, after the agent is fully set up.
-  watchSkillCommands(instance, notifyCommands, signal);
   // The session title follows the conversation: re-sent on every summary the
   // agent generates, starting with the one after the first turn.
   agent.listen(
