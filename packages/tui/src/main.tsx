@@ -1,5 +1,4 @@
 import {
-  type AgentInstance,
   createAgentInstance,
   createSessionId,
   type SessionId,
@@ -10,7 +9,7 @@ import { marked } from 'marked';
 import { stdin, stdout } from 'node:process';
 import { render } from 'ink';
 import { Provider } from 'react-redux';
-import { defaultController, store } from './state';
+import { appLifetimeController, store } from './state';
 import { AgentProvider } from './context/agent-context';
 import { GitInfoProvider } from './context/git-info-context';
 import { ViewProvider } from './context/app-view-context';
@@ -48,15 +47,16 @@ async function main(): Promise<void> {
 
   const sessionManager = new SessionManager(createAgentInstance);
   const instance = sessionManager.create({
-    lifetimeController: defaultController,
+    lifetimeController: appLifetimeController,
     cwd: workingDirectory,
     sessionId,
     gitIgnore,
   });
 
   await instance.initialize();
-  defaultController.signal.addEventListener('abort', () => {
-    void exitGracefully(instance);
+
+  appLifetimeController.signal.addEventListener('abort', () => {
+    void exitGracefully(sessionManager);
   });
 
   const { waitUntilExit } = render(
@@ -96,10 +96,10 @@ async function main(): Promise<void> {
 }
 
 process.on('SIGINT', () => {
-  defaultController.abort();
+  appLifetimeController.abort();
 });
 process.on('SIGTERM', () => {
-  defaultController.abort();
+  appLifetimeController.abort();
 });
 
 main()
@@ -122,7 +122,7 @@ main()
 // work — a stdio server would otherwise be left running.
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
-async function exitGracefully(instance: AgentInstance): Promise<void> {
+async function exitGracefully(sessionManager: SessionManager): Promise<void> {
   // Signal-driven exits skip the post-`waitUntilExit()` reset above.
   stdout.write(DISABLE_MOUSE_REPORTING);
 
@@ -130,6 +130,6 @@ async function exitGracefully(instance: AgentInstance): Promise<void> {
     setTimeout(resolve, SHUTDOWN_TIMEOUT_MS).unref();
   });
 
-  await Promise.race([instance.stop(), timeout]);
+  await Promise.race([sessionManager.terminateAllSessions(), timeout]);
   process.exit(0);
 }
