@@ -1,7 +1,13 @@
 import { type Fn, Color } from '@eccentric-agent/utils';
 import { isNonEmptyArray } from '@vxti/typed';
 import { Box, type DOMElement, Text, useBoxMetrics, useWindowSize } from 'ink';
-import { type ReactNode, useCallback, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { KeyCombination } from '../../constants';
 import { exitApp } from '../../state';
 import { useAppView } from '../../context/app-view-context';
@@ -44,6 +50,18 @@ export function DiffScreen(): ReactNode {
     setDiffScrollTop(0);
   }, []);
 
+  // A key press can land between a frame being written and the latest
+  // render's effects running (slow CI, fast typing during load); the handler
+  // must then read the fresh file list through the ref, not the render
+  // closure, or the press is silently dropped.
+  const filesRef = useRef(files);
+  const activeIndexRef = useRef(activeIndex);
+
+  useEffect(() => {
+    filesRef.current = files;
+    activeIndexRef.current = activeIndex;
+  });
+
   const scrollDiffBy = useCallback(
     (delta: number) =>
       setDiffScrollTop(prev =>
@@ -67,17 +85,21 @@ export function DiffScreen(): ReactNode {
       return;
     }
 
-    if (!isNonEmptyArray(files)) return;
+    const loadedFiles = filesRef.current;
+    if (!isNonEmptyArray(loadedFiles)) return;
+
+    const fileCount = loadedFiles.length;
+    const selectedFileIndex = activeIndexRef.current;
 
     if (event.key.upArrow) {
       event.stopPropagating();
-      selectFile((activeIndex - 1 + files.length) % files.length);
+      selectFile((selectedFileIndex - 1 + fileCount) % fileCount);
       return;
     }
 
     if (event.key.downArrow) {
       event.stopPropagating();
-      selectFile((activeIndex + 1) % files.length);
+      selectFile((selectedFileIndex + 1) % fileCount);
       return;
     }
 
