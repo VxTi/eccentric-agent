@@ -1,5 +1,6 @@
-import { vi } from 'vitest';
+import type { Fn } from '@eccentric-agent/utils';
 import type { Instance } from 'ink';
+import { expect, vi } from 'vitest';
 
 const DEFAULT_ROWS = 40;
 const DEFAULT_COLUMNS = 120;
@@ -89,14 +90,16 @@ export async function waitForFrame(
   return vi.waitFor(
     () => {
       const lines = toFrameLines(screen.frame());
-      if (!matchesFrame(lines)) {
-        throw new Error(
-          `frame never showed ${description}\nLAST FRAME:\n${screen.frame()}`
-        );
-      }
+      expect.assert(
+        matchesFrame(lines),
+        `frame never showed ${description}\nLAST FRAME:\n${screen.frame()}`
+      );
+
       return lines;
     },
-    { timeout: 5000, interval: 100 }
+    // Generous headroom: CI runs three packages' suites concurrently on a
+    // 2-core runner, and starved timers must not fail a healthy screen.
+    { timeout: 10000, interval: 100 }
   );
 }
 
@@ -104,7 +107,7 @@ export interface RenderedScreen {
   instance: Instance;
   frame: () => string;
   history: () => string[];
-  done: () => void;
+  [Symbol.dispose]: Fn;
 }
 
 export function captureRenderedScreen(
@@ -115,7 +118,7 @@ export function captureRenderedScreen(
     instance,
     frame: () => capture.latest(),
     history: () => capture.history(),
-    done: () => {
+    [Symbol.dispose]: (): void => {
       instance.unmount();
       capture.restore();
     },

@@ -19,3 +19,4 @@ export * from './optional';
 export * from './error';
 export * from './signal-emitter';
 export * from './control-flow';
+export * from './__testutils__';
