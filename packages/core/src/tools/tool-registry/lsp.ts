@@ -9,7 +9,7 @@ import {
 import { isString } from 'lodash-es';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { extname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as z from 'zod';
 import { Result } from '@eccentric-agent/utils';
@@ -26,9 +26,9 @@ import {
   type markupContentSchema,
   type signatureHelpSchema,
   type symbolInformationSchema,
-  TYPESCRIPT_SERVER_NAME,
   type Diagnostic,
   type DocumentSymbol,
+  getLanguageIdFromPath,
   type LanguageServer,
 } from '../../lsp';
 import { createTool } from '../tool-definition';
@@ -55,9 +55,10 @@ export const lsp = createTool({
     " server's formatting edits and writes the file. Prefer this over reading an" +
     ' entire file whenever you need to know what a symbol is, where it is defined' +
     ' or used, or whether the file compiles — one targeted query answers that' +
-    ' without scanning the whole file. TypeScript/JavaScript only — it' +
-    ' auto-activates the TypeScript language server on first use; other languages' +
-    ' have no language server here and return no code intelligence. Line and' +
+    ' without scanning the whole file. It resolves the matching language server' +
+    ' for the file (configured language servers plus the built-in TypeScript' +
+    ' server) and auto-activates it on first use; files whose language has no' +
+    ' language server return an error. Line and' +
     ' character positions are 1-based.',
 
   get inputSchema() {
@@ -73,19 +74,24 @@ export const lsp = createTool({
       ? filePath
       : join(agent.cwd, filePath);
 
-    let server = host.getActiveLspServer(TYPESCRIPT_SERVER_NAME);
+    const serverName = await host.resolveLspServer(absolutePath);
+    if (!serverName.hasValue()) {
+      return Result.Error(
+        `No language server available for ${getLanguageIdFromPath(absolutePath)} files`
+      );
+    }
+    const name = serverName.value();
+    let server = host.getActiveLspServer(name);
     if (!server.hasValue()) {
       try {
-        await host.activateLspServer(TYPESCRIPT_SERVER_NAME);
-        server = host.getActiveLspServer(TYPESCRIPT_SERVER_NAME);
+        await host.activateLspServer(name);
+        server = host.getActiveLspServer(name);
       } catch (err) {
         return Result.Error(makeErrorMessage(err));
       }
     }
     if (!server.hasValue()) {
-      return Result.Error(
-        'Language server "typescript" could not be activated'
-      );
+      return Result.Error(`Language server "${name}" could not be activated`);
     }
     const languageServer: LanguageServer = server.value();
 
@@ -464,24 +470,6 @@ export function toLspPosition(
 ): { line: number; character: number } | undefined {
   if (isNil(line) || isNil(character)) return undefined;
   return { line: line - 1, character: character - 1 };
-}
-
-/** The LSP `languageId` a file path maps to. */
-export function getLanguageIdFromPath(filePath: string): string {
-  switch (extname(filePath).toLowerCase()) {
-    case '.ts':
-      return 'typescript';
-    case '.tsx':
-      return 'typescriptreact';
-    case '.js':
-    case '.mjs':
-    case '.cjs':
-      return 'javascript';
-    case '.jsx':
-      return 'javascriptreact';
-    default:
-      return 'plaintext';
-  }
 }
 
 /** A `file://` URI for an absolute file path, percent-encoding special characters. */

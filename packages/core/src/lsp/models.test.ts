@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { lspConfigSchema, lspServerConfigSchema } from './models';
+import {
+  lspConfigSchema,
+  lspServerConfigSchema,
+  serverCapabilitiesSchema,
+} from './models';
 
 describe('lspConfigSchema', () => {
   it('parses a config with language servers', () => {
@@ -54,5 +58,47 @@ describe('lspServerConfigSchema', () => {
 
   it('rejects a non-object server entry', () => {
     expect(lspServerConfigSchema.safeParse('gopls').success).toBe(false);
+  });
+});
+
+describe('serverCapabilitiesSchema', () => {
+  it('accepts boolean providers', () => {
+    const parsed = serverCapabilitiesSchema.parse({
+      hoverProvider: true,
+      referencesProvider: false,
+    });
+
+    expect(parsed.hoverProvider).toBe(true);
+    expect(parsed.referencesProvider).toBe(false);
+  });
+
+  it('accepts object providers', () => {
+    const parsed = serverCapabilitiesSchema.parse({
+      completionProvider: { resolveProvider: true },
+    });
+
+    expect(parsed.completionProvider).toEqual({ resolveProvider: true });
+  });
+
+  it('accepts textDocumentSync as a number', () => {
+    expect(
+      serverCapabilitiesSchema.parse({ textDocumentSync: 2 }).textDocumentSync
+    ).toBe(2);
+  });
+
+  it('accepts textDocumentSync as an object', () => {
+    expect(
+      serverCapabilitiesSchema.parse({ textDocumentSync: { openClose: true } })
+        .textDocumentSync
+    ).toEqual({ openClose: true });
+  });
+
+  it('keeps unknown extra keys', () => {
+    const parsed = serverCapabilitiesSchema.parse({
+      hoverProvider: true,
+      experimentalProvider: { note: 'future spec' },
+    });
+
+    expect(parsed.experimentalProvider).toEqual({ note: 'future spec' });
   });
 });

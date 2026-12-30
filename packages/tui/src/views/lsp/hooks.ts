@@ -1,13 +1,16 @@
-import { AgentInstanceEvent, type LspServerEntry } from '@eccentric-agent/core';
+import {
+  AgentInstanceEvent,
+  type StatefulLspServer,
+} from '@eccentric-agent/core';
 import { useEffect, useState, useTransition } from 'react';
 import { useAgent } from '../../hooks';
 
 export function useLspEntries(): {
-  entries: LspServerEntry[];
+  entries: StatefulLspServer[];
   loading: boolean;
 } {
   const { agent, instance } = useAgent();
-  const [entries, setEntries] = useState<LspServerEntry[]>([]);
+  const [entries, setEntries] = useState<StatefulLspServer[]>([]);
   const [loading, startTransition] = useTransition();
 
   useEffect(() => {
@@ -19,10 +22,10 @@ export function useLspEntries(): {
       const id = ++requestId;
 
       startTransition(() => {
-        void instance.lspRegistry.entries(agent.cwd).then(fetched => {
+        void instance.lspRegistry.listServers(agent.cwd).then(servers => {
           if (cancelled || id !== requestId) return;
 
-          setEntries(fetched);
+          setEntries(servers);
         });
       });
     };

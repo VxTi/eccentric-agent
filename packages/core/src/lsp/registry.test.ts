@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LspServerDefinition } from './types';
+import { LspRegistry } from './registry';
+import {
+  LspLanguage,
+  type LspServerDefinition,
+  LspServerStatus,
+  type StatefulLspServer,
+} from './types';
 
 const { discoverMock, availableMock, resolveMock, startMock } = vi.hoisted(
   () => ({
@@ -20,8 +26,6 @@ vi.mock('./server', () => ({
   LanguageServer: { start: startMock },
 }));
 
-import { LspRegistry } from './registry';
-
 const testCwd = '/project';
 const signal = new AbortController().signal;
 
@@ -39,11 +43,7 @@ function definition(name: string, command = name): LspServerDefinition {
 
 function discovered(...names: string[]) {
   return {
-    servers: names.map(name => ({
-      name,
-      definition: definition(name),
-      sourcePath: '/config',
-    })),
+    servers: names.map(name => definition(name)),
     failures: [],
     disabled: [],
   };
@@ -86,16 +86,16 @@ describe('LspRegistry', () => {
     );
 
     const registry = new LspRegistry();
-    const entries = await registry.entries(testCwd);
+    const entries = await registry.listServers(testCwd);
 
     expect(entries.map(entry => entry.name)).toEqual([
       'typescript',
       'gopls',
       'rust',
     ]);
-    expect(entries[2]).toEqual({
+    expect(entries[2]).toMatchObject({
       name: 'rust',
-      status: 'failed',
+      status: LspServerStatus.FAILED,
       failure: 'Command "rust" was not found',
       sourcePath: '/config',
     });
@@ -110,14 +110,16 @@ describe('LspRegistry', () => {
     });
 
     const registry = new LspRegistry();
-    const entries = await registry.entries(testCwd);
+    const entries = await registry.listServers(testCwd);
 
-    expect(entries).toContainEqual({
-      name: 'broken',
-      status: 'failed',
-      failure: 'invalid config',
-      sourcePath: '/cfg',
-    });
+    expect(entries).toContainEqual(
+      expect.objectContaining<Partial<StatefulLspServer>>({
+        name: 'broken',
+        status: LspServerStatus.FAILED,
+        failure: 'invalid config',
+        sourcePath: '/cfg',
+      })
+    );
   });
 
   it('marks a running server failed when it crashes after activation', async () => {
@@ -139,13 +141,13 @@ describe('LspRegistry', () => {
     expect(registry.isActive('typescript')).toBe(false);
     expect(registry.isRunning('typescript')).toBe(false);
     expect(registry.activeServer('typescript').hasValue()).toBe(false);
-    expect(await registry.entries(testCwd)).toEqual([
-      {
+    expect(await registry.listServers(testCwd)).toEqual([
+      expect.objectContaining<Partial<StatefulLspServer>>({
         name: 'typescript',
-        status: 'failed',
+        status: LspServerStatus.FAILED,
         failure: 'crashed',
         sourcePath: '/config',
-      },
+      }),
     ]);
     expect(onStateChange).toHaveBeenCalled();
 
@@ -169,8 +171,10 @@ describe('LspRegistry', () => {
     onFailure(new Error('crashed during close'));
 
     expect(registry.isActive('typescript')).toBe(false);
-    const entries = await registry.entries(testCwd);
-    expect(entries.every(entry => entry.status !== 'failed')).toBe(true);
+    const entries = await registry.listServers(testCwd);
+    expect(
+      entries.every(entry => entry.status !== LspServerStatus.FAILED)
+    ).toBe(true);
   });
 
   it('reports the live status and failure for a failed activation', async () => {
@@ -182,15 +186,15 @@ describe('LspRegistry', () => {
       registry.activate('typescript', testCwd, signal)
     ).rejects.toThrow('spawn failed');
 
-    const entries = await registry.entries(testCwd);
-    expect(entries).toEqual([
-      {
+    const entries = await registry.listServers(testCwd);
+    expect(entries).toContainEqual(
+      expect.objectContaining<Partial<StatefulLspServer>>({
         name: 'typescript',
-        status: 'failed',
+        status: LspServerStatus.FAILED,
         failure: 'spawn failed',
         sourcePath: '/config',
-      },
-    ]);
+      })
+    );
   });
 
   it('transitions inactive → starting → active on resolve', async () => {
@@ -204,7 +208,7 @@ describe('LspRegistry', () => {
     const activation = registry.activate('typescript', testCwd, signal);
 
     // `entries` awaits, flushing the microtasks that lead to `LanguageServer.start`.
-    expect((await registry.entries(testCwd))[0]?.status).toBe('starting');
+    expect((await registry.listServers(testCwd))[0]?.status).toBe('starting');
     expect(startMock).toHaveBeenCalledWith(
       'typescript',
       { ...definition('typescript'), command: '/bin/typescript' },
@@ -220,7 +224,7 @@ describe('LspRegistry', () => {
 
     expect(registry.isActive('typescript')).toBe(true);
     expect(registry.isRunning('typescript')).toBe(true);
-    expect((await registry.entries(testCwd))[0]?.status).toBe('active');
+    expect((await registry.listServers(testCwd))[0]?.status).toBe('active');
   });
 
   it('is a no-op while already active', async () => {
@@ -339,6 +343,67 @@ describe('LspRegistry', () => {
         registry.activateAll(testCwd, signal)
       ).resolves.toBeUndefined();
       expect(registry.isActive('typescript')).toBe(false);
+    });
+  });
+
+  describe('resolveServerForLanguage', () => {
+    it('returns the discovered server whose command serves the language', async () => {
+      discoverMock.mockResolvedValue(discovered('gopls', 'tsserver'));
+
+      const registry = new LspRegistry();
+      const serverName = await registry.resolveServerForLanguage(
+        LspLanguage.GO,
+        testCwd
+      );
+
+      expect.assert(serverName.hasValue());
+      expect(serverName.value()).toBe('gopls');
+    });
+
+    it('prefers an already-active candidate over an inactive one', async () => {
+      discoverMock.mockResolvedValue(discovered('tsserver', 'vtsls'));
+      startMock.mockImplementation((name: string) =>
+        Promise.resolve(okResult(mockServer({ name })))
+      );
+
+      const registry = new LspRegistry();
+      await registry.activate('vtsls', testCwd, signal);
+
+      const serverName = await registry.resolveServerForLanguage(
+        LspLanguage.TYPESCRIPT,
+        testCwd
+      );
+
+      expect.assert(serverName.hasValue());
+      expect(serverName.value()).toBe('vtsls');
+    });
+
+    it('skips candidates whose command is not available and picks the next one', async () => {
+      discoverMock.mockResolvedValue(discovered('tsserver', 'vtsls'));
+      availableMock.mockImplementation(
+        (definition: LspServerDefinition) => definition.command !== 'tsserver'
+      );
+
+      const registry = new LspRegistry();
+      const serverName = await registry.resolveServerForLanguage(
+        LspLanguage.TYPESCRIPT,
+        testCwd
+      );
+
+      expect.assert(serverName.hasValue());
+      expect(serverName.value()).toBe('vtsls');
+    });
+
+    it('resolves to an empty Optional when no server serves the language', async () => {
+      discoverMock.mockResolvedValue(discovered('gopls'));
+
+      const registry = new LspRegistry();
+      const serverName = await registry.resolveServerForLanguage(
+        LspLanguage.PYTHON,
+        testCwd
+      );
+
+      expect(serverName.hasValue()).toBe(false);
     });
   });
 

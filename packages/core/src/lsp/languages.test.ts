@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   getLanguageFromPath,
   getLanguageIdFromPath,
-  LspLanguage,
   resolveLspLanguagesForServer,
 } from './languages';
+import { LspLanguage } from './types';
 
 describe('getLanguageFromPath', () => {
   it.each`
@@ -55,7 +55,7 @@ describe('getLanguageIdFromPath', () => {
   });
 });
 
-describe('resolveServerLanguages', () => {
+describe('resolveLspLanguagesForServer', () => {
   it.each`
     server                                                                                                                            | languages
     ${{ name: 'gopls', command: '/usr/local/bin/gopls' }}                                                                             | ${[LspLanguage.GO]}

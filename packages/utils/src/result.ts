@@ -15,6 +15,10 @@ export type Result<Success, Error = string> =
   | SuccessResult<Success>
   | ErrorResult<Error>;
 
+export type AsyncResult<Success, Error = string> = Promise<
+  Result<Success, Error>
+>;
+
 export function extractErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

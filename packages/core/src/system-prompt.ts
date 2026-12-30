@@ -167,7 +167,7 @@ function hasMcpServer(mcpServers: MCP[], name: string): boolean {
  */
 async function isLspAvailable(cwd: string): Promise<boolean> {
   const { servers } = await discoverLspServers(cwd);
-  return servers.some(server => isServerAvailable(server.definition, cwd));
+  return servers.some(server => isServerAvailable(server, cwd));
 }
 
 async function describeMcpServers(mcpServers: MCP[]): Promise<string> {

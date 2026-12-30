@@ -1,82 +1,11 @@
 import { extname } from 'node:path';
+import {
+  LspLanguage,
+  type LspServerDefinition,
+  type LspServerName,
+} from './types';
 
-export type LspServerName = string & {};
-
-export interface LspServer {
-  name: LspServerName;
-  command: string;
-}
-
-// LSP languageId strings follow VS Code's official language identifier table
-// (microsoft/vscode-docs, docs/languages/identifiers); 'kotlin' is not a VS Code
-// builtin but is the de-facto id used by kotlin-language-server.
-export enum LspLanguage {
-  TYPESCRIPT = 'typescript',
-  TYPESCRIPT_REACT = 'typescriptreact',
-  JAVASCRIPT = 'javascript',
-  JAVASCRIPT_REACT = 'javascriptreact',
-  PYTHON = 'python',
-  GO = 'go',
-  RUST = 'rust',
-  C = 'c',
-  CPP = 'cpp',
-  JAVA = 'java',
-  KOTLIN = 'kotlin',
-  RUBY = 'ruby',
-  SHELL = 'shellscript',
-  MARKDOWN = 'markdown',
-  JSON = 'json',
-  YAML = 'yaml',
-  HTML = 'html',
-  CSS = 'css',
-  LUA = 'lua',
-  PLAIN_TEXT = 'plaintext',
-}
-
-const SUPPORTED_LSP_FILE_EXTENSIONS = [
-  '.ts',
-  '.tsx',
-  '.js',
-  '.mjs',
-  '.cjs',
-  '.jsx',
-  '.py',
-  '.go',
-  '.rs',
-  '.c',
-  '.cpp',
-  '.cc',
-  '.cxx',
-  '.hpp',
-  '.h',
-  '.java',
-  '.kt',
-  '.rb',
-  '.sh',
-  '.bash',
-  '.md',
-  '.markdown',
-  '.json',
-  '.yaml',
-  '.yml',
-  '.html',
-  '.htm',
-  '.css',
-  '.lua',
-] as const;
-
-export type SupportedLspFileExtension =
-  (typeof SUPPORTED_LSP_FILE_EXTENSIONS)[number];
-
-function isSupportedExtension(
-  extension: string
-): extension is SupportedLspFileExtension {
-  return SUPPORTED_LSP_FILE_EXTENSIONS.includes(
-    extension as SupportedLspFileExtension
-  );
-}
-
-const EXTENSION_LANGUAGES: Record<SupportedLspFileExtension, LspLanguage> = {
+const EXTENSION_LANGUAGES: Readonly<Record<string, LspLanguage>> = {
   '.ts': LspLanguage.TYPESCRIPT,
   '.tsx': LspLanguage.TYPESCRIPT_REACT,
   '.js': LspLanguage.JAVASCRIPT,
@@ -111,8 +40,10 @@ const EXTENSION_LANGUAGES: Record<SupportedLspFileExtension, LspLanguage> = {
 // Windows launchers wrap the real binary name with a suffix the table must not see.
 const WINDOWS_LAUNCHER_SUFFIX_PATTERN = /\.(?:exe|cmd)$/;
 
-// Insertion order is the stable order of resolveServerLanguages results.
-const SERVER_LANGUAGES: Record<LspServerName, LspLanguage[]> = {
+// Insertion order is the stable order of resolveLspLanguagesForServer results.
+const SERVER_LANGUAGES: Readonly<
+  Record<LspServerName, readonly LspLanguage[]>
+> = {
   'typescript-language-server': [
     LspLanguage.TYPESCRIPT,
     LspLanguage.TYPESCRIPT_REACT,
@@ -153,17 +84,19 @@ const SERVER_LANGUAGES: Record<LspServerName, LspLanguage[]> = {
 };
 
 export function getLanguageFromPath(filePath: string): LspLanguage {
-  const extension = extname(filePath).toLowerCase();
-
-  if (!isSupportedExtension(extension)) return LspLanguage.PLAIN_TEXT;
-  return EXTENSION_LANGUAGES[extension];
+  return (
+    EXTENSION_LANGUAGES[extname(filePath).toLowerCase()] ??
+    LspLanguage.PLAIN_TEXT
+  );
 }
 
 export function getLanguageIdFromPath(filePath: string): string {
   return getLanguageFromPath(filePath);
 }
 
-export function resolveLspLanguagesForServer(server: LspServer): LspLanguage[] {
+export function resolveLspLanguagesForServer(
+  server: LspServerDefinition
+): LspLanguage[] {
   // `path.basename` ignores backslashes on POSIX, so Windows paths must be
   // split manually to stay cross-platform.
   const separatorIndex = Math.max(

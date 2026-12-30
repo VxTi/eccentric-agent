@@ -1,3 +1,10 @@
+import {
+  type DisabledLspConfig,
+  type DiscoveredLspServers,
+  type LspInitFailure,
+  type LspServerDefinition,
+  type LspServerName,
+} from './types';
 import { getErrorMessage } from '@eccentric-agent/utils';
 import { isNil, isNotNil } from '@vxti/typed';
 import { existsSync } from 'node:fs';
@@ -9,35 +16,11 @@ import {
   lspConfigSchema,
   lspServerConfigSchema,
 } from './models';
-import type { LspServerDefinition } from './types';
 
 export const TYPESCRIPT_SERVER_NAME = 'typescript';
 
 const BUILTIN_SOURCE_PATH = 'builtin';
 const HANDSHAKE_ARGS = ['--stdio'];
-
-export interface DiscoveredLspConfig {
-  name: string;
-  definition: LspServerDefinition;
-  sourcePath: string;
-}
-
-export interface DisabledLspConfig {
-  name: string;
-  sourcePath: string;
-}
-
-export interface LspInitFailure {
-  name: string;
-  reason: string;
-  sourcePath: string;
-}
-
-export interface DiscoveredLspServers {
-  servers: DiscoveredLspConfig[];
-  failures: LspInitFailure[];
-  disabled: DisabledLspConfig[];
-}
 
 interface ScopedServerConfig {
   value: unknown;
@@ -57,7 +40,7 @@ export async function discoverLspServers(
 
   const failures: LspInitFailure[] = [];
   const disabled: DisabledLspConfig[] = [];
-  const merged: Record<string, ScopedServerConfig> = {};
+  const merged: Record<LspServerName, ScopedServerConfig> = {};
 
   files.forEach(file => {
     if (isNotNil(file.error)) {
@@ -75,8 +58,8 @@ export async function discoverLspServers(
     });
   });
 
-  const servers = Object.entries(merged)
-    .map(([name, { value, sourcePath }]): DiscoveredLspConfig | undefined => {
+  const servers: LspServerDefinition[] = Object.entries(merged)
+    .map(([name, { value, sourcePath }]): LspServerDefinition | undefined => {
       // Disabled servers are skipped before validation so an invalid entry
       // the user turned off cannot fail the whole file.
       if (isExplicitlyDisabled(value)) {
@@ -85,7 +68,7 @@ export async function discoverLspServers(
       }
       return parseServerConfig(name, value, sourcePath, failures);
     })
-    .filter((entry): entry is DiscoveredLspConfig => !isNil(entry));
+    .filter((entry): entry is LspServerDefinition => !isNil(entry));
 
   return withBuiltins({ servers, failures, disabled });
 }
@@ -128,7 +111,7 @@ function parseServerConfig(
   value: unknown,
   sourcePath: string,
   failures: LspInitFailure[]
-): DiscoveredLspConfig | undefined {
+): LspServerDefinition | undefined {
   const parsed = lspServerConfigSchema.safeParse(value);
   if (!parsed.success) {
     failures.push({ name, reason: parsed.error.message, sourcePath });
@@ -137,12 +120,8 @@ function parseServerConfig(
 
   return {
     name,
-    definition: {
-      name,
-      command: parsed.data.command,
-      args: parsed.data.args ?? [],
-      sourcePath,
-    },
+    command: parsed.data.command,
+    args: parsed.data.args ?? [],
     sourcePath,
   };
 }
@@ -160,12 +139,8 @@ function withBuiltins(result: DiscoveredLspServers): DiscoveredLspServers {
       ...servers,
       {
         name: TYPESCRIPT_SERVER_NAME,
-        definition: {
-          name: TYPESCRIPT_SERVER_NAME,
-          command: 'typescript-language-server',
-          args: HANDSHAKE_ARGS,
-          sourcePath: BUILTIN_SOURCE_PATH,
-        },
+        command: 'typescript-language-server',
+        args: HANDSHAKE_ARGS,
         sourcePath: BUILTIN_SOURCE_PATH,
       },
     ],

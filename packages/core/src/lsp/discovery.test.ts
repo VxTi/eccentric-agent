@@ -7,6 +7,7 @@ import {
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 
 import { discoverLspServers, resolveCommandPath } from './discovery';
+import { type LspServerDefinition } from './types';
 
 const testCwd = '/project';
 const projectLspPath = path.join(testCwd, '.agents', 'lsp.json');
@@ -31,14 +32,10 @@ describe('discoverLspServers', () => {
 
     const result = await discoverLspServers(testCwd);
 
-    expect(result.servers).toContainEqual({
+    expect(result.servers).toContainEqual<Partial<LspServerDefinition>>({
       name: 'gopls',
-      definition: {
-        name: 'gopls',
-        command: 'gopls',
-        args: ['serve'],
-        sourcePath: projectLspPath,
-      },
+      command: 'gopls',
+      args: ['serve'],
       sourcePath: projectLspPath,
     });
     expect(result.failures).toEqual([]);
@@ -61,12 +58,8 @@ describe('discoverLspServers', () => {
 
     expect(typescript).toEqual({
       name: 'typescript',
-      definition: {
-        name: 'typescript',
-        command: 'project-tsserver',
-        args: ['--stdio'],
-        sourcePath: projectLspPath,
-      },
+      command: 'project-tsserver',
+      args: ['--stdio'],
       sourcePath: projectLspPath,
     });
     expect(result.servers).toContainEqual(
@@ -129,14 +122,10 @@ describe('discoverLspServers', () => {
 
     const result = await discoverLspServers(testCwd);
 
-    expect(result.servers).toContainEqual({
+    expect(result.servers).toContainEqual<LspServerDefinition>({
       name: 'typescript',
-      definition: {
-        name: 'typescript',
-        command: 'typescript-language-server',
-        args: ['--stdio'],
-        sourcePath: 'builtin',
-      },
+      command: 'typescript-language-server',
+      args: ['--stdio'],
       sourcePath: 'builtin',
     });
   });
@@ -152,7 +141,7 @@ describe('discoverLspServers', () => {
     );
 
     expect(typescriptServers).toHaveLength(1);
-    expect(typescriptServers[0]?.definition).toMatchObject({
+    expect(typescriptServers[0]).toMatchObject({
       command: 'custom-tsserver',
       sourcePath: projectLspPath,
     });

@@ -103,6 +103,7 @@ export function mockToolHostContext(
     mcpServers: [],
     getActiveLspServer: () => optional<LanguageServer>(),
     activateLspServer: () => Promise.resolve(),
+    resolveLspServer: () => Promise.resolve(optional<string>()),
     requestInput: () =>
       Promise.reject(new Error('requestInput is not mocked for this test')),
     ...updates,
