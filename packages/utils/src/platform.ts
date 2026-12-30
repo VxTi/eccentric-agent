@@ -6,6 +6,7 @@ export enum Platform {
   DARWIN = 'darwin',
   WINDOWS = 'win32',
   LINUX = 'linux',
+  UNKNOWN = 'unknown',
 }
 
 export function getPlatform(): Platform {
@@ -14,8 +15,10 @@ export function getPlatform(): Platform {
       return Platform.DARWIN;
     case 'win32':
       return Platform.WINDOWS;
-    default:
+    case 'linux':
       return Platform.LINUX;
+    default:
+      return Platform.UNKNOWN;
   }
 }
 
@@ -32,5 +35,7 @@ export function getApplicationDataRoot(): FilePath {
       return (
         process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local', 'share')
       );
+    case Platform.UNKNOWN:
+      throw new Error('Unsupported platform');
   }
 }

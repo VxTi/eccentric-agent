@@ -503,7 +503,9 @@ describe('screen_capture', () => {
       await screenCapture.handle({ input: {}, toolContext })
     );
 
-    expect(error).toContain('freebsd');
+    expect(error).toMatchInlineSnapshot(
+      `"Screen capture is not supported on this platform (unknown)."`
+    );
     expect(execFileMock).not.toHaveBeenCalled();
   });
 

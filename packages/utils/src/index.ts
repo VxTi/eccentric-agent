@@ -19,3 +19,4 @@ export * from './message-utils';
 export * from './optional';
 export * from './error';
 export * from './signal-emitter';
+export * from './__testutils__';

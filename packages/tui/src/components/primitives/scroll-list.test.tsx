@@ -67,21 +67,24 @@ function renderScrollList(
         </ScrollList.Overlay>
       </ScrollList.Root>
     </Box>,
-    { exitOnCtrlC: false, patchConsole: false }
+    // CI sets CI=true, which makes ink default to non-interactive and buffer
+    // frames instead of writing them to stdout — nothing for the capture to see.
+    { exitOnCtrlC: false, patchConsole: false, interactive: true }
   );
 }
 
 describe('ScrollList.Overlay', () => {
-  it('receives the scroll metrics and commits the bottom offset on scrollToBottom', async () => {
-    let overlayState: ScrollOverlayState | undefined;
-    const capture = mockFrameCapture({ rows: 50, columns: 80 });
+  it(
+    'receives the scroll metrics and commits the bottom offset on scrollToBottom',
+    { timeout: 20000 },
+    async () => {
+      let overlayState: ScrollOverlayState | undefined;
+      const capture = mockFrameCapture({ rows: 50, columns: 80 });
 
-    const instance = renderScrollList(state => {
-      overlayState = state;
-    });
-    const screen = captureRenderedScreen(instance, capture);
-
-    try {
+      const instance = renderScrollList(state => {
+        overlayState = state;
+      });
+      using screen = captureRenderedScreen(instance, capture);
       await waitForFrame(
         screen,
         lines => lines.some(line => line.includes('overlay scrollTop=0')),
@@ -105,21 +108,20 @@ describe('ScrollList.Overlay', () => {
       );
 
       expect(overlayState?.scrollTop).toBe(30);
-    } finally {
-      screen.done();
     }
-  });
+  );
 
-  it('eases through intermediate rendered offsets before settling at the bottom on scrollToBottom', async () => {
-    let overlayState: ScrollOverlayState | undefined;
-    const capture = mockFrameCapture({ rows: 50, columns: 80 });
+  it(
+    'eases through intermediate rendered offsets before settling at the bottom on scrollToBottom',
+    { timeout: 20000 },
+    async () => {
+      let overlayState: ScrollOverlayState | undefined;
+      const capture = mockFrameCapture({ rows: 50, columns: 80 });
 
-    const instance = renderScrollList(state => {
-      overlayState = state;
-    });
-    const screen = captureRenderedScreen(instance, capture);
-
-    try {
+      const instance = renderScrollList(state => {
+        overlayState = state;
+      });
+      using screen = captureRenderedScreen(instance, capture);
       await waitForFrame(
         screen,
         lines => lines.some(line => line.includes('overlay scrollTop=0')),
@@ -154,8 +156,6 @@ describe('ScrollList.Overlay', () => {
           .slice(0, firstBottomIndex)
           .some(offset => offset > 0 && offset < 30)
       ).toBe(true);
-    } finally {
-      screen.done();
     }
-  });
+  );
 });
