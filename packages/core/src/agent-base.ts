@@ -1,11 +1,11 @@
 import type { ModelMessage, ToolSet } from 'ai';
-import type {
-  DisposableFn,
-  EmittableMessage,
-  Message,
-  Optional,
-} from '@eccentric-agent/utils';
 import {
+  type Abortable,
+  createAbortable,
+  type DisposableFn,
+  type EmittableMessage,
+  type Message,
+  type Optional,
   BitSet,
   SignalEmitter,
   filterOptionalValues,
@@ -209,7 +209,7 @@ export abstract class AbstractAgent
   protected readonly _contextCompactor = new ContextCompactor();
 
   protected _toolset?: ToolSet;
-  protected _requestController?: AbortController;
+  protected _requestController: Abortable;
   protected _status: BitSet<StatusFlag> = new BitSet<StatusFlag>(
     StatusFlag.NONE
   );
@@ -236,6 +236,7 @@ export abstract class AbstractAgent
       eventEmitter ?? createSessionEventEmitter(this.session.id);
     this.logger = logger ?? new SessionLogger(this.session.id);
 
+    this._requestController = createAbortable();
     this._memory = new AgentMemory(cwd);
     this._systemPrompt = systemPrompt;
     this._taskList = new TaskList();
@@ -577,7 +578,7 @@ export abstract class AbstractAgent
    * discarded and the agent returns to idle, ready for the next message.
    */
   public interrupt(): void {
-    this._requestController?.abort();
+    this._requestController.abort();
     this.status.clear(StatusFlag.STREAMING);
   }
 }

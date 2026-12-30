@@ -6,7 +6,6 @@ import type {
 } from 'ai';
 import { AgentInstance, type AgentInstanceProps } from '../agent-instance';
 import { Agent } from '../agent';
-import { AbstractAgent } from '../agent-base';
 import { SessionLogger } from '../logger';
 import { Modality, type ModelDefinition } from '../models/types';
 import { Session } from '../session';
@@ -129,21 +128,4 @@ export function mockModelDefinition(
     modalities: [Modality.TEXT],
     ...updates,
   };
-}
-
-/** Subclass is required because `AbstractAgent`'s constructor is protected. */
-export class FixtureAgent extends AbstractAgent {
-  constructor(modalities: [Modality, ...Modality[]]) {
-    super({
-      cwd: '/tmp/eccentric-agent-tests',
-      session: new Session({}),
-    });
-    this.model = mockModelDefinition({ modalities });
-  }
-}
-
-export function testAgent(
-  modalities: [Modality, ...Modality[]] = [Modality.TEXT]
-): AbstractAgent {
-  return new FixtureAgent(modalities);
 }

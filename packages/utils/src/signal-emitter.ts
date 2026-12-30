@@ -1,6 +1,6 @@
 import type { Fn } from './types/common';
 import { EventEmitter } from 'node:events';
-import { type DisposableFn, toDisposable } from './disposable';
+import { type DisposableFn, toDisposable } from './control-flow/disposable';
 
 /** An `EventEmitter` whose `listen` subscriptions can be cancelled through an
  *  `AbortSignal`, so one `abort()` tears down every listener registered

@@ -12,7 +12,7 @@ import {
   mockStream,
   createAgent,
   makeSkill,
-  testAgent,
+  mockAgent,
   makeSkillResponse,
   mockAgentInstance,
   mockModelDefinition,
@@ -194,7 +194,7 @@ describe('Agent.compact', () => {
 
 describe('AgentBase.set model', () => {
   it('stores the model and emits a single config-change for it', () => {
-    const agent = testAgent();
+    const agent = mockAgent();
     const model = mockModelDefinition({
       id: 'second-model',
       label: 'Second Model',
@@ -213,7 +213,7 @@ describe('AgentBase.set model', () => {
 
 describe('AgentBase.loadSkill', () => {
   it('seeds every loaded skill as inactive until it is activated', () => {
-    const agent = createAgent();
+    const agent = mockAgent();
     agent.loadSkill(
       makeSkill({ name: 'builtin', inclusion: SkillInclusion.ALWAYS })
     );
@@ -230,7 +230,7 @@ describe('AgentBase.loadSkill', () => {
   });
 
   it('emits the stored stateful skill, not the raw input', () => {
-    const agent = createAgent();
+    const agent = mockAgent();
     const loaded: AgentSkill[] = [];
     agent.on(AgentEvents.SKILL_LOADED, skill => loaded.push(skill));
 
@@ -245,7 +245,7 @@ describe('AgentBase.loadSkills', () => {
     discoverSkillFilesMock.mockRejectedValue(
       new Error('skill discovery failed')
     );
-    const agent = createAgent();
+    const agent = createAgent(); // must use real impl
 
     const loaded = await agent.loadSkills();
 
@@ -257,7 +257,7 @@ describe('AgentBase.loadSkills', () => {
 
 describe('AgentBase.activateSkill', () => {
   it('marks the stored skill active and emits skill-activated', () => {
-    const agent = createAgent();
+    const agent = mockAgent();
     agent.loadSkill(makeSkill({ name: 'tdd', inclusion: SkillInclusion.AUTO }));
     const events: string[] = [];
     agent.on(AgentEvents.SKILL_ACTIVATED, skill => events.push(skill.name));
@@ -271,7 +271,7 @@ describe('AgentBase.activateSkill', () => {
   });
 
   it('throws for a skill that was never loaded', () => {
-    const agent = createAgent();
+    const agent = mockAgent();
 
     expect(() => agent.activateSkill('missing')).toThrow('missing');
   });
@@ -279,7 +279,7 @@ describe('AgentBase.activateSkill', () => {
 
 describe('AgentBase.deactivateSkill', () => {
   it('marks the stored skill inactive and emits skill-deactivated', () => {
-    const agent = createAgent();
+    const agent = mockAgent();
     agent.loadSkill(makeSkill({ name: 'tdd', inclusion: SkillInclusion.AUTO }));
     agent.activateSkill('tdd');
     const events: string[] = [];
@@ -294,7 +294,7 @@ describe('AgentBase.deactivateSkill', () => {
   });
 
   it('deactivates an activated always-included skill', () => {
-    const agent = createAgent();
+    const agent = mockAgent();
     agent.loadSkill(
       makeSkill({ name: 'builtin', inclusion: SkillInclusion.ALWAYS })
     );
@@ -308,7 +308,7 @@ describe('AgentBase.deactivateSkill', () => {
   });
 
   it('throws for a skill that was never loaded', () => {
-    const agent = createAgent();
+    const agent = mockAgent();
 
     expect(() => agent.deactivateSkill('missing')).toThrow('missing');
   });
@@ -331,7 +331,7 @@ describe('Agent streaming status', () => {
 
   it('does not report an error when the turn is cancelled', async () => {
     streamTextMock.mockRejectedValueOnce(new Error('aborted'));
-    const agent = createAgent();
+    const agent = mockAgent();
 
     const turn = agent.submitMessage('hello');
     agent.interrupt();
@@ -689,7 +689,7 @@ describe('Agent skill state in the conversation history', () => {
   });
 
   it('delivers nothing once the skill body is recorded in the history', () => {
-    const agent = testAgent();
+    const agent = mockAgent();
     const skill = makeSkill({ name: 'tdd' });
     agent.loadSkill(skill);
     const response = makeSkillResponse(skill);
@@ -704,7 +704,7 @@ describe('Agent skill state in the conversation history', () => {
   });
 
   it('delivers nothing for a use_skill result naming an unloaded skill', () => {
-    const agent = testAgent();
+    const agent = mockAgent();
     const messages: ModelMessage[] = [
       { role: 'user', content: 'hello' },
       ...makeSkillResponse(makeSkill({ name: 'ghost' })),
@@ -714,7 +714,7 @@ describe('Agent skill state in the conversation history', () => {
   });
 
   it('delivers the pending skill body once per turn, not on every step', () => {
-    const agent = testAgent();
+    const agent = mockAgent();
     const skill = makeSkill({ name: 'tdd' });
     agent.loadSkill(skill);
     const response = makeSkillResponse(skill);
@@ -729,7 +729,7 @@ describe('Agent skill state in the conversation history', () => {
   });
 
   it('delivers the body again in a later turn after an uncommitted delivery', () => {
-    const agent = testAgent();
+    const agent = mockAgent();
     const skill = makeSkill({ name: 'tdd' });
     agent.loadSkill(skill);
     const response = makeSkillResponse(skill);
