@@ -1,9 +1,9 @@
-import {
-  type DisabledLspConfig,
-  type DiscoveredLspServers,
-  type LspInitFailure,
-  type LspServerDefinition,
-  type LspServerName,
+import type {
+  DisabledLspConfig,
+  DiscoveredLspServers,
+  LspInitFailure,
+  LspServerDefinition,
+  LspServerName,
 } from './types';
 import { getErrorMessage } from '@eccentric-agent/utils';
 import { isNil, isNotNil } from '@vxti/typed';
@@ -16,11 +16,6 @@ import {
   lspConfigSchema,
   lspServerConfigSchema,
 } from './models';
-
-export const TYPESCRIPT_SERVER_NAME = 'typescript';
-
-const BUILTIN_SOURCE_PATH = 'builtin';
-const HANDSHAKE_ARGS = ['--stdio'];
 
 interface ScopedServerConfig {
   value: unknown;
@@ -70,7 +65,7 @@ export async function discoverLspServers(
     })
     .filter((entry): entry is LspServerDefinition => !isNil(entry));
 
-  return withBuiltins({ servers, failures, disabled });
+  return { servers, failures, disabled };
 }
 
 // User-level config first, project-level last, so a server name defined in
@@ -123,29 +118,6 @@ function parseServerConfig(
     command: parsed.data.command,
     args: parsed.data.args ?? [],
     sourcePath,
-  };
-}
-
-function withBuiltins(result: DiscoveredLspServers): DiscoveredLspServers {
-  const { servers, failures, disabled } = result;
-  const typescriptHandled =
-    servers.some(server => server.name === TYPESCRIPT_SERVER_NAME) ||
-    disabled.some(entry => entry.name === TYPESCRIPT_SERVER_NAME);
-
-  if (typescriptHandled) return result;
-
-  return {
-    servers: [
-      ...servers,
-      {
-        name: TYPESCRIPT_SERVER_NAME,
-        command: 'typescript-language-server',
-        args: HANDSHAKE_ARGS,
-        sourcePath: BUILTIN_SOURCE_PATH,
-      },
-    ],
-    failures,
-    disabled,
   };
 }
 

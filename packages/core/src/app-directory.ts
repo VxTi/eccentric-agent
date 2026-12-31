@@ -1,5 +1,6 @@
 import type { FilePath } from '@eccentric-agent/utils';
 import { getApplicationDataRoot } from '@eccentric-agent/utils';
+import { isNil, isNotNil } from '@vxti/typed';
 import { type SessionId } from './session/common';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,7 @@ const sessionLogFilePaths = new Map<string, FilePath>();
 
 /** The per-user application directory, created on first use. */
 export function getApplicationDirectory(): FilePath {
-  if (applicationDirectory === undefined) {
+  if (isNil(applicationDirectory)) {
     const directory = path.join(
       getApplicationDataRoot(),
       APPLICATION_DIRECTORY_NAME
@@ -40,7 +41,7 @@ export function getApplicationLogFilePath(): FilePath {
 export function getSessionLogFilePath(sessionId: SessionId): FilePath {
   assertValidSessionId(sessionId);
   const cached = sessionLogFilePaths.get(sessionId);
-  if (cached !== undefined) {
+  if (isNotNil(cached)) {
     return cached;
   }
   const directory = path.join(

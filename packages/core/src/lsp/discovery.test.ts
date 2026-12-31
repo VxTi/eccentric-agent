@@ -82,7 +82,7 @@ describe('discoverLspServers', () => {
 
     expect(result.failures).toEqual([]);
     expect(result.disabled).toEqual([]);
-    expect(result.servers.map(server => server.name)).toEqual(['typescript']);
+    expect(result.servers).toEqual([]);
   });
 
   it('collects a failure entry for invalid JSON', async () => {
@@ -111,23 +111,7 @@ describe('discoverLspServers', () => {
       name: 'broken',
       sourcePath: projectLspPath,
     });
-    expect(result.servers.map(server => server.name)).toEqual([
-      'healthy',
-      'typescript',
-    ]);
-  });
-
-  it('includes the built-in typescript server when unconfigured', async () => {
-    writeLspConfig(projectLspPath, { gopls: { command: 'gopls' } });
-
-    const result = await discoverLspServers(testCwd);
-
-    expect(result.servers).toContainEqual<LspServerDefinition>({
-      name: 'typescript',
-      command: 'typescript-language-server',
-      args: ['--stdio'],
-      sourcePath: 'builtin',
-    });
+    expect(result.servers.map(server => server.name)).toEqual(['healthy']);
   });
 
   it('lets a config entry override the built-in typescript server', async () => {
