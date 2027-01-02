@@ -9,15 +9,15 @@ description: Format for writing GitHub pull requests in this repository. Use whe
 
 - Prefix is exactly one of `Feature`, `Bugfix`, or `Chore`, followed by a
   colon and a space.
-- Summary is lowercase, imperative, and no longer than one line — what the
+- Summary is imperative, and no longer than one line — what the
   PR does, not how.
 
 Examples:
 
 ```
-Feature: session-level skill activation
-Bugfix: keep loading flag alive across queued turns
-Chore: bump ink to 8.2
+Feature: Session-level skill activation
+Bugfix: Keep loading flag alive across queued turns
+Chore: Bump Ink to 8.2
 ```
 
 ## Body
