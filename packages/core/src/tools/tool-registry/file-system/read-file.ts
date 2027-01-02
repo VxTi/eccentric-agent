@@ -8,6 +8,7 @@ import {
   existsAsync,
   detectLineEnding,
   LINE_BREAK,
+  type FilePath,
 } from '@eccentric-agent/utils';
 import { createTool } from '../../tool-definition';
 
@@ -22,21 +23,18 @@ export const readFile = createTool({
     ' number and a tab: `<n>\\t<line>`. The numbers locate content; for edits, copy the exact' +
     " text — without these prefixes — into `replace_in_file`'s `oldString`. Attached excerpt" +
     ' blocks number lines identically, so their lines are equally valid `oldString`' +
-    ' sources.\\n' +
+    ' sources.\n' +
     'If the path is a directory, the result is its listing instead of file content: one entry' +
     ' name per line, sorted, subdirectories marked with a trailing `/`. `selection` does not' +
-    ' apply to directories — providing one fails.\\n' +
-    'Path: absolute, or relative to working dir. What is it for? The full body of one file you' +
-    ' already know. See its shape. Pull a fact. Prep an edit. What is it NOT for? Learning' +
-    ' *which* files exist beyond a single directory listing — that is `find_file`. Hunting' +
-    ' text across many files — that is `find_in_file`.\\n' +
+    ' apply to directories — providing one fails.\n' +
+    'What is it for? The full body of one file you already know. See its shape. Pull a fact.' +
+    ' Prep an edit. What is it NOT for? Learning *which* files exist beyond a single' +
+    ' directory listing — that is `find_file`. Hunting text across many files — that is' +
+    ' `find_in_file`.\n' +
     'Rule: invoke ONLY when the content is not in context. Already in context? Do not read it' +
     ' again. Several files to read? Issue the reads in parallel in one step.\n' +
-    'Selection: omit it to read the whole file — the default and usually right choice. Provide a' +
-    " selection only when you already know the file's extent (from a prior read or excerpt) and need" +
-    ' only a part of it. `fromLineNumber` is 1-based and must be within the file; `lineCount` must be' +
-    ' at least 1 and may be omitted to read through the end. A range ending past the last line is' +
-    " clamped to the end of the file. An invalid selection fails and reports the file's total line count.",
+    'A selection range ending past the last line is clamped to the end of the file. An invalid' +
+    " selection fails and reports the file's total line count.",
 
   get inputSchema() {
     return inputSchema;
@@ -46,14 +44,14 @@ export const readFile = createTool({
   },
 
   async handle({
-    input: { filePath, selection },
+    input: { filePath, selection, relative },
     toolContext: {
       agent: { cwd },
     },
   }) {
-    const absolutePath = path.isAbsolute(filePath)
-      ? filePath
-      : path.join(cwd, filePath);
+    const absolutePath: FilePath = relative
+      ? path.join(cwd, filePath)
+      : (filePath as FilePath);
 
     if (!(await existsAsync(absolutePath))) {
       return Result.Error(`File not found: \`${absolutePath}\``);
@@ -110,7 +108,13 @@ const inputSchema = z.object({
   filePath: z
     .string()
     .describe(
-      'The path to the file to read. May be absolute or relative to the working directory.'
+      'The relative or absolute path to the file to read, depending on whether relative is set.'
+    ),
+  relative: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether the path is relative to the current working directory, or absolute.'
     ),
   selection: z
     .optional(

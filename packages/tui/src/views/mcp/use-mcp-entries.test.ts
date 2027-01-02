@@ -4,6 +4,7 @@ import type {
   MCP,
   McpTool,
 } from '@eccentric-agent/core';
+import { mockFilePath } from '@eccentric-agent/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 /**
@@ -54,13 +55,13 @@ describe('buildMcpEntries', () => {
         name: 'weather',
         status: 'loaded',
         tools: [forecastTool, alertsTool],
-        sourcePath: '/project/.agents/mcp.json',
+        sourcePath: mockFilePath('/project/.agents/mcp.json'),
       },
       {
         name: 'search',
         status: 'loaded',
         tools: [alertsTool],
-        sourcePath: '/user/.agents/mcp.json',
+        sourcePath: mockFilePath('/user/.agents/mcp.json'),
       },
     ]);
   });
@@ -80,13 +81,13 @@ describe('buildMcpEntries', () => {
         status: 'failed',
         tools: [],
         failure: 'list tools exploded',
-        sourcePath: '/project/.agents/mcp.json',
+        sourcePath: mockFilePath('/project/.agents/mcp.json'),
       },
       {
         name: 'search',
         status: 'loaded',
         tools: [alertsTool],
-        sourcePath: '/user/.agents/mcp.json',
+        sourcePath: mockFilePath('/user/.agents/mcp.json'),
       },
     ]);
   });
@@ -96,17 +97,17 @@ describe('buildMcpEntries', () => {
       {
         name: 'jetbrains',
         reason: 'connection refused',
-        sourcePath: '/user/.agents/mcp.json',
+        sourcePath: mockFilePath('/user/.agents/mcp.json'),
       },
       {
         name: 'slack',
         reason: 'missing token',
-        sourcePath: '/project/.agents/mcp.json',
+        sourcePath: mockFilePath('/project/.agents/mcp.json'),
       },
     ];
     const disabled: DisabledMcpConfig[] = [
-      { name: 'linear', sourcePath: '/user/.agents/mcp.json' },
-      { name: 'figma', sourcePath: '/project/.agents/mcp.json' },
+      { name: 'linear', sourcePath: mockFilePath('/user/.agents/mcp.json') },
+      { name: 'figma', sourcePath: mockFilePath('/project/.agents/mcp.json') },
     ];
 
     const entries = await buildMcpEntries(
@@ -119,33 +120,33 @@ describe('buildMcpEntries', () => {
         name: 'weather',
         status: 'loaded',
         tools: [forecastTool],
-        sourcePath: '/project/.agents/mcp.json',
+        sourcePath: mockFilePath('/project/.agents/mcp.json'),
       },
       {
         name: 'jetbrains',
         status: 'failed',
         tools: [],
         failure: 'connection refused',
-        sourcePath: '/user/.agents/mcp.json',
+        sourcePath: mockFilePath('/user/.agents/mcp.json'),
       },
       {
         name: 'slack',
         status: 'failed',
         tools: [],
         failure: 'missing token',
-        sourcePath: '/project/.agents/mcp.json',
+        sourcePath: mockFilePath('/project/.agents/mcp.json'),
       },
       {
         name: 'linear',
         status: 'disabled',
         tools: [],
-        sourcePath: '/user/.agents/mcp.json',
+        sourcePath: mockFilePath('/user/.agents/mcp.json'),
       },
       {
         name: 'figma',
         status: 'disabled',
         tools: [],
-        sourcePath: '/project/.agents/mcp.json',
+        sourcePath: mockFilePath('/project/.agents/mcp.json'),
       },
     ]);
   });

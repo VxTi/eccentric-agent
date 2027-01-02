@@ -2,11 +2,15 @@ import type {
   DisabledLspConfig,
   DiscoveredLspServers,
   LspInitFailure,
-  LspServerDefinition,
+  LspServer,
   LspServerName,
 } from './types';
-import { getErrorMessage } from '@eccentric-agent/utils';
-import { isNil, isNotNil } from '@vxti/typed';
+import {
+  type FilePath,
+  getErrorMessage,
+  isExistingFilePath,
+} from '@eccentric-agent/utils';
+import { entries, isNil, isNotNil, type Nullable } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -19,17 +23,17 @@ import {
 
 interface ScopedServerConfig {
   value: unknown;
-  sourcePath: string;
+  sourcePath: FilePath;
 }
 
 interface ScopedFileConfig {
-  filePath: string;
+  filePath: FilePath;
   servers: Record<string, unknown>;
   error?: Error;
 }
 
 export async function discoverLspServers(
-  cwd: string
+  cwd: FilePath
 ): Promise<DiscoveredLspServers> {
   const files = await readLspConfigFiles(getLspFilePaths(cwd));
 
@@ -53,17 +57,20 @@ export async function discoverLspServers(
     });
   });
 
-  const servers: LspServerDefinition[] = Object.entries(merged)
-    .map(([name, { value, sourcePath }]): LspServerDefinition | undefined => {
-      // Disabled servers are skipped before validation so an invalid entry
-      // the user turned off cannot fail the whole file.
-      if (isExplicitlyDisabled(value)) {
-        disabled.push({ name, sourcePath });
-        return undefined;
-      }
-      return parseServerConfig(name, value, sourcePath, failures);
-    })
-    .filter((entry): entry is LspServerDefinition => !isNil(entry));
+  const servers: Map<LspServerName, LspServer> = new Map();
+
+  entries(merged).forEach(([name, { value, sourcePath }]) => {
+    // Disabled servers are skipped before validation so an invalid entry
+    // the user turned off cannot fail the whole file.
+    if (isExplicitlyDisabled(value)) {
+      disabled.push({ name, sourcePath });
+      return;
+    }
+    const config = parseServerConfig(name, value, sourcePath, failures);
+    if (isNil(config)) return;
+
+    servers.set(name, config);
+  });
 
   return { servers, failures, disabled };
 }
@@ -73,15 +80,15 @@ export async function discoverLspServers(
 async function readLspConfigFiles(
   paths: ScopedConfigPaths
 ): Promise<ScopedFileConfig[]> {
-  const filePaths = [paths.user, paths.project].filter(
-    (filePath): filePath is string => isNotNil(filePath) && existsSync(filePath)
-  );
+  const filePaths = [paths.user, paths.project].filter(isExistingFilePath);
   if (filePaths.length === 0) return [];
 
   return Promise.all(filePaths.map(readLspConfigFile));
 }
 
-async function readLspConfigFile(filePath: string): Promise<ScopedFileConfig> {
+async function readLspConfigFile(
+  filePath: FilePath
+): Promise<ScopedFileConfig> {
   try {
     const content = await readFile(filePath, 'utf8');
     const json: unknown = JSON.parse(content);
@@ -106,7 +113,7 @@ function parseServerConfig(
   value: unknown,
   sourcePath: string,
   failures: LspInitFailure[]
-): LspServerDefinition | undefined {
+): Nullable<LspServer> {
   const parsed = lspServerConfigSchema.safeParse(value);
   if (!parsed.success) {
     failures.push({ name, reason: parsed.error.message, sourcePath });
@@ -127,7 +134,7 @@ function isExplicitlyDisabled(value: unknown): boolean {
 
 export function resolveCommandPath(
   command: string,
-  cwd: string
+  cwd: FilePath
 ): string | undefined {
   if (path.isAbsolute(command)) {
     return existsSync(command) ? command : undefined;
@@ -158,8 +165,8 @@ function searchPathEnv(command: string): string | undefined {
 }
 
 export function isServerAvailable(
-  definition: LspServerDefinition,
-  cwd: string
+  definition: LspServer,
+  cwd: FilePath
 ): boolean {
   return isNotNil(resolveCommandPath(definition.command, cwd));
 }

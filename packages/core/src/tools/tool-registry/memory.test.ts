@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAgent } from '../../__testutils__';
 import { mockToolContext } from '../../__testutils__/tool-fixtures';
 import {
+  mockFilePath,
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
@@ -16,16 +17,14 @@ const configDiscovery = vi.hoisted(() => ({
 }));
 
 vi.mock('../../config/discovery', async importOriginal => {
-  const actual =
-    await importOriginal<typeof import('../../config/discovery')>();
-  const { existsSync } = await import('node:fs');
   const memoryPathIn = (dir: string | undefined) => {
     if (dir === undefined) return undefined;
     const filePath = `${dir}/MEMORY.md`;
-    return existsSync(filePath) ? filePath : undefined;
+    return mockFs.existsSync(filePath) ? filePath : undefined;
   };
+
   return {
-    ...actual,
+    ...(await importOriginal<typeof import('../../config/discovery')>()),
     getMemoryFilePaths: (cwd: string) =>
       cwd === configDiscovery.baseDir
         ? {
@@ -33,8 +32,8 @@ vi.mock('../../config/discovery', async importOriginal => {
             project: memoryPathIn(configDiscovery.baseDir),
           }
         : {},
-    getMemorySaveFilePath: (cwd: string, scope?: string) =>
-      scope === 'user'
+    getMemorySaveFilePath: (cwd: string, scope?: ConfigScope) =>
+      scope === ConfigScope.USER
         ? `${configDiscovery.userDir ?? '/user-home/.agents'}/MEMORY.md`
         : cwd === configDiscovery.baseDir
           ? `${configDiscovery.baseDir}/MEMORY.md`
@@ -44,7 +43,7 @@ vi.mock('../../config/discovery', async importOriginal => {
 
 type HandleResult = Awaited<ReturnType<typeof saveMemory.handle>>;
 
-const mockCwd = '/memory-tool-test';
+const mockCwd = mockFilePath('/memory-tool-test');
 
 function run(
   agent: IAgent,

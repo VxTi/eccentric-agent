@@ -9,6 +9,7 @@ import {
   constructSystemPrompt,
 } from './system-prompt';
 import {
+  mockFilePath,
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
@@ -43,7 +44,7 @@ const autoSkill = makeSkill({
   inclusion: SkillInclusion.AUTO,
 });
 
-const mockCwd = '/nonexistent/eccentric-system-prompt-test';
+const mockCwd = mockFilePath('/nonexistent/eccentric-system-prompt-test');
 
 beforeEach(() => {
   resetMockFs(({ readdir }) => {

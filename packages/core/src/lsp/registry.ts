@@ -1,5 +1,7 @@
 import {
   type AsyncOptional,
+  type FilePath,
+  type Fn,
   getErrorMessage,
   type Optional,
   wrapOptional,
@@ -16,7 +18,7 @@ import { LanguageServer } from './server';
 import {
   type LspLanguage,
   LspServerStatus,
-  type LspServerDefinition,
+  type LspServer,
   type StatefulLspServer,
   type LspServerName,
 } from './types';
@@ -32,26 +34,25 @@ export class LspRegistry {
   private readonly _inFlight = new Map<LspServerName, Promise<void>>();
   private _closing = false;
 
-  public constructor(private readonly _onStateChange?: () => void) {}
+  public constructor(private readonly _onStateChange?: Fn) {}
 
-  public async listServers(cwd: string): Promise<StatefulLspServer[]> {
+  public async listServers(cwd: FilePath): Promise<StatefulLspServer[]> {
     const { servers, failures } = await discoverLspServers(cwd);
 
-    const available: StatefulLspServer[] = servers.flatMap(
-      (server): StatefulLspServer[] => {
+    const available = servers
+      .values()
+      .map((server): StatefulLspServer => {
         if (isServerAvailable(server, cwd)) {
-          return [this.toStatefulLspServer(server)];
+          return this.toStatefulLspServer(server);
         }
 
-        return [
-          {
-            ...server,
-            status: LspServerStatus.FAILED,
-            failure: `Command "${server.command}" was not found`,
-          },
-        ];
-      }
-    );
+        return {
+          ...server,
+          status: LspServerStatus.FAILED,
+          failure: `Command "${server.command}" was not found`,
+        };
+      })
+      .toArray();
 
     const broken: StatefulLspServer[] = failures.map(
       ({ name, reason, sourcePath }) => ({
@@ -86,13 +87,17 @@ export class LspRegistry {
 
   public async resolveServerForLanguage(
     language: LspLanguage,
-    cwd: string
+    cwd: FilePath
   ): AsyncOptional<LspServerName> {
     return await wrapOptionalAsync(async () => {
       const { servers } = await discoverLspServers(cwd);
-      const candidates = servers.filter(server =>
-        resolveLspLanguagesForServer(server).includes(language)
-      );
+      // Materialized: the iterator is consumed twice (active, then available).
+      const candidates = servers
+        .values()
+        .filter(server =>
+          resolveLspLanguagesForServer(server).includes(language)
+        )
+        .toArray();
 
       // Reusing an active server avoids a redundant process start; discovery
       // order would otherwise win over activeness.
@@ -108,7 +113,7 @@ export class LspRegistry {
 
   public activate(
     name: LspServerName,
-    cwd: string,
+    cwd: FilePath,
     signal: AbortSignal
   ): Promise<void> {
     if (this.isActive(name)) return Promise.resolve();
@@ -121,7 +126,7 @@ export class LspRegistry {
     return activation;
   }
 
-  public async activateAll(cwd: string, signal: AbortSignal): Promise<void> {
+  public async activateAll(cwd: FilePath, signal: AbortSignal): Promise<void> {
     const inactiveServers = await this.listServers(cwd).then(entries =>
       entries.filter(entry => entry.status === LspServerStatus.INACTIVE)
     );
@@ -142,7 +147,7 @@ export class LspRegistry {
 
   private async startServer(
     name: LspServerName,
-    cwd: string,
+    cwd: FilePath,
     signal: AbortSignal
   ): Promise<void> {
     try {
@@ -150,7 +155,7 @@ export class LspRegistry {
       this._onStateChange?.();
 
       const { servers } = await discoverLspServers(cwd);
-      const discovered = servers.find(server => server.name === name);
+      const discovered = servers.get(name);
       if (isNil(discovered)) {
         throw new Error(`Language server "${name}" is not available`);
       }
@@ -193,7 +198,7 @@ export class LspRegistry {
     this._onStateChange?.();
   }
 
-  private toStatefulLspServer(server: LspServerDefinition): StatefulLspServer {
+  private toStatefulLspServer(server: LspServer): StatefulLspServer {
     const state = this._states.get(server.name);
     const failure = state?.failure;
 

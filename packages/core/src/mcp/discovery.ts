@@ -1,7 +1,10 @@
-import { type FilePath, requiredEnv } from '@eccentric-agent/utils';
-import { isNil, isNotNil } from '@vxti/typed';
+import {
+  type FilePath,
+  isExistingFilePath,
+  requiredEnv,
+} from '@eccentric-agent/utils';
+import { isEmptyArray, isNil } from '@vxti/typed';
 import { mapValues } from 'lodash-es';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { getMcpFilePaths, type ScopedConfigPaths } from '../config/discovery';
 import {
@@ -11,20 +14,24 @@ import {
   type McpServerUrlConfig,
 } from './models';
 
-export interface DiscoveredMcpConfig {
+interface McpServerBaseConfig {
   name: string;
-  config: McpServerConfig;
   sourcePath: FilePath;
 }
 
-export interface DisabledMcpConfig {
-  name: string;
-  sourcePath: string;
+export interface DiscoveredMcpConfig extends McpServerBaseConfig {
+  config: McpServerConfig;
 }
+
+export type DisabledMcpConfig = McpServerBaseConfig;
 
 interface ScopedServerConfig {
   value: unknown;
-  sourcePath: string;
+  sourcePath: FilePath;
+}
+
+export interface McpInitFailure extends McpServerBaseConfig {
+  reason: string;
 }
 
 export interface DiscoveredMcpConfigs {
@@ -34,10 +41,12 @@ export interface DiscoveredMcpConfigs {
 }
 
 export async function discoverMcpConfigs(
-  cwd: string
+  cwd: FilePath
 ): Promise<DiscoveredMcpConfigs> {
   const servers = await readMcpServerConfigs(getMcpFilePaths(cwd));
-  if (isNil(servers)) return { configs: [], failures: [], disabled: [] };
+  if (isNil(servers)) {
+    return { configs: [], failures: [], disabled: [] };
+  }
 
   return partitionServerConfigs(servers);
 }
@@ -47,8 +56,8 @@ export async function discoverMcpConfigs(
 async function readMcpServerConfigs(
   paths: ScopedConfigPaths
 ): Promise<Record<string, ScopedServerConfig> | undefined> {
-  const filePaths = existingPaths([paths.user, paths.project]);
-  if (filePaths.length === 0) return;
+  const filePaths = [paths.user, paths.project].filter(isExistingFilePath);
+  if (isEmptyArray(filePaths)) return;
 
   const serverMaps = await Promise.all(
     filePaths.map(async filePath => ({
@@ -66,12 +75,6 @@ async function readMcpServerConfigs(
   return merged;
 }
 
-function existingPaths(paths: Array<string | undefined>): string[] {
-  return paths.filter(
-    (filePath): filePath is string => isNotNil(filePath) && existsSync(filePath)
-  );
-}
-
 async function readServerConfigMap(
   filePath: string
 ): Promise<Record<string, unknown>> {
@@ -84,12 +87,6 @@ async function readServerConfigMap(
   }
 
   return parsed.data.mcpServers;
-}
-
-export interface McpInitFailure {
-  name: string;
-  reason: string;
-  sourcePath: string;
 }
 
 function partitionServerConfigs(servers: Record<string, ScopedServerConfig>): {
@@ -119,7 +116,7 @@ function partitionServerConfigs(servers: Record<string, ScopedServerConfig>): {
 function parseServerConfig(
   name: string,
   value: unknown,
-  sourcePath: string,
+  sourcePath: FilePath,
   failed: McpInitFailure[]
 ): DiscoveredMcpConfig | undefined {
   const parsed = mcpServerConfigSchema.safeParse(value);

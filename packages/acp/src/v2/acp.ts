@@ -1,3 +1,4 @@
+import type { FilePath } from '@eccentric-agent/utils';
 import type { IAcpClient } from '../common/acp-client';
 import {
   type AgentInstanceFactory,
@@ -93,7 +94,8 @@ export class AcpV2 implements IAcpClient {
   protected async createSession(
     ctx: v2.AgentRequestContext<v2.NewSessionRequest>
   ): Promise<v2.NewSessionResponse> {
-    const { cwd, mcpServers = [] } = ctx.params;
+    const { mcpServers = [] } = ctx.params;
+    const cwd = ctx.params.cwd as FilePath;
     // Duplicate names, unadvertised transports (v1's `sse` included) and
     // relative stdio commands are rejected before any session is created.
     v2.assertSupportedMcpServers(mcpServers, MCP_CAPABILITIES);

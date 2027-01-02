@@ -7,32 +7,26 @@ export enum LspServerStatus {
   INACTIVE = 'inactive',
 }
 
-export interface LspServerDefinition {
+export interface LspServer {
   name: LspServerName;
   command: string;
   args: string[];
   sourcePath: string;
 }
 
-export interface StatefulLspServer extends LspServerDefinition {
+export interface StatefulLspServer extends LspServer {
   status: LspServerStatus;
   failure?: string;
 }
 
-export type DisabledLspConfig = Pick<
-  LspServerDefinition,
-  'name' | 'sourcePath'
->;
+export type DisabledLspConfig = Pick<LspServer, 'name' | 'sourcePath'>;
 
-export type LspInitFailure = Pick<
-  LspServerDefinition,
-  'name' | 'sourcePath'
-> & {
+export type LspInitFailure = Pick<LspServer, 'name' | 'sourcePath'> & {
   reason: string;
 };
 
 export interface DiscoveredLspServers {
-  servers: LspServerDefinition[];
+  servers: Map<LspServerName, LspServer>;
   failures: LspInitFailure[];
   disabled: DisabledLspConfig[];
 }

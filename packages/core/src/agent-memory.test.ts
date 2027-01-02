@@ -1,3 +1,5 @@
+import { mockFilePath, TEST_CWD } from '@eccentric-agent/utils';
+import path from 'node:path';
 import { createAgent } from './__testutils__/agent-fixtures';
 import {
   mockFs,
@@ -5,6 +7,7 @@ import {
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentMemory } from './agent-memory';
+import { MEMORY_FILE_NAME } from './config/discovery';
 import { ConfigScope } from './config/types';
 
 const configDiscovery = vi.hoisted(() => ({
@@ -13,8 +16,10 @@ const configDiscovery = vi.hoisted(() => ({
   userDir: undefined as string | undefined,
 }));
 
-vi.mock('./config/discovery', async () => {
+vi.mock('./config/discovery', async importOriginal => {
   const { existsSync } = await import('node:fs');
+  const original = await importOriginal<typeof import('./config/discovery')>();
+  const { MEMORY_FILE_NAME } = original;
 
   const memoryPathIn = (dir: string | undefined) => {
     if (dir === undefined) return undefined;
@@ -22,6 +27,7 @@ vi.mock('./config/discovery', async () => {
     return existsSync(filePath) ? filePath : undefined;
   };
   return {
+    ...original,
     getMemoryFilePaths: (cwd: string) =>
       cwd === configDiscovery.cwd
         ? {
@@ -31,16 +37,16 @@ vi.mock('./config/discovery', async () => {
         : {},
     getMemorySaveFilePath: (cwd: string, scope?: string) =>
       scope === 'user'
-        ? `${configDiscovery.userDir ?? '/user-home/.agents'}/MEMORY.md`
+        ? `${configDiscovery.userDir ?? '/user-home/.agents'}/${MEMORY_FILE_NAME}`
         : cwd === configDiscovery.cwd && configDiscovery.baseDir !== undefined
-          ? `${configDiscovery.baseDir}/MEMORY.md`
-          : `${cwd}/.agents/MEMORY.md`,
+          ? `${configDiscovery.baseDir}/${MEMORY_FILE_NAME}`
+          : `${cwd}/.agents/${MEMORY_FILE_NAME}`,
   };
 });
 
-const memoryCwd = '/project';
-const memoryDir = '/memory-test';
-const userMemoryDir = '/user-memory-test';
+const memoryCwd = mockFilePath(TEST_CWD, '/project');
+const memoryDir = mockFilePath(TEST_CWD, '/memory-test');
+const userMemoryDir = mockFilePath(TEST_CWD, '/user-memory-test');
 
 beforeEach(() => {
   resetMockFs();
@@ -49,7 +55,7 @@ beforeEach(() => {
 describe('AgentMemory', () => {
   it('save stores a memory with title and summary and returns it', async () => {
     const memory = new AgentMemory(memoryCwd);
-    await memory.load(`${memoryDir}/MEMORY.md`);
+    await memory.load(path.resolve(memoryDir, MEMORY_FILE_NAME));
     const saved = await memory.save({ title: 'T', summary: 'S' });
 
     expect(saved).toEqual({ title: 'T', summary: 'S' });
@@ -58,7 +64,7 @@ describe('AgentMemory', () => {
 
   it('memories returns all saved memories in insertion order', async () => {
     const memory = new AgentMemory(memoryCwd);
-    await memory.load(`${memoryDir}/MEMORY.md`);
+    await memory.load(path.resolve(memoryDir, MEMORY_FILE_NAME));
     await memory.save({ title: 'first', summary: 'one' });
     await memory.save({ title: 'second', summary: 'two' });
     await memory.save({ title: 'third', summary: 'three' });
@@ -72,7 +78,7 @@ describe('AgentMemory', () => {
 
   it('isEmpty is true initially and false after a save', async () => {
     const memory = new AgentMemory(memoryCwd);
-    await memory.load(`${memoryDir}/MEMORY.md`);
+    await memory.load(path.resolve(memoryDir, MEMORY_FILE_NAME));
     expect(memory.isEmpty).toBe(true);
 
     await memory.save({ title: 'T', summary: 'S' });
@@ -80,7 +86,7 @@ describe('AgentMemory', () => {
   });
 
   it('save creates the .agents directory and MEMORY.md when they do not exist', async () => {
-    const filePath = `${memoryDir}/.agents/MEMORY.md`;
+    const filePath = path.resolve(memoryDir, '.agents/MEMORY.md');
 
     const memory = new AgentMemory(memoryCwd);
     await memory.load(filePath);
@@ -98,7 +104,7 @@ describe('AgentMemory', () => {
   });
 
   it('loads previously saved memories when constructed on the same file path', async () => {
-    const filePath = `${memoryDir}/.agents/MEMORY.md`;
+    const filePath = path.resolve(memoryDir, '.agents/MEMORY.md');
 
     const first = new AgentMemory(memoryCwd);
     await first.load(filePath);
@@ -115,7 +121,7 @@ describe('AgentMemory', () => {
 
   it('a missing file yields an empty store and does not throw', async () => {
     const memory = new AgentMemory(memoryCwd);
-    await memory.load(`${memoryDir}/nope/MEMORY.md`);
+    await memory.load(path.resolve(memoryDir, 'nope', MEMORY_FILE_NAME));
 
     expect(memory.memories).toEqual([]);
     expect(memory.isEmpty).toBe(true);
@@ -130,7 +136,7 @@ describe('AgentMemory', () => {
   });
 
   it('updates a memory whose summary contains colons instead of duplicating it', async () => {
-    const filePath = `${memoryDir}/.agents/MEMORY.md`;
+    const filePath = path.resolve(memoryDir, '.agents', MEMORY_FILE_NAME);
     mockFs.files.set(
       filePath,
       '# Memory\n\n- Mock fs: use it: standing instruction for all tests\n'
@@ -153,7 +159,7 @@ describe('AgentMemory', () => {
   });
 
   it('skips malformed lines and parses valid memory lines', async () => {
-    const filePath = `${memoryDir}/.agents/MEMORY.md`;
+    const filePath = path.resolve(memoryDir, '.agents', MEMORY_FILE_NAME);
     mockFs.files.set(
       filePath,
       '# Memory\n\n- A: one\ngarbage line\n- B: two\n'

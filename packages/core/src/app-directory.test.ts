@@ -1,4 +1,4 @@
-import { Platform, testPlatform } from '@eccentric-agent/utils';
+import { mockFilePath, Platform, testPlatform } from '@eccentric-agent/utils';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,7 @@ import {
 } from './app-directory';
 import { createSessionId } from './session';
 
-const TEST_HOME = '/home/tester';
+const TEST_HOME = mockFilePath('/home/tester');
 const darwinAppRoot = path.join(TEST_HOME, 'Library', 'Application Support');
 
 beforeEach(() => {

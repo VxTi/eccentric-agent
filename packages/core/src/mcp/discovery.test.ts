@@ -1,4 +1,4 @@
-import type { Fn } from '@eccentric-agent/utils';
+import { type Fn, TEST_CWD } from '@eccentric-agent/utils';
 import type { McpServerCommandConfig, McpServerUrlConfig } from './models';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,9 +8,13 @@ import {
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { EventName, eventOn, type AgentMessagePayload } from '../events';
 
-const testCwd = '/project';
-const mcpFilePath = path.join(testCwd, '.agents', 'mcp.json');
-const userMcpFilePath = path.join('/user-mcp-test', '.agents', 'mcp.json');
+const mcpFilePath = path.join(TEST_CWD, '.agents', 'mcp.json');
+const userMcpFilePath = path.join(
+  TEST_CWD,
+  '/user-mcp-test',
+  '.agents',
+  'mcp.json'
+);
 const missingEnvVar = 'ECA_PROBE_MISSING_SECRET';
 const presentEnvVar = 'ECA_PROBE_PRESENT_SECRET';
 
@@ -18,7 +22,7 @@ const mcpFilePathsRef: { current?: { user?: string; project?: string } } = {};
 
 vi.mock('../config/discovery', () => ({
   getMcpFilePaths: (cwd: string) =>
-    cwd === testCwd ? (mcpFilePathsRef.current ?? {}) : {},
+    cwd === TEST_CWD ? (mcpFilePathsRef.current ?? {}) : {},
 }));
 
 // Config discovery never announces anything itself; the bus listener keeps
@@ -119,7 +123,7 @@ describe('discoverMcpConfigs', () => {
       shared: { url: 'https://project.example.com/mcp' },
     });
 
-    const { configs } = await discoverMcpConfigs(testCwd);
+    const { configs } = await discoverMcpConfigs(TEST_CWD);
 
     const byName = new Map(
       configs.map(config => [config.name, config.config as McpServerUrlConfig])
@@ -147,7 +151,7 @@ describe('discoverMcpConfigs', () => {
       weather: { url: 'https://weather.example.com/mcp' },
     });
 
-    const { configs, failures } = await discoverMcpConfigs(testCwd);
+    const { configs, failures } = await discoverMcpConfigs(TEST_CWD);
 
     expect(configs.map(config => config.name)).toEqual(['weather']);
     expect(failures).toEqual([]);
@@ -163,7 +167,7 @@ describe('discoverMcpConfigs', () => {
       },
     });
 
-    const { configs, failures, disabled } = await discoverMcpConfigs(testCwd);
+    const { configs, failures, disabled } = await discoverMcpConfigs(TEST_CWD);
 
     expect(configs.map(config => config.name)).toEqual(['weather']);
     expect(failures).toEqual([]);
@@ -179,7 +183,7 @@ describe('discoverMcpConfigs', () => {
       weather: { url: 'https://weather.example.com/mcp' },
     });
 
-    const { configs, failures } = await discoverMcpConfigs(testCwd);
+    const { configs, failures } = await discoverMcpConfigs(TEST_CWD);
 
     expect(configs.map(config => config.name)).toEqual(['weather']);
     expect(failures).toHaveLength(1);
@@ -199,7 +203,7 @@ describe('discoverMcpConfigs', () => {
 
     const {
       configs: [config],
-    } = await discoverMcpConfigs(testCwd);
+    } = await discoverMcpConfigs(TEST_CWD);
     const commandConfig = config!.config as McpServerCommandConfig;
 
     expect(commandConfig.args).toEqual([
@@ -215,7 +219,7 @@ describe('discoverMcpConfigs', () => {
       weather: { url: 'https://weather.example.com/mcp' },
     });
 
-    const { configs, failures } = await discoverMcpConfigs(testCwd);
+    const { configs, failures } = await discoverMcpConfigs(TEST_CWD);
 
     expect(configs.map(config => config.name)).toEqual(['weather']);
     expect(failures).toHaveLength(1);
@@ -235,7 +239,7 @@ describe('discoverMcpConfigs', () => {
 
     const {
       configs: [config],
-    } = await discoverMcpConfigs(testCwd);
+    } = await discoverMcpConfigs(TEST_CWD);
     const urlConfig = config!.config as McpServerUrlConfig;
 
     expect(urlConfig.headers).toEqual({ Authorization: 'Bearer probe-secret' });

@@ -1,9 +1,38 @@
-import { compact, isEmptyArray } from '@vxti/typed';
+import { compact, isEmptyArray, isNotNil, type Nullable } from '@vxti/typed';
+import { existsSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { resolve, sep } from 'node:path';
+import type nodeUrl from 'node:url';
+import path from 'node:path';
 
-export type FilePath = string & {};
+export const ABSOLUTE_PATH_TAG = Symbol('absolute-path');
+export type FilePath = string & {
+  readonly [ABSOLUTE_PATH_TAG]: unique symbol;
+};
+
+declare module 'node:path' {
+  function resolve(...paths: string[]): FilePath;
+  function join(...paths: string[]): FilePath;
+  function dirname(path: string): FilePath;
+  function isAbsolute(path: string): path is FilePath;
+}
+
+declare module 'node:url' {
+  function fileURLToPath(
+    url: string | nodeUrl.URL,
+    options?: nodeUrl.FileUrlToPathOptions
+  ): FilePath;
+}
+
+declare module 'node:os' {
+  function homedir(): FilePath;
+}
+
+export function isExistingFilePath(
+  filePath: Nullable<string>
+): filePath is FilePath {
+  return isNotNil(filePath) && existsSync(filePath);
+}
 
 export async function existsAsync(path: FilePath): Promise<boolean> {
   try {
@@ -15,7 +44,7 @@ export async function existsAsync(path: FilePath): Promise<boolean> {
 }
 
 export function getProjectRoot(): FilePath {
-  return process.env.ECA_CWD ?? process.env.CWD ?? process.cwd();
+  return (process.env.ECA_CWD ?? process.env.CWD ?? process.cwd()) as FilePath;
 }
 
 const HOME_MARKER = '~';
@@ -37,9 +66,9 @@ function replaceBase(
   base: string,
   marker: string
 ): string | undefined {
-  const resolvedBase = resolve(base);
+  const resolvedBase = path.resolve(base);
   if (filePath === resolvedBase) return marker;
-  if (!filePath.startsWith(resolvedBase + sep)) return undefined;
+  if (!filePath.startsWith(resolvedBase + path.sep)) return undefined;
   return marker + filePath.slice(resolvedBase.length);
 }
 
@@ -57,7 +86,7 @@ export class FileMutex {
     }
 
     const resolvedPaths: FilePath[] = [
-      ...new Set(paths.map(filePath => resolve(filePath))),
+      ...new Set(paths.map(filePath => path.resolve(filePath))),
     ];
     const free = Promise.all(
       compact(resolvedPaths.map(key => this.queueTails.get(key)))

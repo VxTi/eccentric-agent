@@ -1,4 +1,5 @@
 import {
+  type FilePath,
   getErrorMessage,
   type PromiseResult,
   Result,
@@ -38,7 +39,7 @@ const protocolVersion: string = '2025-11-25';
 const CONNECT_TIMEOUT_MS = 30_000;
 
 export async function loadMcpConfig(
-  cwd: string,
+  cwd: FilePath,
   signal: AbortSignal
 ): Promise<{
   servers: MCP[];
@@ -67,7 +68,7 @@ export async function loadMcpConfig(
 interface McpParams {
   config: McpServerConfig;
   name: string;
-  sourcePath: string;
+  sourcePath: FilePath;
   client: Client;
   transport: Transport;
   authProvider?: LocalFileOAuthProvider;
@@ -123,7 +124,7 @@ export class MCP extends EventEmitter {
   static async create(
     name: string,
     config: McpServerConfig,
-    sourcePath: string,
+    sourcePath: FilePath,
     signal: AbortSignal
   ): Promise<Result<MCP, unknown>> {
     try {

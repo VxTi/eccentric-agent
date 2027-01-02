@@ -37,7 +37,7 @@ import {
   shouldGenerateConversationSummary,
 } from './context-compaction';
 import type { StepUsage } from './events';
-import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
+import { type FileSpan, retrieveFileExcerpts } from './rag/file-retrieval';
 import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
 
 const STREAMING_LINES_PER_SECOND = 10;
@@ -156,7 +156,7 @@ export class Agent extends AbstractAgent {
   private async retrieveExcerpts(
     message: string,
     referencedFiles: FilePath[]
-  ): Promise<Nullable<FileSnippet>> {
+  ): Promise<Nullable<FileSpan>> {
     return await retrieveFileExcerpts(referencedFiles, message, this.cwd).catch(
       (err: unknown) => {
         this.emitMessageEvent({

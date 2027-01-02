@@ -1,3 +1,4 @@
+import type { FilePath } from '@eccentric-agent/utils';
 import { useEffect, useState, useTransition } from 'react';
 import {
   AgentInstanceEvent,
@@ -17,7 +18,7 @@ export interface McpServerEntry {
   status: McpEntryStatus;
   tools: McpTool[];
   failure?: string;
-  sourcePath?: string;
+  sourcePath?: FilePath;
 }
 
 export interface McpRegistrySnapshot {

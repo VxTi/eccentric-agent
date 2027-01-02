@@ -1,6 +1,10 @@
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MessageType } from '@eccentric-agent/utils';
+import {
+  type FilePath,
+  MessageType,
+  mockFilePath,
+} from '@eccentric-agent/utils';
 import {
   mockFs,
   resetMockFs,
@@ -10,7 +14,10 @@ import { EventName, eventOn, type AgentMessageEvent } from './events';
 import { Session, createSessionId } from './session';
 import { type SessionId } from './session/common';
 
-const testCwds = ['/project-a', '/project-b'];
+const testCwds = [
+  mockFilePath('/project-a'),
+  mockFilePath('/project-b'),
+] as const;
 
 vi.mock('./config/discovery', () => ({
   getSkillsRootDirPaths: (cwd: string) => ({
@@ -34,28 +41,28 @@ beforeEach(() => {
   });
 });
 
-function makeAgent(cwd: string, sessionId?: SessionId): Agent {
+function makeAgent(cwd: FilePath, sessionId?: SessionId): Agent {
   return new Agent({ session: new Session({ sessionId }), cwd });
 }
 
 describe('Agent session identity', () => {
   it('gives two agents in one process distinct session ids', () => {
-    const agentA = makeAgent(testCwds[0]!);
-    const agentB = makeAgent(testCwds[1]!);
+    const agentA = makeAgent(testCwds[0]);
+    const agentB = makeAgent(testCwds[1]);
 
     expect(agentA.session.id).not.toBe(agentB.session.id);
   });
 
   it('honours an explicit sessionId prop', () => {
     const sessionId = createSessionId();
-    const agent = makeAgent(testCwds[0]!, sessionId);
+    const agent = makeAgent(testCwds[0], sessionId);
 
     expect(agent.session.id).toBe(sessionId);
   });
 
   it('two agents in one process emit globally distinguishable sessionIds', async () => {
-    const agentA = makeAgent(testCwds[0]!);
-    const agentB = makeAgent(testCwds[1]!);
+    const agentA = makeAgent(testCwds[0]);
+    const agentB = makeAgent(testCwds[1]);
     const all: AgentMessageEvent['detail'][] = [];
     const onlyB: AgentMessageEvent['detail'][] = [];
     const offAll = eventOn(EventName.AGENT_MESSAGE, event => {

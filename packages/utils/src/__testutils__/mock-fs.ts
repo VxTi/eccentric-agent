@@ -1,13 +1,19 @@
 import type * as NodeFs from 'node:fs';
 import type * as NodeFsPromises from 'node:fs/promises';
+import path from 'node:path';
 import { vi } from 'vitest';
+import type { FilePath } from '../fs';
 
 const files = new Map<string, string>();
 const directories = new Set<string>();
 const mutationTimestamps = new Map<string, number>();
 let mutationCounter = 0;
 
-export const TEST_CWD = '/tmp/acp-test-cwd';
+export function mockFilePath(...parts: [string, ...string[]]): FilePath {
+  return path.join(...parts);
+}
+export const TEST_HOME_CWD = mockFilePath('/tmp/eccentric-agent/home');
+export const TEST_CWD = mockFilePath('/tmp/eccentric-agent/home/tests');
 
 interface MockDirent {
   name: string;

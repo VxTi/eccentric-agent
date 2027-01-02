@@ -19,7 +19,7 @@ import {
   CONSTANT_SYSTEM_PROMPT,
   FALLBACK_SYSTEM_PROMPT_PERSONA,
 } from './constants';
-import { isJetbrainsHostEditor } from '@eccentric-agent/utils';
+import { type FilePath, isJetbrainsHostEditor } from '@eccentric-agent/utils';
 import { discoverLspServers, isServerAvailable } from './lsp';
 
 function constructOperatingGuide(lspAvailable: boolean): string {
@@ -46,7 +46,10 @@ Spend a tool call only when it yields information you do not already have.
   as parallel calls.
 - Pick the narrowest tool for the job. Each tool's description states what it is for, what it
   is NOT for, and when to prefer it over alternatives — follow that instead of reaching for
-  the first tool that could work.${lspSteer}`;
+  the first tool that could work.
+- Verify changes at their scope. After a scoped edit, check only that the change introduced
+  no errors — run the tests covering the files you touched — and treat
+  failures outside the change as pre-existing, not yours to chase.${lspSteer}`;
 }
 
 const ATTACHED_EXCERPTS_GUIDE = `# Attached file excerpts
@@ -74,7 +77,7 @@ interface StaticPromptProps {
   mcpServers: MCP[];
   skills: StatefulAgentSkill[];
   memories?: readonly Memory[];
-  cwd: string;
+  cwd: FilePath;
   gitIgnore: Set<string>;
 }
 
@@ -165,9 +168,9 @@ function hasMcpServer(mcpServers: MCP[], name: string): boolean {
  * Whether the `Code` tool has any language server it could drive, so the LSP
  * steer only appears when at least one server is configured and resolvable.
  */
-async function isLspAvailable(cwd: string): Promise<boolean> {
+async function isLspAvailable(cwd: FilePath): Promise<boolean> {
   const { servers } = await discoverLspServers(cwd);
-  return servers.some(server => isServerAvailable(server, cwd));
+  return servers.values().some(server => isServerAvailable(server, cwd));
 }
 
 async function describeMcpServers(mcpServers: MCP[]): Promise<string> {

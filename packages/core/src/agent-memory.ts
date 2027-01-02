@@ -1,3 +1,4 @@
+import type { FilePath } from '@eccentric-agent/utils';
 import { isNil, isNotNil } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -42,14 +43,14 @@ export class AgentMemory {
   private readonly _scopedMemories: ScopedMemory[] = [];
   private readonly _filePathByScope = new Map<ConfigScope, string>();
 
-  constructor(private readonly _cwd: string) {}
+  constructor(private readonly _cwd: FilePath) {}
 
   /**
    * Loads both config levels, user first and project last, so a project
    * memory replaces a user memory of the same title. An explicit path loads
    * only that file, treated as project-level.
    */
-  public async load(filePath?: string): Promise<void> {
+  public async load(filePath?: FilePath): Promise<void> {
     const scopedPaths = isNotNil(filePath)
       ? { project: filePath }
       : getMemoryFilePaths(this._cwd);

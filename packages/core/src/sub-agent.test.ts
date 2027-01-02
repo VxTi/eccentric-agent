@@ -1,6 +1,7 @@
 import type { ToolSet } from 'ai';
 import {
   MessageType,
+  mockFilePath,
   Result,
   type ToolCallMessage,
 } from '@eccentric-agent/utils';
@@ -51,7 +52,7 @@ function buildSubAgent(
     channel,
     parent,
     host: mockToolHostContext(parent.session),
-    cwd: '/virtual/cwd',
+    cwd: mockFilePath('/virtual/cwd'),
     skills,
   });
 }
@@ -232,7 +233,7 @@ describe('SubAgent lifecycle announcements', () => {
       channel: recordingDelegateChannel().channel,
       parent: primary,
       host: mockToolHostContext(primary.session),
-      cwd: '/virtual/cwd',
+      cwd: mockFilePath('/virtual/cwd'),
     });
     streamTextMock
       .mockImplementationOnce(() => mockSuccessfulStream())
@@ -323,7 +324,7 @@ describe('SubAgent child traffic', () => {
       channel,
       parent: primary,
       host: mockToolHostContext(primary.session),
-      cwd: '/virtual/cwd',
+      cwd: mockFilePath('/virtual/cwd'),
       tools: [probe],
     });
     streamTextMock.mockImplementation(() =>

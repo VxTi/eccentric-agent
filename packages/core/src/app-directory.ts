@@ -10,7 +10,7 @@ export const APPLICATION_LOG_FILE_NAME = 'eccentric-agent.log';
 export const SESSION_DIRECTORY_NAME = 'sessions';
 export const SESSION_LOG_FILE_NAME = 'session.log';
 
-let applicationDirectory: string | undefined;
+let applicationDirectory: FilePath | undefined;
 
 // Session ids are interpolated into paths below and may come from external
 // clients (ACP session/cancel logs raw client ids), so anything outside this

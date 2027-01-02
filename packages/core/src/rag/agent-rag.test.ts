@@ -1,8 +1,10 @@
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModelMessage } from 'ai';
 import * as ai from 'ai';
 import { createAgent, mockSuccessfulStream } from '../__testutils__';
 import {
+  mockFilePath,
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
@@ -29,10 +31,13 @@ vi.mock('../system-prompt', () => ({
 
 const fixtureDir = '/agent-rag-test';
 
+const existingAttachment = mockFilePath('notes.md');
+const nonExistingAttachment = mockFilePath('missing.md');
+
 beforeEach(() => {
   resetMockFs();
   mockFs.files.set(
-    `${fixtureDir}/notes.md`,
+    path.join(fixtureDir, existingAttachment),
     'wombat husbandry notes\nthe counter increments each day'
   );
 });
@@ -77,7 +82,7 @@ describe('Agent lexical RAG', () => {
     const agent = createAgent(fixtureDir);
 
     await agent.submitMessage('how does the counter work', {
-      referencedFiles: ['notes.md'],
+      referencedFiles: [existingAttachment],
     });
 
     const message = messageOf(0);
@@ -93,7 +98,7 @@ describe('Agent lexical RAG', () => {
     const agent = createAgent(fixtureDir);
 
     await agent.submitMessage('how does the counter work', {
-      referencedFiles: ['notes.md'],
+      referencedFiles: [existingAttachment],
     });
 
     const messages = contextOf(agent).messages;
@@ -107,7 +112,7 @@ describe('Agent lexical RAG', () => {
     const agent = createAgent(fixtureDir);
 
     await agent.submitMessage('what about the counter', {
-      referencedFiles: ['missing.md'],
+      referencedFiles: [nonExistingAttachment],
     });
 
     const message = messageOf(0);
@@ -123,14 +128,14 @@ describe('Agent lexical RAG', () => {
     streamTextMock.mockImplementation(() => {
       if (streamTextMock.mock.calls.length === 1) {
         void agent.submitMessage('and the wombat', {
-          referencedFiles: ['notes.md'],
+          referencedFiles: [existingAttachment],
         });
       }
       return mockSuccessfulStream();
     });
 
     await agent.submitMessage('how does the counter work', {
-      referencedFiles: ['notes.md'],
+      referencedFiles: [existingAttachment],
     });
 
     expect(streamTextMock).toHaveBeenCalledTimes(2);
@@ -152,14 +157,14 @@ describe('Agent lexical RAG', () => {
     const emitted = collectEmitted(agent);
 
     await agent.submitMessage('how does the counter work', {
-      referencedFiles: ['notes.md'],
+      referencedFiles: [existingAttachment],
     });
 
     const userMessages = userMessagesOf(emitted);
     expect(userMessages).toHaveLength(2);
     expect(userMessages[0]?.attachedFiles).toBeUndefined();
     expect(userMessages[1]?.id).toBe(userMessages[0]?.id);
-    expect(userMessages[1]?.attachedFiles).toEqual(['notes.md']);
+    expect(userMessages[1]?.attachedFiles).toEqual([existingAttachment]);
     expect(userMessages[1]?.content).toBe('how does the counter work');
   });
 
@@ -169,7 +174,7 @@ describe('Agent lexical RAG', () => {
     const emitted = collectEmitted(agent);
 
     await agent.submitMessage('what about the counter', {
-      referencedFiles: ['missing.md'],
+      referencedFiles: [nonExistingAttachment],
     });
 
     for (const message of userMessagesOf(emitted)) {

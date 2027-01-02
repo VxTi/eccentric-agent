@@ -1,8 +1,12 @@
 import os from 'node:os';
 import { vi } from 'vitest';
-import { resetMockFs } from '@eccentric-agent/utils/__testutils__/mock-fs';
+import {
+  mockFilePath,
+  resetMockFs,
+  TEST_CWD,
+} from '@eccentric-agent/utils/__testutils__/mock-fs';
 
-const TEST_HOME_DIR = '/home/tester';
+const TEST_HOME_DIR = mockFilePath(TEST_CWD, '/home/tester');
 
 const platformDescriptor = Object.getOwnPropertyDescriptor(
   process,

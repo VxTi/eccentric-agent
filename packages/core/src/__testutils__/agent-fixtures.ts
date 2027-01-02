@@ -1,3 +1,4 @@
+import type { FilePath } from '@eccentric-agent/utils';
 import type {
   LanguageModelResponseMetadata,
   ModelMessage,
@@ -39,7 +40,7 @@ export function mockStream(parts: TextStreamPart<ToolSet>[]): never {
 }
 
 export function createAgent(cwd: string = '/tmp/eccentric-test'): Agent {
-  return new Agent({ session: new Session({}), cwd });
+  return new Agent({ session: new Session({}), cwd: cwd as FilePath });
 }
 
 /** MockAgent subclasses Agent, so it satisfies the agent contract directly:

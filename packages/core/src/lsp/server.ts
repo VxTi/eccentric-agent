@@ -1,6 +1,6 @@
 import {
   type Diagnostic,
-  type LspServerDefinition,
+  type LspServer,
   type LspServerName,
   LspServerStatus,
 } from './types';
@@ -465,7 +465,7 @@ export class LanguageServer {
   // eslint-disable-next-line max-params -- mirrors the constructor signature (name, child, signal, onFailure)
   static async start(
     name: string,
-    definition: LspServerDefinition,
+    definition: LspServer,
     cwd: string,
     signal: AbortSignal,
     onFailure?: (err: Error) => void

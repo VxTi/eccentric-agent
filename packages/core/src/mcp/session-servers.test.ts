@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   mockFs,
   resetMockFs,
+  TEST_CWD,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
 import { createAgentInstance, type AgentInstance } from '../agent-instance';
 import { listMcpTools } from '../tools/tool-registry/mcp';
@@ -9,8 +10,6 @@ import type { ToolContext } from '../tools/common';
 import { mockToolContext } from '../__testutils__/tool-fixtures';
 import { getMCPServer } from './mcp';
 import { type SessionMcpServer } from './registry';
-
-const TEST_CWD = '/tmp/session-mcp-test';
 
 /** A minimal stdio MCP server: answers `initialize` and `tools/list`, exposing
  *  its own pid as the only tool name so tests can observe the child process. */

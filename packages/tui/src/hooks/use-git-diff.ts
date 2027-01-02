@@ -66,7 +66,7 @@ export function useGitDiff(): {
 }
 
 export async function buildDiffEntries(
-  cwd: string,
+  cwd: FilePath,
   signal: AbortSignal
 ): AsyncOptional<GitDiffEntry[]> {
   return await wrapOptionalAsync(async () => {

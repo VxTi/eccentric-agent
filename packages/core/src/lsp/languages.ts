@@ -1,9 +1,5 @@
 import { extname } from 'node:path';
-import {
-  LspLanguage,
-  type LspServerDefinition,
-  type LspServerName,
-} from './types';
+import { LspLanguage, type LspServer, type LspServerName } from './types';
 
 const EXTENSION_LANGUAGES: Readonly<Record<string, LspLanguage>> = {
   '.ts': LspLanguage.TYPESCRIPT,
@@ -94,9 +90,7 @@ export function getLanguageIdFromPath(filePath: string): string {
   return getLanguageFromPath(filePath);
 }
 
-export function resolveLspLanguagesForServer(
-  server: LspServerDefinition
-): LspLanguage[] {
+export function resolveLspLanguagesForServer(server: LspServer): LspLanguage[] {
   // `path.basename` ignores backslashes on POSIX, so Windows paths must be
   // split manually to stay cross-platform.
   const separatorIndex = Math.max(

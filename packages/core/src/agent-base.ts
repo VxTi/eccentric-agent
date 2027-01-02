@@ -1,4 +1,6 @@
 import type { ModelMessage, ToolSet } from 'ai';
+import type { ModelDefinition } from './models';
+import type { StreamMessageDelta } from './stream-blocks';
 import {
   type Abortable,
   createAbortable,
@@ -10,16 +12,15 @@ import {
   SignalEmitter,
   filterOptionalValues,
   optional,
+  type FilePath,
 } from '@eccentric-agent/utils';
 import { type MaybePromise, isEmptyArray, isNil, isNotNil } from '@vxti/typed';
 import { type ILogger, SessionLogger } from './logger';
-import type { ModelDefinition } from './models';
 import {
   type Session,
   type SessionEventEmitter,
   createSessionEventEmitter,
 } from './session';
-import type { StreamMessageDelta } from './stream-blocks';
 import { ChannelRegistry, type ReasoningText } from './events';
 import { TaskList } from './tasks';
 import { ContextCompactor } from './context-compaction';
@@ -139,7 +140,7 @@ export interface AgentEventSink {
 
 export interface IAgent {
   readonly session: Session;
-  readonly cwd: string;
+  readonly cwd: FilePath;
   readonly context: ContextStore;
   readonly memory: AgentMemory;
   readonly taskList: TaskList;
@@ -177,7 +178,7 @@ export interface IAgent {
 }
 
 export interface AbstractAgentProps {
-  cwd: string;
+  cwd: FilePath;
   session: Session;
   systemPrompt?: string;
   toolset?: ToolSet;
@@ -218,7 +219,7 @@ export abstract class AbstractAgent
   public readonly eventEmitter: SessionEventEmitter;
   public readonly logger: ILogger;
   public readonly session: Session;
-  public readonly cwd: string;
+  public readonly cwd: FilePath;
 
   protected constructor({
     cwd,
