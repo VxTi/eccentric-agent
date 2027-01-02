@@ -272,7 +272,7 @@ describe('ACP session info', () => {
     await newSession(agent);
     updates.length = 0;
     requireMock(mocks).emit(
-      AgentEvents.CONVERSATION_SUMMARY,
+      AgentEvents.SESSION_TITLE_CHANGE,
       'Fix the flaky login test'
     );
 
