@@ -27,6 +27,8 @@ import {
   type RootState,
 } from '../state';
 import { isNonEmptyString } from '@vxti/typed';
+import { DEFAULT_SESSION_TITLE, PROCESS_TITLE_PREFIX } from '../constants';
+import { setTerminalTitle } from '../utils/terminal-title';
 
 export interface AgentContextInstance {
   agent: Agent;
@@ -43,13 +45,21 @@ export const AgentContext = createContext<AgentContextInstance | undefined>(
   undefined
 );
 
+function applySessionTitle(sessionTitle: string): void {
+  const title = `${PROCESS_TITLE_PREFIX}${sessionTitle}`;
+  process.title = title;
+  setTerminalTitle(title);
+}
+
+interface AgentProviderProps {
+  children: ReactNode;
+  activeInstance: AgentInstance;
+}
+
 export function AgentProvider({
   children,
   activeInstance,
-}: {
-  children: ReactNode;
-  activeInstance: AgentInstance;
-}): ReactNode {
+}: AgentProviderProps): ReactNode {
   const { agent } = activeInstance;
   const dispatch = useAppDispatch();
   const store = useStore<RootState>();
@@ -69,6 +79,11 @@ export function AgentProvider({
   // together. The agent itself is owned by the store, so this provider never
   // creates or replaces it.
   useEffect(() => {
+    // The Agent is constructed before React mounts, so any constructor-time
+    // emission would be unheard — seed the process title here, and rename it
+    // from this session's agent only: `process.title` is process-global, and
+    // sub-agent sessions have no provider to rename on their behalf.
+    applySessionTitle(DEFAULT_SESSION_TITLE);
     const controller = new AbortController();
 
     agent.listen(
@@ -120,6 +135,11 @@ export function AgentProvider({
     agent.listen(
       AgentEvents.USER_MESSAGE_SUBMITTED,
       message => dispatch(pushMessageHistoryItem(message)),
+      controller.signal
+    );
+    agent.listen(
+      AgentEvents.SESSION_TITLE_CHANGE,
+      title => applySessionTitle(title),
       controller.signal
     );
 

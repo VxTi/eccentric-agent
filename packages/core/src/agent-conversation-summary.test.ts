@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { scheduler } from 'node:timers/promises';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as ai from 'ai';
 import {
   createAgent,
@@ -27,51 +28,36 @@ vi.mock('./system-prompt', async importOriginal => ({
   ),
 }));
 
+beforeEach(() => {
+  streamTextMock.mockImplementation(() => mockSuccessfulStream());
+});
 afterEach(() => {
   streamTextMock.mockReset();
   generateTextMock.mockReset();
 });
 
-function createDeferredTitle(): {
-  promise: Promise<{ title: string }>;
-  resolve: (title: string) => void;
-  reject: (error: Error) => void;
-} {
-  let resolveTitle!: (value: { title: string }) => void;
-  let rejectTitle!: (error: Error) => void;
-  const promise = new Promise<{ title: string }>((resolve, reject) => {
-    resolveTitle = resolve;
-    rejectTitle = reject;
-  });
-  return {
-    promise,
-    resolve: title => resolveTitle({ title }),
-    reject: rejectTitle,
-  };
-}
-
 describe('Agent conversation summary', () => {
-  it('emits CONVERSATION_SUMMARY with the generated title after the first successful turn', async () => {
+  it('emits SESSION_TITLE_CHANGE with the generated title after the first successful turn', async () => {
     generateTextMock.mockResolvedValue({ title: 'Fix the flaky login test' });
-    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
     const titles: string[] = [];
-    agent.on(AgentEvents.CONVERSATION_SUMMARY, title => titles.push(title));
+    agent.on(AgentEvents.SESSION_TITLE_CHANGE, title => titles.push(title));
 
     await agent.submitMessage(
       'Please fix the flaky login test in the auth suite before the release'
     );
 
-    await vi.waitFor(() =>
-      expect(titles).toEqual(['Fix the flaky login test'])
-    );
-    expect.assert(agent.conversationSummary.hasValue());
-    expect(agent.conversationSummary.value()).toBe('Fix the flaky login test');
+    await vi.waitFor(() => {
+      expect(titles).toEqual(['Fix the flaky login test']);
+      expect.assert(agent.conversationSummary.hasValue());
+      expect(agent.conversationSummary.value()).toBe(
+        'Fix the flaky login test'
+      );
+    });
   });
 
   it('generates the title only once — later turns do not regenerate it', async () => {
     generateTextMock.mockResolvedValue({ title: 'Refactor the parser' });
-    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
 
     await agent.submitMessage(
@@ -96,33 +82,35 @@ describe('Agent conversation summary', () => {
     const prompt =
       'Explain how the retry backoff works in the networking layer please';
     generateTextMock.mockRejectedValue(new Error('title model down'));
-    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
-    const titles: string[] = [];
-    agent.on(AgentEvents.CONVERSATION_SUMMARY, title => titles.push(title));
+    const sessionTitles: string[] = [];
+    agent.on(AgentEvents.SESSION_TITLE_CHANGE, title =>
+      sessionTitles.push(title)
+    );
 
     await agent.submitMessage(prompt);
     await vi.waitFor(() => expect(generateTextMock).toHaveBeenCalled());
 
-    await vi.waitFor(() => {
-      expect.assert(agent.conversationSummary.hasValue());
-      expect(agent.conversationSummary.value()).toBe(prompt);
-      expect(titles).toEqual([prompt]);
-    });
+    expect.assert(agent.conversationSummary.hasValue());
+    expect(agent.conversationSummary.value()).toBe(prompt);
+    expect(sessionTitles).toEqual([prompt]);
   });
 
   it('generates a fresh title after clear()', async () => {
     generateTextMock.mockResolvedValue({ title: 'Initial title' });
-    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
 
     await agent.submitMessage(
       'Please help me review the pull request and summarize the changes today'
     );
-    await vi.waitFor(() =>
-      expect(agent.conversationSummary.value!()).toBe('Initial title')
-    );
 
+    await vi.waitFor(() => {
+      expect.assert(
+        agent.conversationSummary.hasValue(),
+        'Expecting conversation summary to be present after first successful turn'
+      );
+      expect(agent.conversationSummary.value()).toBe('Initial title');
+    });
     agent.clear();
 
     generateTextMock.mockResolvedValue({ title: 'Fresh title' });
@@ -130,7 +118,10 @@ describe('Agent conversation summary', () => {
       'Now please take another careful look at the failing integration test suite'
     );
     await vi.waitFor(() => {
-      expect.assert(agent.conversationSummary.hasValue());
+      expect.assert(
+        agent.conversationSummary.hasValue(),
+        'Expecting conversation summary to be present after second successful turn'
+      );
       expect(agent.conversationSummary.value()).toBe('Fresh title');
     });
 
@@ -138,12 +129,11 @@ describe('Agent conversation summary', () => {
   });
 
   it('does not resurrect a cleared summary when in-flight generation settles', async () => {
-    const title = createDeferredTitle();
+    const title = Promise.withResolvers<string>();
     generateTextMock.mockReturnValue(title.promise);
-    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
     const titles: string[] = [];
-    agent.on(AgentEvents.CONVERSATION_SUMMARY, summary => titles.push(summary));
+    agent.on(AgentEvents.SESSION_TITLE_CHANGE, title => titles.push(title));
 
     await agent.submitMessage(
       'Please investigate the parser regression and document the fix in the changelog'
@@ -152,19 +142,21 @@ describe('Agent conversation summary', () => {
 
     agent.clear();
     title.resolve('Stale title');
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await scheduler.yield();
 
-    expect.assert(!agent.conversationSummary.hasValue());
+    expect.assert(
+      !agent.conversationSummary.hasValue(),
+      'Expected conversation summary not to have a value'
+    );
     expect(titles).toEqual([]);
   });
 
   it('does not fall back to the cleared prompt when in-flight generation fails after clear()', async () => {
-    const title = createDeferredTitle();
+    const title = Promise.withResolvers<string>();
     generateTextMock.mockReturnValue(title.promise);
-    streamTextMock.mockImplementation(() => mockSuccessfulStream());
     const agent = createAgent();
     const titles: string[] = [];
-    agent.on(AgentEvents.CONVERSATION_SUMMARY, summary => titles.push(summary));
+    agent.on(AgentEvents.SESSION_TITLE_CHANGE, summary => titles.push(summary));
 
     await agent.submitMessage(
       'Please investigate the parser regression and document the fix in the changelog'
@@ -173,7 +165,7 @@ describe('Agent conversation summary', () => {
 
     agent.clear();
     title.reject(new Error('title model down'));
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await scheduler.yield();
 
     expect.assert(!agent.conversationSummary.hasValue());
     expect(titles).toEqual([]);
@@ -191,14 +183,13 @@ describe('Agent conversation summary', () => {
       generateTextMock.mockResolvedValue({
         title: 'Should never be generated',
       });
-      streamTextMock.mockImplementation(() => mockSuccessfulStream());
       const agent = createAgent();
-      const titles: string[] = [];
-      agent.on(AgentEvents.CONVERSATION_SUMMARY, t => titles.push(t));
+      const sessionTitles: string[] = [];
+      agent.on(AgentEvents.SESSION_TITLE_CHANGE, t => sessionTitles.push(t));
 
       await agent.submitMessage(message);
 
-      expect(titles).toEqual([title]);
+      expect(sessionTitles).toEqual([title]);
       expect.assert(agent.conversationSummary.hasValue());
       expect(agent.conversationSummary.value()).toBe(title);
       expect(generateTextMock).not.toHaveBeenCalled();

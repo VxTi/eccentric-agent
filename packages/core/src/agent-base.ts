@@ -68,12 +68,11 @@ export enum ReasoningEffort {
 }
 
 export const enum AgentEvents {
-  MODEL_CHANGE = 'model-change',
   MESSAGE_QUEUE_SIZE_CHANGE = 'message-queue-change',
   MESSAGE = 'message-delta',
   REASONING_DELTA = 'reasoning-delta',
   USER_MESSAGE_SUBMITTED = 'user-message-submitted',
-  CONVERSATION_SUMMARY = 'conversation-summary',
+  SESSION_TITLE_CHANGE = 'session-title-change',
   TURN_INTERRUPTED = 'turn-interrupted',
   SKILL_LOADED = 'skill-loaded',
   SKILL_ACTIVATED = 'skill-activated',
@@ -103,7 +102,7 @@ export interface AgentEventMap {
   [AgentEvents.MESSAGE]: [Message];
   [AgentEvents.REASONING_DELTA]: [StreamMessageDelta];
   [AgentEvents.USER_MESSAGE_SUBMITTED]: [prompt: string];
-  [AgentEvents.CONVERSATION_SUMMARY]: [summary: string];
+  [AgentEvents.SESSION_TITLE_CHANGE]: [title: string];
   [AgentEvents.TURN_INTERRUPTED]: [];
   [AgentEvents.CONFIG_CHANGE]: [
     key: ConfigKey,

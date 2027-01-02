@@ -66,7 +66,7 @@ export async function setupSession(
   // The session title follows the conversation: re-sent on every summary the
   // agent generates, starting with the one after the first turn.
   agent.listen(
-    AgentEvents.CONVERSATION_SUMMARY,
+    AgentEvents.SESSION_TITLE_CHANGE,
     title => {
       notifySessionInfo(title).catch(error => {
         logger.log('failed to deliver session_info_update to client', {

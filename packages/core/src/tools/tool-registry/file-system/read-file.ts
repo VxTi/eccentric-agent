@@ -11,6 +11,7 @@ import {
   type FilePath,
 } from '@eccentric-agent/utils';
 import { createTool } from '../../tool-definition';
+import { ConfigKey } from '../../../agent-base';
 
 const MIN_LINE_NUMBER_OFFSET = 1;
 
@@ -43,15 +44,19 @@ export const readFile = createTool({
     return outputSchema;
   },
 
+  requiresApproval: ({ input: { filePath }, toolContext: { agent } }) => {
+    if (!path.isAbsolute(filePath)) return false;
+
+    return !agent.getConfigValue(ConfigKey.AUTO_APPROVE, false);
+  },
+
   async handle({
-    input: { filePath, selection, relative },
+    input: { filePath, selection },
     toolContext: {
       agent: { cwd },
     },
   }) {
-    const absolutePath: FilePath = relative
-      ? path.join(cwd, filePath)
-      : (filePath as FilePath);
+    const absolutePath: FilePath = path.resolve(cwd, filePath);
 
     if (!(await existsAsync(absolutePath))) {
       return Result.Error(`File not found: \`${absolutePath}\``);
@@ -67,7 +72,10 @@ export const readFile = createTool({
       }
       const entries = await fs.readdir(absolutePath, { withFileTypes: true });
       return Result.Ok({
-        data: { content: formatDirectoryEntries(entries), filePath },
+        data: {
+          content: formatDirectoryEntries(entries),
+          filePath: absolutePath,
+        },
         context: { selection },
       });
     }
@@ -86,7 +94,10 @@ export const readFile = createTool({
       newline,
       selection ? selection.fromLineNumber - 1 : undefined
     );
-    return Result.Ok({ data: { content, filePath }, context: { selection } });
+    return Result.Ok({
+      data: { content, filePath: absolutePath },
+      context: { selection },
+    });
   },
 
   inputToString({ input: { filePath, selection } }) {

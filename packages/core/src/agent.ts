@@ -306,7 +306,7 @@ export class Agent extends AbstractAgent {
       !shouldGenerateConversationSummary(prompt)
     ) {
       this._conversationSummary = prompt.trim();
-      this.emit(AgentEvents.CONVERSATION_SUMMARY, this._conversationSummary);
+      this.emit(AgentEvents.SESSION_TITLE_CHANGE, this._conversationSummary);
       return;
     }
 
@@ -327,7 +327,7 @@ export class Agent extends AbstractAgent {
     if (!isNonEmptyString(summary, true)) return;
 
     this._conversationSummary = summary;
-    this.emit(AgentEvents.CONVERSATION_SUMMARY, summary);
+    this.emit(AgentEvents.SESSION_TITLE_CHANGE, summary);
   }
 
   private finishInterruptedTurn(finishedStepMessages: ModelMessage[]): void {
