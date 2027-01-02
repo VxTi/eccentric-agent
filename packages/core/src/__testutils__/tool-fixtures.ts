@@ -1,7 +1,7 @@
 import type { ToolSet } from 'ai';
 import * as z from 'zod';
 import { type Modality } from '../models/types';
-import { Result, optional, type FilePath } from '@eccentric-agent/utils';
+import { Result, optional, TEST_CWD } from '@eccentric-agent/utils';
 import {
   ChannelRegistry,
   type Channel,
@@ -90,8 +90,6 @@ export function makeTestTool(overrides: TestToolOverrides = {}): SomeTool {
 
 const MOCK_TOOL_CHANNEL_ID = 'mock-tool-channel';
 
-const MOCK_AGENT_CWD = '/tmp/eccentric-agent-tests' as FilePath;
-
 /** Tool host context bound to the given session, overridable per test. */
 export function mockToolHostContext(
   session: Session,
@@ -113,7 +111,7 @@ export function mockToolHostContext(
 export function mockToolContext(
   updates: Partial<ToolContext> = {}
 ): ToolContext {
-  const agent = mockAgent({ cwd: MOCK_AGENT_CWD });
+  const agent = mockAgent({ cwd: TEST_CWD });
   const session = agent.session;
 
   const host = mockToolHostContext(session);

@@ -3,6 +3,11 @@ import type { KeyCombination as KeyCombinationType } from './utils/key-combinati
 
 export const CURSOR_BLINK_INTERVAL_MS = 500;
 
+export const DEFAULT_SESSION_TITLE = 'New session';
+export const PROCESS_TITLE_PREFIX = 'Eca - ';
+export const TERMINAL_TITLE_OSC_PREFIX = '\x1b]0;';
+export const TERMINAL_TITLE_OSC_SUFFIX = '\x07';
+
 export const LIST_ITEM_SELECTED_SYMBOL = '❯';
 export const LIST_ITEM_CHECKED_SYMBOL = '◉';
 export const LIST_ITEM_UNCHECKED_SYMBOL = '◯';

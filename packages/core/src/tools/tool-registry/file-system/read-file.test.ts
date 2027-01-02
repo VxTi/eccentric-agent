@@ -5,7 +5,9 @@ import { mockToolContext } from '../../../__testutils__/tool-fixtures';
 import {
   mockFs,
   resetMockFs,
+  TEST_CWD,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
+import { ConfigKey } from '../../../agent-base';
 import { readFile } from './read-file';
 import { replaceInFile } from './replace-in-file';
 
@@ -167,6 +169,19 @@ describe('read_file', () => {
     expect(updatedLines.filter(line => line === 'REPLACED')).toHaveLength(1);
   });
 
+  it('resolves a bare relative filePath against the agent cwd', async () => {
+    const relativeFixturePath = `${TEST_CWD}/fixture.txt`;
+    mockFs.files.set(relativeFixturePath, `${FIXTURE_LINES.join('\n')}\n`);
+
+    const result = await readFile.handle({
+      input: { filePath: 'fixture.txt' },
+      toolContext,
+    });
+
+    expect.assert(result.ok);
+    expect(result.data.data.filePath).toBe(relativeFixturePath);
+  });
+
   it('lists directory entries instead of file content when the path is a directory', async () => {
     mockFs.directories.add(dirPath);
     mockFs.files.set(`${dirPath}/b.txt`, 'b');
@@ -196,5 +211,32 @@ describe('read_file', () => {
     });
 
     expect(result.ok).toBe(false);
+  });
+});
+
+describe('read_file approval', () => {
+  it.each`
+    filePath                         | requiresApproval
+    ${'/read-file-test/fixture.txt'} | ${true}
+    ${'fixture.txt'}                 | ${false}
+  `(
+    'requests approval for `$filePath` in manual mode: $requiresApproval',
+    ({ filePath, requiresApproval }) => {
+      expect(
+        readFile.requiresApproval({
+          input: { filePath },
+          toolContext: mockToolContext(),
+        })
+      ).toBe(requiresApproval);
+    }
+  );
+
+  it('requests no approval for an absolute path in auto mode', () => {
+    const context = mockToolContext();
+    context.agent.setConfigValue(ConfigKey.AUTO_APPROVE, true);
+
+    expect(
+      readFile.requiresApproval({ input: { filePath }, toolContext: context })
+    ).toBe(false);
   });
 });
