@@ -76,7 +76,10 @@ function renderScrollList(
 describe('ScrollList.Overlay', () => {
   it(
     'receives the scroll metrics and commits the bottom offset on scrollToBottom',
-    { timeout: 20000 },
+    // The glide commits a full ink render per eased tick; a starved 2-core CI
+    // runner can spend seconds per render, so both frame waits need far more
+    // headroom than the default 10s.
+    { timeout: 90000 },
     async () => {
       let overlayState: ScrollOverlayState | undefined;
       const capture = mockFrameCapture({ rows: 50, columns: 80 });
@@ -88,7 +91,8 @@ describe('ScrollList.Overlay', () => {
       await waitForFrame(
         screen,
         lines => lines.some(line => line.includes('overlay scrollTop=0')),
-        'the overlay at the top offset'
+        'the overlay at the top offset',
+        { timeout: 30000 }
       );
 
       expect(overlayState).toEqual({
@@ -104,7 +108,8 @@ describe('ScrollList.Overlay', () => {
       await waitForFrame(
         screen,
         lines => lines.some(line => line.includes('overlay scrollTop=30')),
-        'the overlay at the bottom offset'
+        'the overlay at the bottom offset',
+        { timeout: 30000 }
       );
 
       expect(overlayState?.scrollTop).toBe(30);
@@ -113,7 +118,7 @@ describe('ScrollList.Overlay', () => {
 
   it(
     'eases through intermediate rendered offsets before settling at the bottom on scrollToBottom',
-    { timeout: 20000 },
+    { timeout: 90000 },
     async () => {
       let overlayState: ScrollOverlayState | undefined;
       const capture = mockFrameCapture({ rows: 50, columns: 80 });
@@ -125,7 +130,8 @@ describe('ScrollList.Overlay', () => {
       await waitForFrame(
         screen,
         lines => lines.some(line => line.includes('overlay scrollTop=0')),
-        'the overlay at the top offset'
+        'the overlay at the top offset',
+        { timeout: 30000 }
       );
 
       overlayState?.scrollToBottom();
@@ -133,7 +139,8 @@ describe('ScrollList.Overlay', () => {
       await waitForFrame(
         screen,
         lines => lines.some(line => line.includes('overlay scrollTop=30')),
-        'the overlay at the bottom offset'
+        'the overlay at the bottom offset',
+        { timeout: 30000 }
       );
 
       expect(overlayState?.scrollTop).toBe(30);

@@ -85,8 +85,15 @@ export interface FrameScreen {
 export async function waitForFrame(
   screen: FrameScreen,
   matchesFrame: (lines: string[]) => boolean,
-  description: string
+  description: string,
+  options: { timeout?: number } = {}
 ): Promise<string[]> {
+  // The default headroom covers single-render waits: CI runs three packages'
+  // suites concurrently on a 2-core runner, and starved timers must not fail a
+  // healthy screen. Multi-render waits (eased glides commit a frame per tick)
+  // need proportionally more and pass an explicit timeout.
+  const { timeout = 10000 } = options;
+
   return vi.waitFor(
     () => {
       const lines = toFrameLines(screen.frame());
@@ -97,9 +104,7 @@ export async function waitForFrame(
 
       return lines;
     },
-    // Generous headroom: CI runs three packages' suites concurrently on a
-    // 2-core runner, and starved timers must not fail a healthy screen.
-    { timeout: 10000, interval: 100 }
+    { timeout, interval: 100 }
   );
 }
 
