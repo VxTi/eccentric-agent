@@ -6,6 +6,7 @@ import {
 import { toDisposable, type DisposableFn } from '@eccentric-agent/utils';
 import { useMockTTY } from '@eccentric-agent/utils/__testutils__/tty-fixtures';
 import { render } from 'ink';
+import { scheduler } from 'node:timers/promises';
 import { Provider } from 'react-redux';
 import {
   afterEach,
@@ -66,14 +67,8 @@ describe('AgentProvider', () => {
 
       agent.emit(AgentEvents.SESSION_TITLE_CHANGE, 'Fix the flaky login test');
 
-      await vi.waitFor(
-        () => {
-          expect(setTitle).toHaveBeenCalledWith(
-            'Eca - Fix the flaky login test'
-          );
-        },
-        { timeout: 10000 }
-      );
+      await scheduler.yield();
+      expect(setTitle).toHaveBeenCalledWith('Eca - Fix the flaky login test');
     }
   );
 
@@ -105,14 +100,8 @@ describe('AgentProvider', () => {
 
       agent.emit(AgentEvents.SESSION_TITLE_CHANGE, 'Fix the flaky test');
 
-      await vi.waitFor(
-        () => {
-          expect(write).toHaveBeenCalledWith(
-            '\x1b]0;Eca - Fix the flaky test\x07'
-          );
-        },
-        { timeout: 10000 }
-      );
+      await scheduler.yield();
+      expect(write).toHaveBeenCalledWith('\x1b]0;Eca - Fix the flaky test\x07');
     }
   );
 });
