@@ -1,37 +1,43 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mockFs, resetMockFs } from './__testutils__/mock-fs';
-import { abbreviatePath, FileMutex, getProjectRoot } from './fs';
+import {
+  mockFilePath,
+  mockFs,
+  resetMockFs,
+  TEST_CWD,
+  TEST_HOME_CWD,
+} from './__testutils__/mock-fs';
+import { abbreviatePath, FileMutex, type FilePath, getProjectRoot } from './fs';
 
-const filePath = '/fs-gate/notes.txt';
-const otherPath = '/fs-gate/other.txt';
+const filePath = mockFilePath(TEST_CWD, '/fs-gate/notes.txt');
+const otherPath = mockFilePath(TEST_CWD, '/fs-gate/other.txt');
 
-interface Deferred {
-  promise: Promise<void>;
-  resolve: () => void;
-}
+const { homedirMock } = vi.hoisted(() => ({
+  homedirMock: vi.fn().mockImplementation(() => TEST_HOME_CWD),
+}));
 
-function deferred(): Deferred {
-  let resolve!: () => void;
-  const promise = new Promise<void>(resolvePromise => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-}
+vi.mock('node:os', async importOriginal => {
+  const original = await importOriginal<typeof import('node:os')>();
+  return {
+    ...original,
+    homedir: homedirMock,
+    default: {
+      homedir: homedirMock,
+    },
+  };
+});
 
 async function appendViaGate(
   gate: FileMutex,
-  path: string,
+  path: FilePath,
   label: string,
   hold?: Promise<void>
 ): Promise<void> {
   return gate.lockFiles([path], async () => {
     const canonical = resolve(path);
-    const current = await readFile(canonical, 'utf8');
+    const current = await mockFs.readFile(canonical);
     if (hold !== undefined) await hold;
-    await writeFile(canonical, `${current}${label}\n`);
+    await mockFs.writeFile(canonical, `${current}${label}\n`);
   });
 }
 
@@ -44,7 +50,7 @@ beforeEach(() => {
 describe('FileGate', () => {
   it('serializes concurrent read-modify-writes on the same file', async () => {
     const gate = new FileMutex();
-    const hold = deferred();
+    const hold = Promise.withResolvers<void>();
 
     const first = appendViaGate(gate, filePath, 'first', hold.promise);
     const second = appendViaGate(gate, filePath, 'second');
@@ -71,7 +77,7 @@ describe('FileGate', () => {
   it('lets operations on different files run concurrently', async () => {
     mockFs.files.set(otherPath, '');
     const gate = new FileMutex();
-    const hold = deferred();
+    const hold = Promise.withResolvers<void>();
 
     const blocked = gate.lockFiles([filePath], async () => {
       await hold.promise;
@@ -86,10 +92,14 @@ describe('FileGate', () => {
 
   it('treats different path spellings of the same file as one lock', async () => {
     const gate = new FileMutex();
-    const hold = deferred();
+    const hold = Promise.withResolvers<void>();
 
     const absolute = appendViaGate(gate, filePath, 'absolute', hold.promise);
-    const dotted = appendViaGate(gate, '/fs-gate/./notes.txt', 'dotted');
+    const dotted = appendViaGate(
+      gate,
+      mockFilePath(TEST_CWD, '/fs-gate/./notes.txt'),
+      'dotted'
+    );
     hold.resolve();
     await Promise.all([absolute, dotted]);
 
@@ -106,44 +116,54 @@ describe('FileGate', () => {
 });
 
 describe('abbreviatePath', () => {
-  const home = homedir();
-  const project = '/work/app';
-
   it('replaces the project root with <project>', () => {
-    expect(abbreviatePath('/work/app/.agents/mcp.json', project)).toBe(
-      '<project>/.agents/mcp.json'
-    );
+    expect(
+      abbreviatePath(`${TEST_CWD}/.agents/mcp.json` as FilePath, TEST_CWD)
+    ).toBe('<project>/.agents/mcp.json');
   });
 
   it('replaces the home directory with ~', () => {
-    expect(abbreviatePath(`${home}/.agents/mcp.json`, project)).toBe(
-      '~/.agents/mcp.json'
-    );
+    const homeDir = '/Users/test';
+    const projectDir = `${homeDir}/project`;
+    homedirMock.mockImplementationOnce(() => homeDir);
+    expect(
+      abbreviatePath(
+        mockFilePath(`${homeDir}/.agents/mcp.json`),
+        mockFilePath(projectDir)
+      )
+    ).toBe('~/.agents/mcp.json');
   });
 
   it('prefers <project> when the path is inside both home and project', () => {
+    homedirMock.mockReturnValueOnce(TEST_HOME_CWD);
     expect(
       abbreviatePath(
-        `${home}/Projects/app/.agents/mcp.json`,
-        `${home}/Projects/app`
+        mockFilePath(`${TEST_HOME_CWD}/Projects/app/.agents/mcp.json`),
+        mockFilePath(`${TEST_HOME_CWD}/Projects/app`)
       )
     ).toBe('<project>/.agents/mcp.json');
   });
 
   it('leaves paths outside home and project untouched', () => {
-    expect(abbreviatePath('/opt/tools/mcp.json', project)).toBe(
-      '/opt/tools/mcp.json'
-    );
+    expect(
+      abbreviatePath(
+        mockFilePath('/opt/tools/mcp.json'),
+        mockFilePath('/some/unrelated/path')
+      )
+    ).toBe('/opt/tools/mcp.json');
   });
 
   it('does not match bases that only share leading characters', () => {
-    expect(abbreviatePath('/work/app2/mcp.json', project)).toBe(
-      '/work/app2/mcp.json'
-    );
+    expect(
+      abbreviatePath(
+        mockFilePath('/work/app2/mcp.json'),
+        mockFilePath('/some/unrelated/path/mcp.json')
+      )
+    ).toBe('/work/app2/mcp.json');
   });
 
   it('replaces a path that is exactly the project root', () => {
-    expect(abbreviatePath(project, project)).toBe('<project>');
+    expect(abbreviatePath(TEST_CWD, TEST_CWD)).toBe('<project>');
   });
 });
 

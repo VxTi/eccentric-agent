@@ -1,6 +1,6 @@
 import type { NonEmptyArray } from '@vxti/typed';
 import type { Fn } from './types';
-import type { DisposableFn } from './disposable';
+import type { DisposableFn } from './control-flow/disposable';
 import { SignalEmitter } from './signal-emitter';
 
 interface BitSetEventMap<T extends number> {

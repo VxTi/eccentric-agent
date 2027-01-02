@@ -1,12 +1,15 @@
-import type { LspServerEntry } from '@eccentric-agent/core';
+import type { StatefulLspServer } from '@eccentric-agent/core';
 import { isNil, isNonEmptyArray } from '@vxti/typed';
 import { Box, Text, useWindowSize } from 'ink';
 import { type ReactNode, useState } from 'react';
 import { KeyCombination, LIST_ITEM_SELECTED_SYMBOL } from '../../constants';
 import { exitApp } from '../../state';
 import { Color } from '@eccentric-agent/utils';
-import { Button, useButtonState } from '../../components/primitives/button';
-import { TextButton } from '../../components/primitives/text-button';
+import {
+  Button,
+  useButtonState,
+  TextButton,
+} from '../../components/primitives';
 import { useAppView } from '../../context/app-view-context';
 import { useAgent, useKeyPress } from '../../hooks';
 import { McpScreenWrapper } from '../mcp/mcp-screen-wrapper';
@@ -28,16 +31,18 @@ export function LspScreen(): ReactNode {
   const selectedIndex = clampIndex(selected, entries.length);
   const selectedEntry = entries[selectedIndex];
 
-  const activate = (entry: LspServerEntry | undefined): void => {
-    if (isNil(entry) || !canActivate(entry)) return;
+  const activateLanguageServer = (
+    server: StatefulLspServer | undefined
+  ): void => {
+    if (isNil(server) || !canActivate(server)) return;
     // Swallowing is safe: the registry records the failure and emits
     // LSP_SERVER_STATE_CHANGE, so the refetched entry renders as failed with
     // its reason.
-    void instance.activateLspServer(entry.name).catch(() => undefined);
+    void instance.activateLspServer(server.name).catch(() => undefined);
   };
 
   const activateSelected = (): void => {
-    activate(selectedEntry);
+    activateLanguageServer(selectedEntry);
   };
 
   useKeyPress(event => {
@@ -90,14 +95,14 @@ export function LspScreen(): ReactNode {
         overflow="hidden"
       >
         {isNonEmptyArray(entries) ? (
-          entries.map((entry, index) => (
+          entries.map((server, index) => (
             <LspServerRow
-              key={entry.name}
-              entry={entry}
+              key={server.name}
+              server={server}
               highlighted={index === selectedIndex}
               onPress={() => {
                 setSelected(index);
-                activate(entry);
+                activateLanguageServer(server);
               }}
             />
           ))
@@ -116,7 +121,7 @@ export function LspScreen(): ReactNode {
 }
 
 interface LspServerRowProps {
-  entry: LspServerEntry;
+  server: StatefulLspServer;
   highlighted: boolean;
   onPress: () => void;
 }
@@ -128,11 +133,12 @@ function summarizeFailure(failure: string): string {
 }
 
 function LspServerRow({
-  entry,
+  server,
   highlighted,
   onPress,
 }: LspServerRowProps): ReactNode {
   const { ref, hovering } = useButtonState();
+  const { status, name, failure } = server;
 
   return (
     <Button
@@ -145,14 +151,12 @@ function LspServerRow({
       <Text color={highlighted ? Color.PRIMARY_FG : Color.DISABLED_FG}>
         {highlighted ? LIST_ITEM_SELECTED_SYMBOL : ' '}
       </Text>
-      <Text color={LSP_STATUS_COLORS[entry.status]}>
-        {LSP_STATUS_MARKERS[entry.status]}
+      <Text color={LSP_STATUS_COLORS[status]}>
+        {LSP_STATUS_MARKERS[status]}
       </Text>
-      <Text color={highlighted ? Color.PRIMARY_FG : Color.FG}>
-        {entry.name}
-      </Text>
-      {!isNil(entry.failure) ? (
-        <Text color={Color.DISABLED_FG}>{summarizeFailure(entry.failure)}</Text>
+      <Text color={highlighted ? Color.PRIMARY_FG : Color.FG}>{name}</Text>
+      {!isNil(failure) ? (
+        <Text color={Color.DISABLED_FG}>{summarizeFailure(failure)}</Text>
       ) : null}
     </Button>
   );

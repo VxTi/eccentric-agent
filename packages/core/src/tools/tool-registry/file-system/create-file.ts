@@ -5,6 +5,7 @@ import {
   existsAsync,
   makeDiffMessagePart,
   toUnixLineEndings,
+  type FilePath,
 } from '@eccentric-agent/utils';
 import { mkdir, writeFile } from 'fs/promises';
 import { ConfigKey } from '../../../agent-base';
@@ -41,7 +42,7 @@ export const createFile = createTool({
     const override = overwrite ?? false;
     const autoApproved = agent.getConfigValue(ConfigKey.AUTO_APPROVE, false);
 
-    const alreadyExists = await existsAsync(filePath);
+    const alreadyExists = await existsAsync(filePath as FilePath);
     if (alreadyExists && !override && !autoApproved) {
       return Result.Error(
         `File already exists at ${filePath}. Pass overwrite: true to replace it.`

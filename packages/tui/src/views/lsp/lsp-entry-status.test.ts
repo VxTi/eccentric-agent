@@ -1,8 +1,10 @@
+import { LspServerStatus } from '@eccentric-agent/core';
+import { mockStatefulLspServer } from '@eccentric-agent/core/__testutils__';
 import { describe, expect, it } from 'vitest';
 import {
+  canActivate,
   LSP_STATUS_COLORS,
   LSP_STATUS_MARKERS,
-  canActivate,
 } from './lsp-entry-status';
 
 describe('LSP status markers', () => {
@@ -29,14 +31,32 @@ describe('LSP status colors', () => {
 
 describe('canActivate', () => {
   it('allows activation for inactive and failed servers', () => {
-    expect(canActivate({ name: 'ts', status: 'inactive' })).toBe(true);
-    expect(canActivate({ name: 'ts', status: 'failed', failure: 'boom' })).toBe(
-      true
-    );
+    expect(
+      canActivate(
+        mockStatefulLspServer({ name: 'ts', status: LspServerStatus.INACTIVE })
+      )
+    ).toBe(true);
+    expect(
+      canActivate(
+        mockStatefulLspServer({
+          name: 'ts',
+          status: LspServerStatus.FAILED,
+          failure: 'boom',
+        })
+      )
+    ).toBe(true);
   });
 
   it('rejects activation for active and starting servers', () => {
-    expect(canActivate({ name: 'ts', status: 'active' })).toBe(false);
-    expect(canActivate({ name: 'ts', status: 'starting' })).toBe(false);
+    expect(
+      canActivate(
+        mockStatefulLspServer({ name: 'ts', status: LspServerStatus.ACTIVE })
+      )
+    ).toBe(false);
+    expect(
+      canActivate(
+        mockStatefulLspServer({ name: 'ts', status: LspServerStatus.STARTING })
+      )
+    ).toBe(false);
   });
 });

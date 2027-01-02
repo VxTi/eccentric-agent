@@ -10,18 +10,18 @@ import type {
 import { Modality } from '../models/types';
 import {
   mockModelDefinition,
-  testAgent,
   executeTool,
   makeTestTool,
   mockToolContext,
   type TestToolOverrides,
+  mockAgent,
 } from '../__testutils__';
 import { type ToolSet } from 'ai';
 import { Result } from '@eccentric-agent/utils';
 import { MessageType, type ToolCallMessage } from '@eccentric-agent/utils';
+import type { SelectedInputOption } from '../events/events';
 import type { NonEmptyArray } from '@vxti/typed';
 import { EventName, eventOn, type AgentMessagePayload } from '../events';
-import type { SelectedInputOption } from '../events/events';
 import { makeToolSet, supportsRequiredModalities } from './core';
 import { type SomeTool, ToolSelectionOption } from './tool-definition';
 
@@ -49,9 +49,13 @@ vi.mock('../events/emitters/user-input', () => ({
   requestUserInput: requestUserInputMock,
 }));
 
-const agent = testAgent([Modality.TEXT, Modality.IMAGE]);
+const agent = mockAgent({
+  model: mockModelDefinition({ modalities: [(Modality.TEXT, Modality.IMAGE)] }),
+});
 
-const textOnlyAgent = testAgent([Modality.TEXT]);
+const textOnlyAgent = mockAgent({
+  model: mockModelDefinition({ modalities: [Modality.TEXT] }),
+});
 
 const loudTool = makeTestTool({
   internalName: 'loud_tool',
@@ -396,7 +400,11 @@ describe('makeToolSet modality gating', () => {
 
 describe('makeToolSet modality safety guard', () => {
   it('refuses to run an unmet tool that survived in a stale toolset', async () => {
-    const staleAgent = testAgent([Modality.TEXT, Modality.IMAGE]);
+    const staleAgent = mockAgent({
+      model: mockModelDefinition({
+        modalities: [(Modality.TEXT, Modality.IMAGE)],
+      }),
+    });
     const toolSet = buildToolSet([imageTool], staleAgent);
     // The model switches to a text-only model after the toolset was built.
     staleAgent.model = mockModelDefinition({ modalities: [Modality.TEXT] });
@@ -414,7 +422,11 @@ describe('makeToolSet modality safety guard', () => {
 
   it('blocks an unmet tool before prompting for approval', async () => {
     requestUserInputMock.mockReset();
-    const staleAgent = testAgent([Modality.TEXT, Modality.IMAGE]);
+    const staleAgent = mockAgent({
+      model: mockModelDefinition({
+        modalities: [(Modality.TEXT, Modality.IMAGE)],
+      }),
+    });
     const guardedApprovalTool = makeTestTool({
       ...approvalOverrides,
       internalName: 'guarded_approval_tool',
@@ -518,7 +530,11 @@ describe('makeTool toModelOutput', () => {
     const deniedSet = buildToolSet([approvalTool], agent);
     const approvalDenied = await executeTool(deniedSet, 'approval_tool');
 
-    const staleAgent = testAgent([Modality.TEXT, Modality.IMAGE]);
+    const staleAgent = mockAgent({
+      model: mockModelDefinition({
+        modalities: [(Modality.TEXT, Modality.IMAGE)],
+      }),
+    });
     const staleSet = buildToolSet([imageTool], staleAgent);
     staleAgent.model = mockModelDefinition({ modalities: [Modality.TEXT] });
     const staleGuard = await executeTool(staleSet, 'image_tool');

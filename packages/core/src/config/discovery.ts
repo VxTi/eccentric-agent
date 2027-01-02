@@ -5,8 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { ConfigScope } from './types';
 
-const DEFAULT_CONFIG_ROOT_DIR = '.agents';
-const ROOT_DIR_NAMES = [DEFAULT_CONFIG_ROOT_DIR, '.claude'];
+const DEFAULT_CONFIG_ROOT_DIRNAME = '.agents';
+
+export const MEMORY_FILE_NAME = 'MEMORY.md';
+export const LSP_FILE_NAME = 'lsp.json';
+
+const ROOT_DIR_NAMES = [DEFAULT_CONFIG_ROOT_DIRNAME, '.claude'];
 
 export type ScopedConfigPaths = Partial<Record<ConfigScope, FilePath>>;
 
@@ -19,11 +23,11 @@ export function getSkillsRootDirPaths(cwd: FilePath): ScopedConfigPaths {
 }
 
 export function getMemoryFilePaths(cwd: FilePath): ScopedConfigPaths {
-  return scopedConfigEntry(cwd, 'MEMORY.md');
+  return scopedConfigEntry(cwd, MEMORY_FILE_NAME);
 }
 
 export function getLspFilePaths(cwd: FilePath): ScopedConfigPaths {
-  return scopedConfigEntry(cwd, 'lsp.json');
+  return scopedConfigEntry(cwd, LSP_FILE_NAME);
 }
 
 // The load paths above only resolve entries that already exist; the save path
@@ -31,19 +35,19 @@ export function getLspFilePaths(cwd: FilePath): ScopedConfigPaths {
 export function getMemorySaveFilePath(
   cwd: FilePath,
   scope: ConfigScope = ConfigScope.PROJECT
-): string {
+): FilePath {
   const basePath = scope === ConfigScope.PROJECT ? cwd : os.homedir();
   const rootDir =
     resolveConfigRootDir(basePath) ??
-    path.join(basePath, DEFAULT_CONFIG_ROOT_DIR);
-  return path.join(rootDir, 'MEMORY.md');
+    path.join(basePath, DEFAULT_CONFIG_ROOT_DIRNAME);
+  return path.join(rootDir, MEMORY_FILE_NAME);
 }
 
 function scopedConfigEntry(
   cwd: FilePath,
   entryName: string
 ): ScopedConfigPaths {
-  const scopedEntry = (basePath: FilePath): string | undefined => {
+  const scopedEntry = (basePath: FilePath): FilePath | undefined => {
     const rootDir = resolveConfigRootDir(basePath);
     if (isNil(rootDir)) return;
 
@@ -54,6 +58,6 @@ function scopedConfigEntry(
   return { user: scopedEntry(os.homedir()), project: scopedEntry(cwd) };
 }
 
-function resolveConfigRootDir(basePath: string): string | undefined {
+function resolveConfigRootDir(basePath: string): FilePath | undefined {
   return ROOT_DIR_NAMES.map(name => path.join(basePath, name)).find(existsSync);
 }

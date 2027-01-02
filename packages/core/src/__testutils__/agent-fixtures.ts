@@ -1,3 +1,4 @@
+import type { FilePath } from '@eccentric-agent/utils';
 import type {
   LanguageModelResponseMetadata,
   ModelMessage,
@@ -6,7 +7,6 @@ import type {
 } from 'ai';
 import { AgentInstance, type AgentInstanceProps } from '../agent-instance';
 import { Agent } from '../agent';
-import { AbstractAgent } from '../agent-base';
 import { SessionLogger } from '../logger';
 import { Modality, type ModelDefinition } from '../models/types';
 import { Session } from '../session';
@@ -40,7 +40,7 @@ export function mockStream(parts: TextStreamPart<ToolSet>[]): never {
 }
 
 export function createAgent(cwd: string = '/tmp/eccentric-test'): Agent {
-  return new Agent({ session: new Session({}), cwd });
+  return new Agent({ session: new Session({}), cwd: cwd as FilePath });
 }
 
 /** MockAgent subclasses Agent, so it satisfies the agent contract directly:
@@ -129,21 +129,4 @@ export function mockModelDefinition(
     modalities: [Modality.TEXT],
     ...updates,
   };
-}
-
-/** Subclass is required because `AbstractAgent`'s constructor is protected. */
-export class FixtureAgent extends AbstractAgent {
-  constructor(modalities: [Modality, ...Modality[]]) {
-    super({
-      cwd: '/tmp/eccentric-agent-tests',
-      session: new Session({}),
-    });
-    this.model = mockModelDefinition({ modalities });
-  }
-}
-
-export function testAgent(
-  modalities: [Modality, ...Modality[]] = [Modality.TEXT]
-): AbstractAgent {
-  return new FixtureAgent(modalities);
 }

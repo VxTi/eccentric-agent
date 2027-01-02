@@ -15,8 +15,11 @@ import {
 import { compact } from 'lodash-es';
 import fs from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { CONSTANT_SYSTEM_PROMPT, DEFAULT_SYSTEM_PROMPT } from './constants';
-import { isJetbrainsHostEditor } from '@eccentric-agent/utils';
+import {
+  CONSTANT_SYSTEM_PROMPT,
+  FALLBACK_SYSTEM_PROMPT_PERSONA,
+} from './constants';
+import { type FilePath, isJetbrainsHostEditor } from '@eccentric-agent/utils';
 import { discoverLspServers, isServerAvailable } from './lsp';
 
 function constructOperatingGuide(lspAvailable: boolean): string {
@@ -30,9 +33,10 @@ function constructOperatingGuide(lspAvailable: boolean): string {
 
 Spend a tool call only when it yields information you do not already have.
 
-- Start working as soon as the context suffices. If the request plus attached excerpts, referenced files,
-  and prior tool results already tell you what to do, act on them — do not re-verify known facts with
-  extra reads or searches. Research only what is genuinely missing.
+- A question is answered, not implemented: only a message that requests a change starts
+  implementation, and only once the request plus attached excerpts, referenced files, and
+  prior tool results tell you what to do. When they do, act on them — do not re-verify
+  known facts with extra reads or searches. Research only what is genuinely missing.
 - Reuse context first. If a file's content, a path, or a search result already appears in this
   conversation, do NOT read, find, or search for it again — answer from what is in front of you.
 - Batch independent calls. When several reads, searches, or fetches do not depend on one
@@ -42,7 +46,10 @@ Spend a tool call only when it yields information you do not already have.
   as parallel calls.
 - Pick the narrowest tool for the job. Each tool's description states what it is for, what it
   is NOT for, and when to prefer it over alternatives — follow that instead of reaching for
-  the first tool that could work.${lspSteer}`;
+  the first tool that could work.
+- Verify changes at their scope. After a scoped edit, check only that the change introduced
+  no errors — run the tests covering the files you touched — and treat
+  failures outside the change as pre-existing, not yours to chase.${lspSteer}`;
 }
 
 const ATTACHED_EXCERPTS_GUIDE = `# Attached file excerpts
@@ -70,7 +77,7 @@ interface StaticPromptProps {
   mcpServers: MCP[];
   skills: StatefulAgentSkill[];
   memories?: readonly Memory[];
-  cwd: string;
+  cwd: FilePath;
   gitIgnore: Set<string>;
 }
 
@@ -91,12 +98,12 @@ export async function constructSystemPrompt({
   skills,
   memories,
 }: StaticPromptProps): Promise<string> {
-  const systemPrompt = await loadAgentFile({ cwd, ignored: gitIgnore });
-  const mcpServerNames = await describeMcpServers(mcpServers);
+  const persona = await loadAgentFile({ cwd, ignored: gitIgnore });
+  const mcpServersNotice = await describeMcpServers(mcpServers);
   const lspAvailable = await isLspAvailable(cwd);
 
   return compact([
-    systemPrompt,
+    persona,
     CONSTANT_SYSTEM_PROMPT,
     'Some important information:',
     `- The working dir is '${cwd}'.`,
@@ -108,7 +115,7 @@ export async function constructSystemPrompt({
     constructSkillsSystemPromptFragment(skills),
     constructAlwaysIncludedSkillsFragment(skills),
     constructMemoriesFragment(memories ?? []),
-    `The following MCP servers are available:\n${mcpServerNames}\nUse 'list_mcp_tools' to discover tools (no 'toolName' → name+description list; with a specific 'toolName' → that tool's full input/output schema). Fetch a tool's schema once per session; once it is in this conversation, invoke the tool directly via 'call_mcp_tool' — never re-discover a known tool.`,
+    mcpServersNotice,
   ]).join('\n\n');
 }
 
@@ -161,9 +168,9 @@ function hasMcpServer(mcpServers: MCP[], name: string): boolean {
  * Whether the `Code` tool has any language server it could drive, so the LSP
  * steer only appears when at least one server is configured and resolvable.
  */
-async function isLspAvailable(cwd: string): Promise<boolean> {
+async function isLspAvailable(cwd: FilePath): Promise<boolean> {
   const { servers } = await discoverLspServers(cwd);
-  return servers.some(server => isServerAvailable(server.definition, cwd));
+  return servers.values().some(server => isServerAvailable(server, cwd));
 }
 
 async function describeMcpServers(mcpServers: MCP[]): Promise<string> {
@@ -175,7 +182,9 @@ async function describeMcpServers(mcpServers: MCP[]): Promise<string> {
         .join('\n')}`;
     })
   );
-  return descriptions.join('\n');
+  const content = descriptions.join('\n');
+
+  return `The following MCP servers are available:\n${content}\nUse 'list_mcp_tools' to discover tools (no 'toolName' → name+description list; with a specific 'toolName' → that tool's full input/output schema). Fetch a tool's schema once per session; once it is in this conversation, invoke the tool directly via 'call_mcp_tool' — never re-discover a known tool.`;
 }
 
 function constructMemoriesFragment(
@@ -289,7 +298,7 @@ async function loadAgentFile({
       !isIgnoredPath(entry, ignored) &&
       isSupportedAgentFile(entry, supportedFileNames)
   );
-  if (isNil(agentFile)) return DEFAULT_SYSTEM_PROMPT;
+  if (isNil(agentFile)) return FALLBACK_SYSTEM_PROMPT_PERSONA;
 
   // readdir reports paths relative to `cwd`; reading must resolve against the same
   // base, not the process cwd, which differs under embedded hosts (ACP, IDEs).

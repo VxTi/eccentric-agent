@@ -3,6 +3,7 @@ import {
   type FilePath,
   type Message,
   MessageType,
+  mockFilePath,
 } from '@eccentric-agent/utils';
 import { isNotNil } from '@vxti/typed';
 import { Agent } from '../agent';
@@ -73,7 +74,7 @@ export interface MockSubagent {
 export interface MockAgentProps extends Partial<IAgent> {
   /** Supplied by the harness merge with the factory props. */
   signal?: AbortSignal;
-  cwd?: string;
+  cwd?: FilePath;
   sessionId?: SessionId;
   /** Adopted by the mock's session, mirroring the factory contract: tearing
    *  the session down aborts the signal the agent was built with. */
@@ -171,7 +172,7 @@ export class MockAgent extends Agent {
 
   public constructor({
     signal,
-    cwd = '',
+    cwd = mockFilePath(''),
     sessionId,
     lifetimeController,
     script = [],

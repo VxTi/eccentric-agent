@@ -1,9 +1,20 @@
+import {
+  type Diagnostic,
+  type LspServer,
+  type LspServerName,
+  LspServerStatus,
+} from './types';
 import { isNil, isNotNil } from '@vxti/typed';
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { z } from 'zod';
-import { optional, type Optional, Result } from '@eccentric-agent/utils';
+import * as z from 'zod';
+import {
+  type AsyncResult,
+  optional,
+  type Optional,
+  Result,
+} from '@eccentric-agent/utils';
 import {
   configurationParamsSchema,
   diagnosticSchema,
@@ -14,12 +25,14 @@ import {
   notificationSchema,
   requestMessageSchema,
   responseSchema,
+  serverCapabilitiesSchema,
   serverRequestMessageSchema,
+  type LspServerCapability,
   type LspMethod,
   type LspRequestParams,
   type LspRequestResult,
+  type ServerCapabilities,
 } from './models';
-import type { Diagnostic, LspServerDefinition } from './types';
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const SHUTDOWN_TIMEOUT_MS = 2_000;
@@ -39,6 +52,12 @@ export const jsonRpcMessageSchema = z.looseObject({
 
 export type JsonRpcMessage = z.infer<typeof jsonRpcMessageSchema>;
 
+// `initialize` results are validated only as `z.unknown()`; this narrows just
+// the capabilities property so the best-effort parse below has something to read.
+const initializeResultSchema = z.looseObject({
+  capabilities: z.optional(z.unknown()),
+});
+
 export function encodeLspMessage(message: JsonRpcMessage): Buffer {
   const body = Buffer.from(JSON.stringify(message), 'utf8');
   const header = Buffer.from(
@@ -51,19 +70,19 @@ export function encodeLspMessage(message: JsonRpcMessage): Buffer {
 export class LspFrameDecoder {
   private _buffer: Buffer = Buffer.alloc(0);
 
-  public push(chunk: Buffer): unknown[] {
+  public decode(chunk: Buffer): unknown[] {
     this._buffer = Buffer.concat([this._buffer, chunk]);
 
     const messages: unknown[] = [];
     for (;;) {
-      const message = this._nextMessage();
+      const message = this.consumeNextMessage();
       if (isNil(message)) break;
       messages.push(message);
     }
     return messages;
   }
 
-  private _nextMessage(): unknown {
+  private consumeNextMessage(): unknown {
     const headerEnd = this._buffer.indexOf(HEADER_SEPARATOR);
     if (headerEnd < 0) return undefined;
 
@@ -88,8 +107,7 @@ function parseContentLength(header: string): number | undefined {
 }
 
 interface PendingRequest {
-  resolve: (value: unknown) => void;
-  reject: (reason: unknown) => void;
+  resolver: PromiseWithResolvers<unknown>;
 }
 
 export function isMethodNotFound(err: unknown): boolean {
@@ -119,45 +137,62 @@ interface TrackedDocument {
 }
 
 export class LanguageServer {
-  public readonly name: string;
+  public readonly name: LspServerName;
 
-  private readonly _child: ChildProcessWithoutNullStreams;
-  private readonly _decoder = new LspFrameDecoder();
+  private readonly _process: ChildProcessWithoutNullStreams;
+  private readonly _frameDecoder = new LspFrameDecoder();
   private readonly _pending = new Map<number, PendingRequest>();
   private readonly _documents = new Map<string, TrackedDocument>();
   private readonly _diagnostics = new Map<string, Diagnostic[]>();
   private readonly _onFailure?: (err: Error) => void;
-  private _status: 'active' | 'failed' = 'active';
+  private _status: LspServerStatus = LspServerStatus.ACTIVE;
   private _nextId = 1;
+  private _capabilities: ServerCapabilities = {};
 
   public constructor(
-    name: string,
-    child: ChildProcessWithoutNullStreams,
+    name: LspServerName,
+    process: ChildProcessWithoutNullStreams,
     signal: AbortSignal,
     onFailure?: (err: Error) => void
   ) {
     this.name = name;
-    this._child = child;
+    this._process = process;
     this._onFailure = onFailure;
 
-    child.stdout.on('data', (chunk: Buffer) => this._onData(chunk));
+    process.stdout.on('data', (chunk: Buffer) => this.processPayload(chunk));
     // Drain stderr so a chatty server cannot fill the ~64KB pipe buffer and deadlock.
-    child.stderr.on('data', () => {});
+    process.stderr.on('data', () => {});
     // A write racing the server's death would emit an unhandled EPIPE that crashes the host.
-    child.stdin.on('error', err => this._fail(err));
-    child.on('error', err => this._fail(err));
-    child.on('exit', () =>
-      this._fail(new Error(`Language server "${name}" exited`))
+    process.stdin.on('error', err => this.handleLspFailure(err));
+    process.on('error', err => this.handleLspFailure(err));
+    process.on('exit', () =>
+      this.handleLspFailure(new Error(`Language server "${name}" exited`))
     );
     signal.addEventListener(
       'abort',
-      () => this._fail(new Error(`Language server "${name}" was aborted`)),
+      () =>
+        this.handleLspFailure(
+          new Error(`Language server "${name}" was aborted`)
+        ),
       { once: true }
     );
   }
 
-  public get status(): 'active' | 'failed' {
+  public get status(): LspServerStatus {
     return this._status;
+  }
+
+  public get capabilities(): ServerCapabilities {
+    return this._capabilities;
+  }
+
+  // textDocumentSync 0 means None per the LSP spec, hence the > 0 for numbers.
+  public hasCapability(name: LspServerCapability): boolean {
+    const value = this._capabilities[name];
+    if (isNil(value)) return false;
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'number') return value > 0;
+    return true;
   }
 
   public async request<M extends LspMethod>(
@@ -166,10 +201,11 @@ export class LanguageServer {
     signal?: AbortSignal
   ): Promise<LspRequestResult<M>> {
     const id = this._nextId++;
-    const response = new Promise<unknown>((resolve, reject) => {
-      this._pending.set(id, { resolve, reject });
-    });
-    this._send({ jsonrpc: '2.0', id, method, params });
+
+    const resolver = Promise.withResolvers<unknown>();
+    this._pending.set(id, { resolver });
+
+    this.sendMessage({ jsonrpc: '2.0', id, method, params });
 
     const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
     const expiry = new Promise<never>((_, reject) => {
@@ -193,12 +229,12 @@ export class LanguageServer {
       );
     });
 
-    response.catch(() => {});
+    resolver.promise.catch(() => {});
     expiry.catch(() => {});
     aborted.catch(() => {});
 
     try {
-      const raw = await Promise.race([response, expiry, aborted]);
+      const raw = await Promise.race([resolver.promise, expiry, aborted]);
       const resultSchema: z.ZodType<unknown> = lspMethodSchemas[method].result;
       const parsed = resultSchema.safeParse(raw);
       if (!parsed.success) {
@@ -213,7 +249,7 @@ export class LanguageServer {
   }
 
   public notify(method: string, params: unknown): void {
-    this._send({ jsonrpc: '2.0', method, params });
+    this.sendMessage({ jsonrpc: '2.0', method, params });
   }
 
   public syncDocument(uri: string, languageId: string, text: string): void {
@@ -260,8 +296,8 @@ export class LanguageServer {
   public async close(): Promise<void> {
     try {
       await this._gracefulShutdown();
-      if (isNil(this._child.exitCode) && isNil(this._child.signalCode)) {
-        this._child.kill('SIGTERM');
+      if (isNil(this._process.exitCode) && isNil(this._process.signalCode)) {
+        this._process.kill('SIGTERM');
       }
       await this._waitForExit();
     } catch {
@@ -270,7 +306,7 @@ export class LanguageServer {
   }
 
   private async _gracefulShutdown(): Promise<void> {
-    if (isNotNil(this._child.exitCode) || isNotNil(this._child.signalCode))
+    if (isNotNil(this._process.exitCode) || isNotNil(this._process.signalCode))
       return;
 
     try {
@@ -287,7 +323,7 @@ export class LanguageServer {
 
   private _waitForExit(): Promise<void> {
     return new Promise(resolve => {
-      const child = this._child;
+      const child = this._process;
       if (child.exitCode !== null || child.signalCode !== null)
         return resolve();
 
@@ -300,12 +336,12 @@ export class LanguageServer {
     });
   }
 
-  private _onData(chunk: Buffer): void {
+  private processPayload(payload: Buffer): void {
     let messages: unknown[];
     try {
-      messages = this._decoder.push(chunk);
+      messages = this._frameDecoder.decode(payload);
     } catch (err) {
-      this._fail(err);
+      this.handleLspFailure(err);
       return;
     }
     messages.forEach(message => this._onMessage(message));
@@ -314,7 +350,7 @@ export class LanguageServer {
   private _onMessage(message: unknown): void {
     const serverRequest = serverRequestMessageSchema.safeParse(message);
     if (serverRequest.success) {
-      this._onServerRequest(
+      this.handleServerRequest(
         serverRequest.data.id,
         serverRequest.data.method,
         serverRequest.data.params
@@ -324,7 +360,7 @@ export class LanguageServer {
 
     const requestId = requestMessageSchema.safeParse(message);
     if (!requestId.success) {
-      this._onNotification(message);
+      this.handleNotification(message);
       return;
     }
 
@@ -335,7 +371,7 @@ export class LanguageServer {
 
     const response = responseSchema.safeParse(message);
     if (!response.success) {
-      pending.reject(
+      pending.resolver.reject(
         new Error(`Language server "${this.name}" sent a malformed response`)
       );
       return;
@@ -343,7 +379,7 @@ export class LanguageServer {
 
     if (response.data.error) {
       const { code, message: errorMessage } = response.data.error;
-      pending.reject(
+      pending.resolver.reject(
         new LspRequestError(
           code,
           `Language server "${this.name}" request failed (code ${code}): ${errorMessage}`
@@ -352,14 +388,18 @@ export class LanguageServer {
       return;
     }
 
-    pending.resolve(response.data.result);
+    pending.resolver.resolve(response.data.result);
   }
 
-  private _onServerRequest(id: number, method: string, params: unknown): void {
+  private handleServerRequest(
+    id: number,
+    method: string,
+    params: unknown
+  ): void {
     switch (method) {
       case 'workspace/configuration': {
         const config = configurationParamsSchema.safeParse(params);
-        this._send({
+        this.sendMessage({
           jsonrpc: '2.0',
           id,
           result: config.success
@@ -371,10 +411,10 @@ export class LanguageServer {
       case 'client/registerCapability':
       case 'client/unregisterCapability':
       case 'window/workDoneProgress/create':
-        this._send({ jsonrpc: '2.0', id, result: null });
+        this.sendMessage({ jsonrpc: '2.0', id, result: null });
         return;
       case 'workspace/applyEdit':
-        this._send({
+        this.sendMessage({
           jsonrpc: '2.0',
           id,
           result: {
@@ -384,7 +424,7 @@ export class LanguageServer {
         });
         return;
       default:
-        this._send({
+        this.sendMessage({
           jsonrpc: '2.0',
           id,
           error: {
@@ -395,7 +435,7 @@ export class LanguageServer {
     }
   }
 
-  private _onNotification(message: unknown): void {
+  private handleNotification(message: unknown): void {
     const notification = notificationSchema.safeParse(message);
     if (!notification.success) return;
     if (notification.data.method !== 'textDocument/publishDiagnostics') return;
@@ -408,16 +448,16 @@ export class LanguageServer {
     );
   }
 
-  private _send(message: JsonRpcMessage): void {
-    this._child.stdin.write(encodeLspMessage(message));
+  private sendMessage(message: JsonRpcMessage): void {
+    this._process.stdin.write(encodeLspMessage(message));
   }
 
-  private _fail(err: unknown): void {
-    if (this._status === 'failed') return;
+  private handleLspFailure(err: unknown): void {
+    if (this._status === LspServerStatus.FAILED) return;
 
-    this._status = 'failed';
+    this._status = LspServerStatus.FAILED;
     const failure = err instanceof Error ? err : new Error(String(err));
-    this._pending.forEach(pending => pending.reject(failure));
+    this._pending.forEach(pending => pending.resolver.reject(failure));
     this._pending.clear();
     this._onFailure?.(failure);
   }
@@ -425,11 +465,11 @@ export class LanguageServer {
   // eslint-disable-next-line max-params -- mirrors the constructor signature (name, child, signal, onFailure)
   static async start(
     name: string,
-    definition: LspServerDefinition,
+    definition: LspServer,
     cwd: string,
     signal: AbortSignal,
     onFailure?: (err: Error) => void
-  ): Promise<Result<LanguageServer, unknown>> {
+  ): AsyncResult<LanguageServer, unknown> {
     if (signal.aborted) {
       return Result.Error(
         new Error(`Language server "${name}" activation was aborted`)
@@ -443,7 +483,7 @@ export class LanguageServer {
     const server = new LanguageServer(name, child, signal, onFailure);
 
     try {
-      await server.request(
+      const result: unknown = await server.request(
         'initialize',
         {
           processId: process.pid,
@@ -456,6 +496,16 @@ export class LanguageServer {
         },
         signal
       );
+
+      // Capabilities are advisory: a malformed result must not abort activation.
+      const initializeResult = initializeResultSchema.safeParse(result);
+      const capabilities = serverCapabilitiesSchema.safeParse(
+        initializeResult.success
+          ? initializeResult.data.capabilities
+          : undefined
+      );
+      server._capabilities = capabilities.success ? capabilities.data : {};
+
       server.notify('initialized', {});
       return Result.Ok(server);
     } catch (err: unknown) {

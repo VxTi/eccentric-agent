@@ -1,24 +1,37 @@
-import os from 'node:os';
+import { TEST_CWD, TEST_HOME_CWD } from '@eccentric-agent/utils';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
-
+import { LSP_FILE_NAME } from '../config/discovery';
 import { discoverLspServers, resolveCommandPath } from './discovery';
+import { type LspServerConfig } from './models';
 
-const testCwd = '/project';
-const projectLspPath = path.join(testCwd, '.agents', 'lsp.json');
-const userHome = os.homedir();
-const userLspPath = path.join(userHome, '.agents', 'lsp.json');
-const claudeLspPath = path.join(testCwd, '.claude', 'lsp.json');
+vi.mock('node:os', async importOriginal => ({
+  ...(await importOriginal<typeof import('node:os')>()),
+  default: {
+    homedir: () => TEST_HOME_CWD,
+  },
+}));
+
+const projectLspPath = path.join(TEST_CWD, '.agents', LSP_FILE_NAME);
+const userLspPath = path.join(TEST_HOME_CWD, '.agents', LSP_FILE_NAME);
+const claudeLspPath = path.join(TEST_CWD, '.claude', LSP_FILE_NAME);
 
 beforeEach(() => {
   resetMockFs();
 });
 
-function writeLspConfig(filePath: string, servers: unknown): void {
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+function writeLspConfig(
+  filePath: string,
+  servers: Partial<Record<string, LspServerConfig>>
+): void {
   mockFs.directories.add(path.dirname(filePath));
   mockFs.files.set(filePath, JSON.stringify({ languageServers: servers }));
 }
@@ -29,16 +42,12 @@ describe('discoverLspServers', () => {
       gopls: { command: 'gopls', args: ['serve'] },
     });
 
-    const result = await discoverLspServers(testCwd);
+    const result = await discoverLspServers(TEST_CWD);
 
-    expect(result.servers).toContainEqual({
+    expect(result.servers.get('gopls')).toEqual({
       name: 'gopls',
-      definition: {
-        name: 'gopls',
-        command: 'gopls',
-        args: ['serve'],
-        sourcePath: projectLspPath,
-      },
+      command: 'gopls',
+      args: ['serve'],
       sourcePath: projectLspPath,
     });
     expect(result.failures).toEqual([]);
@@ -54,49 +63,39 @@ describe('discoverLspServers', () => {
       typescript: { command: 'project-tsserver', args: ['--stdio'] },
     });
 
-    const result = await discoverLspServers(testCwd);
-    const typescript = result.servers.find(
-      server => server.name === 'typescript'
-    );
+    const result = await discoverLspServers(TEST_CWD);
+    const typescript = result.servers.get('typescript');
 
     expect(typescript).toEqual({
       name: 'typescript',
-      definition: {
-        name: 'typescript',
-        command: 'project-tsserver',
-        args: ['--stdio'],
-        sourcePath: projectLspPath,
-      },
+      command: 'project-tsserver',
+      args: ['--stdio'],
       sourcePath: projectLspPath,
     });
-    expect(result.servers).toContainEqual(
-      expect.objectContaining({ name: 'pyright' })
-    );
+    expect(result.servers.has('pyright')).toBe(true);
   });
 
   it('falls back to .claude when .agents is missing', async () => {
     writeLspConfig(claudeLspPath, { gopls: { command: 'gopls' } });
 
-    const result = await discoverLspServers(testCwd);
+    const result = await discoverLspServers(TEST_CWD);
 
-    expect(
-      result.servers.find(server => server.name === 'gopls')?.sourcePath
-    ).toBe(claudeLspPath);
+    expect(result.servers.get('gopls')?.sourcePath).toBe(claudeLspPath);
   });
 
   it('returns no failures or disabled entries when no config file exists', async () => {
-    const result = await discoverLspServers(testCwd);
+    const result = await discoverLspServers(TEST_CWD);
 
     expect(result.failures).toEqual([]);
     expect(result.disabled).toEqual([]);
-    expect(result.servers.map(server => server.name)).toEqual(['typescript']);
+    expect(result.servers.size).toBe(0);
   });
 
   it('collects a failure entry for invalid JSON', async () => {
     mockFs.directories.add(path.dirname(projectLspPath));
     mockFs.files.set(projectLspPath, 'not json');
 
-    const result = await discoverLspServers(testCwd);
+    const result = await discoverLspServers(TEST_CWD);
 
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]).toMatchObject({
@@ -107,38 +106,18 @@ describe('discoverLspServers', () => {
 
   it('collects a failure entry for a server entry failing validation', async () => {
     writeLspConfig(projectLspPath, {
-      broken: { args: ['--stdio'] },
+      broken: { args: ['--stdio'] } as never,
       healthy: { command: 'gopls' },
     });
 
-    const result = await discoverLspServers(testCwd);
+    const result = await discoverLspServers(TEST_CWD);
 
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]).toMatchObject({
       name: 'broken',
       sourcePath: projectLspPath,
     });
-    expect(result.servers.map(server => server.name)).toEqual([
-      'healthy',
-      'typescript',
-    ]);
-  });
-
-  it('includes the built-in typescript server when unconfigured', async () => {
-    writeLspConfig(projectLspPath, { gopls: { command: 'gopls' } });
-
-    const result = await discoverLspServers(testCwd);
-
-    expect(result.servers).toContainEqual({
-      name: 'typescript',
-      definition: {
-        name: 'typescript',
-        command: 'typescript-language-server',
-        args: ['--stdio'],
-        sourcePath: 'builtin',
-      },
-      sourcePath: 'builtin',
-    });
+    expect(result.servers.keys().toArray()).toEqual(['healthy']);
   });
 
   it('lets a config entry override the built-in typescript server', async () => {
@@ -146,13 +125,10 @@ describe('discoverLspServers', () => {
       typescript: { command: 'custom-tsserver', args: ['--stdio'] },
     });
 
-    const result = await discoverLspServers(testCwd);
-    const typescriptServers = result.servers.filter(
-      server => server.name === 'typescript'
-    );
+    const result = await discoverLspServers(TEST_CWD);
+    const typescriptServer = result.servers.get('typescript');
 
-    expect(typescriptServers).toHaveLength(1);
-    expect(typescriptServers[0]?.definition).toMatchObject({
+    expect(typescriptServer).toMatchObject({
       command: 'custom-tsserver',
       sourcePath: projectLspPath,
     });
@@ -163,27 +139,27 @@ describe('discoverLspServers', () => {
       typescript: { command: 'typescript-language-server', disabled: true },
     });
 
-    const result = await discoverLspServers(testCwd);
+    const result = await discoverLspServers(TEST_CWD);
 
     expect(result.disabled).toEqual([
       { name: 'typescript', sourcePath: projectLspPath },
     ]);
-    expect(result.servers).toEqual([]);
+    expect(result.servers.size).toBe(0);
   });
 });
 
 describe('resolveCommandPath', () => {
   it('resolves a binary in the cwd node_modules/.bin', () => {
-    const binPath = path.join(testCwd, 'node_modules', '.bin', 'tsserver');
-    mockFs.directories.add(path.join(testCwd, 'node_modules', '.bin'));
+    const binPath = path.join(TEST_CWD, 'node_modules', '.bin', 'tsserver');
+    mockFs.directories.add(path.join(TEST_CWD, 'node_modules', '.bin'));
     mockFs.files.set(binPath, '');
 
-    expect(resolveCommandPath('tsserver', testCwd)).toBe(binPath);
+    expect(resolveCommandPath('tsserver', TEST_CWD)).toBe(binPath);
   });
 
   it('walks up parent directories looking for node_modules/.bin', () => {
-    const nestedCwd = path.join(testCwd, 'packages', 'app');
-    const binPath = path.join(testCwd, 'node_modules', '.bin', 'tsserver');
+    const nestedCwd = path.join(TEST_CWD, 'packages', 'app');
+    const binPath = path.join(TEST_CWD, 'node_modules', '.bin', 'tsserver');
     mockFs.directories.add(binPath.slice(0, binPath.lastIndexOf('/')));
     mockFs.files.set(binPath, '');
 
@@ -191,34 +167,25 @@ describe('resolveCommandPath', () => {
   });
 
   it('falls back to directories on the PATH env var', () => {
-    const originalPath = process.env.PATH;
-    process.env.PATH = '/mock-tools';
-    try {
-      mockFs.files.set('/mock-tools/gopls', '');
+    vi.stubEnv('PATH', '/mock-tools');
+    mockFs.files.set('/mock-tools/gopls', '');
 
-      expect(resolveCommandPath('gopls', testCwd)).toBe(
-        path.join('/mock-tools', 'gopls')
-      );
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    expect(resolveCommandPath('gopls', TEST_CWD)).toBe(
+      path.join('/mock-tools', 'gopls')
+    );
   });
 
   it('counts an absolute command that exists on disk', () => {
     mockFs.files.set('/opt/bin/gopls', '');
 
-    expect(resolveCommandPath('/opt/bin/gopls', testCwd)).toBe(
+    expect(resolveCommandPath('/opt/bin/gopls', TEST_CWD)).toBe(
       '/opt/bin/gopls'
     );
   });
 
   it('returns undefined when the command cannot be resolved', () => {
-    const originalPath = process.env.PATH;
-    process.env.PATH = '/mock-tools';
-    try {
-      expect(resolveCommandPath('missing-server', testCwd)).toBeUndefined();
-    } finally {
-      process.env.PATH = originalPath;
-    }
+    vi.stubEnv('PATH', '/mock-tools');
+
+    expect(resolveCommandPath('missing-server', TEST_CWD)).toBeUndefined();
   });
 });

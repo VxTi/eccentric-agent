@@ -57,7 +57,7 @@ interface LineSpan {
   end: number;
 }
 
-export type FileSnippet = string & {};
+export type FileSpan = string & {};
 
 const INDEXED_FILE_CACHE_LIMIT = 256;
 type CacheKey = string;
@@ -75,7 +75,9 @@ export function extractMentionedPaths(input: string): FilePath[] {
     const mentionToken = match[1];
     if (isNil(mentionToken)) continue;
 
-    const mention = mentionToken.replace(TRAILING_PUNCTUATION_PATTERN, '');
+    const mention = <FilePath>(
+      mentionToken.replace(TRAILING_PUNCTUATION_PATTERN, '')
+    );
     if (mention.length === 0 || seen.has(mention)) continue;
 
     seen.add(mention);
@@ -89,7 +91,7 @@ export async function retrieveFileExcerpts(
   paths: FilePath[],
   query: string,
   cwd: string
-): Promise<Nullable<FileSnippet>> {
+): Promise<Nullable<FileSpan>> {
   const uniquePaths = Array.from(new Set(paths));
   const queryWithoutMentions = queryWithoutMentionTokens(query, uniquePaths);
   const searchQuery = appendBasenameBoostTerms(

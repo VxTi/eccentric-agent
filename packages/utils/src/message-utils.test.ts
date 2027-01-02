@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { FilePath } from './fs';
 import {
   type Message,
   MessagePartType,
@@ -336,16 +337,20 @@ describe('makeDiffMessagePartFromRows', () => {
 
 describe('attachedFilesNote', () => {
   it('lists unique attached files by name only', () => {
-    expect(attachedFilesNote(['notes.md', 'src/index.ts'])).toContain(
-      'notes.md, index.ts'
-    );
-    expect(attachedFilesNote(['notes.md', 'src/index.ts'])).not.toContain(
-      'src/index.ts'
-    );
+    expect(
+      attachedFilesNote(['notes.md', 'src/index.ts'] as FilePath[])
+    ).toContain('notes.md, index.ts');
+    expect(
+      attachedFilesNote(['notes.md', 'src/index.ts'] as FilePath[])
+    ).not.toContain('src/index.ts');
   });
 
   it('mentions a file listed more than once by its base-dir path only', () => {
-    const note = attachedFilesNote(['src/a.ts', 'src/a.ts', 'notes.md']);
+    const note = attachedFilesNote([
+      'src/a.ts',
+      'src/a.ts',
+      'notes.md',
+    ] as FilePath[]);
     expect(note).toContain('src, notes.md');
     expect(note).not.toContain('a.ts');
     expect(note).not.toContain('src, src');

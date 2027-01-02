@@ -1,25 +1,26 @@
 import type { ModelMessage, ToolSet } from 'ai';
-import type {
-  DisposableFn,
-  EmittableMessage,
-  Message,
-  Optional,
-} from '@eccentric-agent/utils';
+import type { ModelDefinition } from './models';
+import type { StreamMessageDelta } from './stream-blocks';
 import {
+  type Abortable,
+  createAbortable,
+  type DisposableFn,
+  type EmittableMessage,
+  type Message,
+  type Optional,
   BitSet,
   SignalEmitter,
   filterOptionalValues,
   optional,
+  type FilePath,
 } from '@eccentric-agent/utils';
 import { type MaybePromise, isEmptyArray, isNil, isNotNil } from '@vxti/typed';
 import { type ILogger, SessionLogger } from './logger';
-import type { ModelDefinition } from './models';
 import {
   type Session,
   type SessionEventEmitter,
   createSessionEventEmitter,
 } from './session';
-import type { StreamMessageDelta } from './stream-blocks';
 import { ChannelRegistry, type ReasoningText } from './events';
 import { TaskList } from './tasks';
 import { ContextCompactor } from './context-compaction';
@@ -139,7 +140,7 @@ export interface AgentEventSink {
 
 export interface IAgent {
   readonly session: Session;
-  readonly cwd: string;
+  readonly cwd: FilePath;
   readonly context: ContextStore;
   readonly memory: AgentMemory;
   readonly taskList: TaskList;
@@ -177,7 +178,7 @@ export interface IAgent {
 }
 
 export interface AbstractAgentProps {
-  cwd: string;
+  cwd: FilePath;
   session: Session;
   systemPrompt?: string;
   toolset?: ToolSet;
@@ -209,7 +210,7 @@ export abstract class AbstractAgent
   protected readonly _contextCompactor = new ContextCompactor();
 
   protected _toolset?: ToolSet;
-  protected _requestController?: AbortController;
+  protected _requestController: Abortable;
   protected _status: BitSet<StatusFlag> = new BitSet<StatusFlag>(
     StatusFlag.NONE
   );
@@ -218,7 +219,7 @@ export abstract class AbstractAgent
   public readonly eventEmitter: SessionEventEmitter;
   public readonly logger: ILogger;
   public readonly session: Session;
-  public readonly cwd: string;
+  public readonly cwd: FilePath;
 
   protected constructor({
     cwd,
@@ -236,6 +237,7 @@ export abstract class AbstractAgent
       eventEmitter ?? createSessionEventEmitter(this.session.id);
     this.logger = logger ?? new SessionLogger(this.session.id);
 
+    this._requestController = createAbortable();
     this._memory = new AgentMemory(cwd);
     this._systemPrompt = systemPrompt;
     this._taskList = new TaskList();
@@ -577,7 +579,7 @@ export abstract class AbstractAgent
    * discarded and the agent returns to idle, ready for the next message.
    */
   public interrupt(): void {
-    this._requestController?.abort();
+    this._requestController.abort();
     this.status.clear(StatusFlag.STREAMING);
   }
 }

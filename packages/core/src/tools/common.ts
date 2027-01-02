@@ -6,10 +6,11 @@ import type {
   SuccessResult,
   ToolCallMessage,
   ErrorResult,
+  AsyncOptional,
 } from '@eccentric-agent/utils';
 import type { IAgent } from '../agent-base';
 import type { Channel, SelectedInputOption, UserInputRequest } from '../events';
-import type { LanguageServer } from '../lsp';
+import type { LanguageServer, LspServerName } from '../lsp';
 import type { McpServerConfig } from '../mcp';
 import type { SessionId } from '../session';
 
@@ -111,6 +112,7 @@ export interface ToolHostContext {
   readonly mcpServers: readonly McpToolServer[];
   getActiveLspServer(name: string): Optional<LanguageServer>;
   activateLspServer(name: string): Promise<void>;
+  resolveLspServer(filePath: string): AsyncOptional<LspServerName>;
   requestInput<T>(
     request: InputRequest<T>,
     options: ToolInputOptions

@@ -1,7 +1,7 @@
 import type { ToolSet } from 'ai';
 import * as z from 'zod';
 import { type Modality } from '../models/types';
-import { Result, optional } from '@eccentric-agent/utils';
+import { Result, optional, type FilePath } from '@eccentric-agent/utils';
 import {
   ChannelRegistry,
   type Channel,
@@ -90,7 +90,7 @@ export function makeTestTool(overrides: TestToolOverrides = {}): SomeTool {
 
 const MOCK_TOOL_CHANNEL_ID = 'mock-tool-channel';
 
-const MOCK_AGENT_CWD = '/tmp/eccentric-agent-tests';
+const MOCK_AGENT_CWD = '/tmp/eccentric-agent-tests' as FilePath;
 
 /** Tool host context bound to the given session, overridable per test. */
 export function mockToolHostContext(
@@ -103,6 +103,7 @@ export function mockToolHostContext(
     mcpServers: [],
     getActiveLspServer: () => optional<LanguageServer>(),
     activateLspServer: () => Promise.resolve(),
+    resolveLspServer: () => Promise.resolve(optional<string>()),
     requestInput: () =>
       Promise.reject(new Error('requestInput is not mocked for this test')),
     ...updates,

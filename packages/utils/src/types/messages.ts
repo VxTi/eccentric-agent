@@ -1,4 +1,5 @@
 import type { SideBySideDiff } from '../diff-utils';
+import type { FilePath } from '../fs';
 import type { MakeOptional } from './common';
 
 export type ToolInternalId = string & {};
@@ -37,7 +38,7 @@ interface ILoadable {
 
 export interface UserMessage extends IMessage {
   type: MessageType.USER;
-  attachedFiles?: string[];
+  attachedFiles?: FilePath[];
 }
 
 export interface AssistantMessage extends IMessage {

@@ -9,10 +9,10 @@ import {
 import { isString } from 'lodash-es';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { extname, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as z from 'zod';
-import { Result } from '@eccentric-agent/utils';
+import { Result, abbreviatePath, type FilePath } from '@eccentric-agent/utils';
 import {
   type codeActionSchema,
   type completionItemSchema,
@@ -26,9 +26,9 @@ import {
   type markupContentSchema,
   type signatureHelpSchema,
   type symbolInformationSchema,
-  TYPESCRIPT_SERVER_NAME,
   type Diagnostic,
   type DocumentSymbol,
+  getLanguageIdFromPath,
   type LanguageServer,
 } from '../../lsp';
 import { createTool } from '../tool-definition';
@@ -55,9 +55,10 @@ export const lsp = createTool({
     " server's formatting edits and writes the file. Prefer this over reading an" +
     ' entire file whenever you need to know what a symbol is, where it is defined' +
     ' or used, or whether the file compiles — one targeted query answers that' +
-    ' without scanning the whole file. TypeScript/JavaScript only — it' +
-    ' auto-activates the TypeScript language server on first use; other languages' +
-    ' have no language server here and return no code intelligence. Line and' +
+    ' without scanning the whole file. It resolves the matching language server' +
+    ' for the file (configured language servers plus the built-in TypeScript' +
+    ' server) and auto-activates it on first use; files whose language has no' +
+    ' language server return an error. Line and' +
     ' character positions are 1-based.',
 
   get inputSchema() {
@@ -72,20 +73,26 @@ export const lsp = createTool({
     const absolutePath = isAbsolute(filePath)
       ? filePath
       : join(agent.cwd, filePath);
+    const displayFilePath = displayPath(absolutePath, agent.cwd);
 
-    let server = host.getActiveLspServer(TYPESCRIPT_SERVER_NAME);
+    const serverName = await host.resolveLspServer(absolutePath);
+    if (!serverName.hasValue()) {
+      return Result.Error(
+        `No language server available for ${getLanguageIdFromPath(absolutePath)} files`
+      );
+    }
+    const name = serverName.value();
+    let server = host.getActiveLspServer(name);
     if (!server.hasValue()) {
       try {
-        await host.activateLspServer(TYPESCRIPT_SERVER_NAME);
-        server = host.getActiveLspServer(TYPESCRIPT_SERVER_NAME);
+        await host.activateLspServer(name);
+        server = host.getActiveLspServer(name);
       } catch (err) {
         return Result.Error(makeErrorMessage(err));
       }
     }
     if (!server.hasValue()) {
-      return Result.Error(
-        'Language server "typescript" could not be activated'
-      );
+      return Result.Error(`Language server "${name}" could not be activated`);
     }
     const languageServer: LanguageServer = server.value();
 
@@ -116,7 +123,7 @@ export const lsp = createTool({
             { textDocument: { uri }, position },
             signal
           );
-          return outputResult(action, absolutePath, formatHover(result));
+          return makeToolOutput(action, displayFilePath, formatHover(result));
         }
 
         case LspAction.DEFINITION:
@@ -128,9 +135,9 @@ export const lsp = createTool({
             { textDocument: { uri }, position },
             signal
           );
-          return outputResult(
+          return makeToolOutput(
             action,
-            absolutePath,
+            displayFilePath,
             formatLocations(result, agent.cwd)
           );
         }
@@ -145,9 +152,9 @@ export const lsp = createTool({
             },
             signal
           );
-          return outputResult(
+          return makeToolOutput(
             action,
-            absolutePath,
+            displayFilePath,
             formatLocations(result, agent.cwd)
           );
         }
@@ -158,7 +165,11 @@ export const lsp = createTool({
             { textDocument: { uri }, position },
             signal
           );
-          return outputResult(action, absolutePath, formatCompletions(result));
+          return makeToolOutput(
+            action,
+            displayFilePath,
+            formatCompletions(result)
+          );
         }
 
         case LspAction.SIGNATURE_HELP: {
@@ -167,9 +178,9 @@ export const lsp = createTool({
             { textDocument: { uri }, position },
             signal
           );
-          return outputResult(
+          return makeToolOutput(
             action,
-            absolutePath,
+            displayFilePath,
             formatSignatureHelp(result)
           );
         }
@@ -180,7 +191,7 @@ export const lsp = createTool({
             { textDocument: { uri } },
             signal
           );
-          return outputResult(action, absolutePath, formatSymbols(result));
+          return makeToolOutput(action, displayFilePath, formatSymbols(result));
         }
 
         case LspAction.DIAGNOSTICS: {
@@ -189,17 +200,19 @@ export const lsp = createTool({
             pulled ?? (await languageServer.waitForDiagnostics(uri));
 
           if (isEmptyArray(diagnostics)) {
-            return outputResult(
+            return makeToolOutput(
               action,
-              absolutePath,
+              displayFilePath,
               'No diagnostics reported.'
             );
           }
 
           const output = diagnostics
-            .map(d => `${severityTag(d)}${formatDiagnostic(d, absolutePath)}`)
+            .map(
+              d => `${severityTag(d)}${formatDiagnostic(d, displayFilePath)}`
+            )
             .join('\n');
-          return outputResult(action, absolutePath, output);
+          return makeToolOutput(action, displayFilePath, output);
         }
 
         case LspAction.RENAME: {
@@ -217,7 +230,7 @@ export const lsp = createTool({
           }
 
           const output = applyWorkspaceEditToFiles(edit, agent.cwd);
-          return outputResult(action, absolutePath, output);
+          return makeToolOutput(action, displayFilePath, output);
         }
 
         case LspAction.FORMAT: {
@@ -234,7 +247,11 @@ export const lsp = createTool({
           );
           const textEdits = edits ?? [];
           if (isEmptyArray(textEdits)) {
-            return outputResult(action, absolutePath, 'Already formatted.');
+            return makeToolOutput(
+              action,
+              displayFilePath,
+              'Already formatted.'
+            );
           }
 
           await writeFile(
@@ -242,12 +259,12 @@ export const lsp = createTool({
             applyTextEdits(text, textEdits),
             'utf8'
           );
-          return outputResult(
+          return makeToolOutput(
             action,
-            absolutePath,
+            displayFilePath,
             `Formatted ${textEdits.length} edit${
               textEdits.length === 1 ? '' : 's'
-            } in ${absolutePath}`
+            } in ${displayFilePath}`
           );
         }
 
@@ -264,9 +281,9 @@ export const lsp = createTool({
           const actions = result ?? [];
 
           if (isNil(input.actionIndex)) {
-            return outputResult(
+            return makeToolOutput(
               action,
-              absolutePath,
+              displayFilePath,
               formatCodeActions(actions)
             );
           }
@@ -277,7 +294,7 @@ export const lsp = createTool({
             agent.cwd
           );
           if (applied.ok) {
-            return outputResult(action, absolutePath, applied.data);
+            return makeToolOutput(action, displayFilePath, applied.data);
           }
           return applied;
         }
@@ -466,24 +483,6 @@ export function toLspPosition(
   return { line: line - 1, character: character - 1 };
 }
 
-/** The LSP `languageId` a file path maps to. */
-export function getLanguageIdFromPath(filePath: string): string {
-  switch (extname(filePath).toLowerCase()) {
-    case '.ts':
-      return 'typescript';
-    case '.tsx':
-      return 'typescriptreact';
-    case '.js':
-    case '.mjs':
-    case '.cjs':
-      return 'javascript';
-    case '.jsx':
-      return 'javascriptreact';
-    default:
-      return 'plaintext';
-  }
-}
-
 /** A `file://` URI for an absolute file path, percent-encoding special characters. */
 export function fileUri(filePath: string): string {
   return pathToFileURL(filePath).href;
@@ -524,15 +523,15 @@ function hoverPartToText(part: MarkupContent | MarkedString): string {
 
 /**
  * Normalizes a definition or references result — a `Location`, a `Location[]`,
- * a `LocationLink[]`, or null — into a deduplicated list of `path:line:col`
- * rows with absolute paths and 1-based positions.
+ * a `LocationLink[]`, or null — into a deduplicated list of abbreviated
+ * `path:line:col` rows with 1-based positions.
  */
-export function formatLocations(result: LocationResult, cwd: string): string {
+export function formatLocations(result: LocationResult, cwd: FilePath): string {
   const labels: string[] = [];
   const seen = new Set<string>();
 
   for (const { uri, range } of locationEntries(result)) {
-    const label = `${locationPath(uri, cwd)}:${range.start.line + 1}:${range.start.character + 1}`;
+    const label = `${displayPath(locationPath(uri, cwd), cwd)}:${range.start.line + 1}:${range.start.character + 1}`;
     if (seen.has(label)) continue;
     seen.add(label);
     labels.push(label);
@@ -566,11 +565,16 @@ function toLocationEntry(entry: Location | LocationLink): LocationEntry {
 }
 
 /** A location URI as an absolute filesystem path, anchored at `cwd` if needed. */
-export function locationPath(uri: string, cwd: string): string {
+export function locationPath(uri: string, cwd: FilePath): FilePath {
   const withoutScheme = uri.startsWith('file://')
     ? uri.slice('file://'.length)
     : uri;
   return isAbsolute(withoutScheme) ? withoutScheme : join(cwd, withoutScheme);
+}
+
+/** An absolute path in abbreviated display form: `<project>/…` or `~/…`. */
+function displayPath(filePath: FilePath, projectRoot: FilePath): string {
+  return abbreviatePath(filePath, projectRoot);
 }
 
 /**
@@ -698,7 +702,7 @@ export function formatCodeActions(actions: readonly CodeAction[]): string {
 function applyCodeAction(
   actions: readonly CodeAction[],
   actionIndex: number,
-  cwd: string
+  cwd: FilePath
 ): Result<string> {
   const action = actions[actionIndex];
   if (isNil(action)) {
@@ -719,34 +723,34 @@ function applyCodeAction(
   return Result.Error(`Code action "${title}" has no edits to apply`);
 }
 
-/** Applies a `WorkspaceEdit` to disk and summarizes it relative to `cwd`. */
-function applyWorkspaceEditToFiles(edit: WorkspaceEdit, cwd: string): string {
+/** Applies a `WorkspaceEdit` to disk and summarizes it with abbreviated paths. */
+function applyWorkspaceEditToFiles(edit: WorkspaceEdit, cwd: FilePath): string {
   const applied = applyWorkspaceEdit(edit, readTextAt(cwd), writeTextAt(cwd));
   return formatAppliedEdits(applied, cwd);
 }
 
-function formatAppliedEdits(applied: AppliedEdit[], cwd: string): string {
+function formatAppliedEdits(applied: AppliedEdit[], cwd: FilePath): string {
   if (isEmptyArray(applied)) return 'No changes to apply.';
 
   return applied
     .map(
       ({ uri, editCount }) =>
-        `${locationPath(uri, cwd)}: ${editCount} edit${
+        `${displayPath(locationPath(uri, cwd), cwd)}: ${editCount} edit${
           editCount === 1 ? '' : 's'
         }`
     )
     .join('\n');
 }
 
-function readTextAt(cwd: string): (uri: string) => string {
+function readTextAt(cwd: FilePath): (uri: string) => string {
   return uri => readFileSync(locationPath(uri, cwd), 'utf8');
 }
 
-function writeTextAt(cwd: string): (uri: string, text: string) => void {
+function writeTextAt(cwd: FilePath): (uri: string, text: string) => void {
   return (uri, text) => writeFileSync(locationPath(uri, cwd), text, 'utf8');
 }
 
-function outputResult(action: LspAction, filePath: string, output: string) {
+function makeToolOutput(action: LspAction, filePath: string, output: string) {
   return Result.Ok({
     data: { output },
     context: { action, filePath },

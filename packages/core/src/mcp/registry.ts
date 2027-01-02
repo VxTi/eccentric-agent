@@ -1,7 +1,7 @@
 import type { SessionEventEmitter } from '../session/session-event-emitter';
 import type { DisabledMcpConfig, McpInitFailure } from './discovery';
 import type { McpServerConfig } from './models';
-import { getErrorMessage } from '@eccentric-agent/utils';
+import { type FilePath, getErrorMessage } from '@eccentric-agent/utils';
 import { loadMcpConfig, MCP } from './mcp';
 
 /** An MCP server handed to a single agent instance, e.g. by an ACP client in
@@ -10,8 +10,7 @@ export interface SessionMcpServer {
   name: string;
   config: McpServerConfig;
 }
-
-const SESSION_SOURCE = 'session';
+const SESSION_SOURCE = 'session' as FilePath; // Doesn't originate from any path - it's provided by the session
 
 export class McpRegistry {
   private readonly _servers = new Set<MCP>();
@@ -44,7 +43,7 @@ export class McpRegistry {
    * empty failure list (prior servers are kept, matching existing behavior).
    */
   public async initialize(props: {
-    cwd: string;
+    cwd: FilePath;
     signal: AbortSignal;
     eventEmitter: SessionEventEmitter;
     extraServers?: SessionMcpServer[];

@@ -1,3 +1,5 @@
+import { mockFilePath, TEST_CWD } from '@eccentric-agent/utils';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventName, eventOn, type AgentMessagePayload } from '../events';
 // Deep import: this file is part of a vi.mock module graph, so it must not
@@ -47,8 +49,6 @@ import { discoverMcpConfigs, type DisabledMcpConfig } from './discovery';
 import { type McpServerConfig, McpUrlTransport } from './models';
 import { connectClient, loadMcpConfig, MCP } from './mcp';
 
-const testCwd = '/project';
-
 function mockDiscoveredServers(
   servers: Record<string, McpServerConfig>,
   disabled: DisabledMcpConfig[] = []
@@ -57,7 +57,7 @@ function mockDiscoveredServers(
     configs: Object.entries(servers).map(([name, config]) => ({
       name,
       config,
-      sourcePath: `${testCwd}/.agents/mcp.json`,
+      sourcePath: path.resolve(TEST_CWD, '.agents', 'mcp.json'),
     })),
     failures: [],
     disabled,
@@ -99,17 +99,18 @@ describe('loadMcpConfig', () => {
       .mockResolvedValue(undefined);
 
     const { servers, failures } = await loadMcpConfig(
-      testCwd,
+      TEST_CWD,
       new AbortController().signal
     );
+    const expectedPath = `${TEST_CWD}/.agents/mcp.json`;
 
     expect(servers.map(server => server.params.name)).toEqual(['weather']);
-    expect(servers[0]!.params.sourcePath).toBe(`${testCwd}/.agents/mcp.json`);
+    expect(servers[0]!.params.sourcePath).toBe(expectedPath);
     expect(failures).toEqual([
       {
         name: 'broken',
         reason: 'connect failed',
-        sourcePath: `${testCwd}/.agents/mcp.json`,
+        sourcePath: expectedPath,
       },
     ]);
   });
@@ -124,7 +125,7 @@ describe('loadMcpConfig', () => {
     connectMock.mockResolvedValue(undefined);
 
     const { servers } = await loadMcpConfig(
-      testCwd,
+      TEST_CWD,
       new AbortController().signal
     );
 
@@ -135,8 +136,14 @@ describe('loadMcpConfig', () => {
 
   it('passes through the disabled list from discovery unchanged', async () => {
     const disabled: DisabledMcpConfig[] = [
-      { name: 'jetbrains', sourcePath: `${testCwd}/.agents/mcp.json` },
-      { name: 'figma', sourcePath: `${testCwd}/.agents/mcp.json` },
+      {
+        name: 'jetbrains',
+        sourcePath: path.join(TEST_CWD, '.agents', 'mcp.json'),
+      },
+      {
+        name: 'figma',
+        sourcePath: path.join(TEST_CWD, '.agents', 'mcp.json'),
+      },
     ];
     mockDiscoveredServers(
       {
@@ -150,7 +157,7 @@ describe('loadMcpConfig', () => {
     connectMock.mockResolvedValue(undefined);
 
     const { disabled: passed } = await loadMcpConfig(
-      testCwd,
+      TEST_CWD,
       new AbortController().signal
     );
 
@@ -215,7 +222,7 @@ describe('MCP.close', () => {
     const mcp = new MCP({
       config: { url: 'https://example.com', transport: McpUrlTransport.HTTP },
       name: 'weather',
-      sourcePath: `${testCwd}/.agents/mcp.json`,
+      sourcePath: mockFilePath(`${TEST_CWD}/.agents/mcp.json`),
       client: { close: clientClose } as unknown as Client,
       transport: { close: transportClose } as unknown as Transport,
     });
@@ -231,7 +238,7 @@ describe('MCP.close', () => {
     const mcp = new MCP({
       config: { url: 'https://example.com', transport: McpUrlTransport.HTTP },
       name: 'weather',
-      sourcePath: `${testCwd}/.agents/mcp.json`,
+      sourcePath: mockFilePath(`${TEST_CWD}/.agents/mcp.json`),
       client: { close: clientClose } as unknown as Client,
       transport: {
         close: vi.fn().mockRejectedValue(new Error('transport close failed')),

@@ -37,7 +37,7 @@ import {
   shouldGenerateConversationSummary,
 } from './context-compaction';
 import type { StepUsage } from './events';
-import { type FileSnippet, retrieveFileExcerpts } from './rag/file-retrieval';
+import { type FileSpan, retrieveFileExcerpts } from './rag/file-retrieval';
 import { aggregateStreamDelta, type StreamMessageDelta } from './stream-blocks';
 
 const STREAMING_LINES_PER_SECOND = 10;
@@ -73,7 +73,7 @@ export class Agent extends AbstractAgent {
     this.setConfigValue(ConfigKey.IGNORED_FILES, gitIgnore);
     this.session.lifetimeController.signal.addEventListener(
       'abort',
-      () => this._requestController?.abort(),
+      () => this._requestController.abort(),
       { once: true }
     );
   }
@@ -156,7 +156,7 @@ export class Agent extends AbstractAgent {
   private async retrieveExcerpts(
     message: string,
     referencedFiles: FilePath[]
-  ): Promise<Nullable<FileSnippet>> {
+  ): Promise<Nullable<FileSpan>> {
     return await retrieveFileExcerpts(referencedFiles, message, this.cwd).catch(
       (err: unknown) => {
         this.emitMessageEvent({
@@ -177,8 +177,7 @@ export class Agent extends AbstractAgent {
     const { message, messageId, referencedFiles } = props;
     // Created before the loading flag flips so a `cancel()` racing in right
     // after the status change still finds a controller to abort.
-    const requestController = new AbortController();
-    this._requestController = requestController;
+    this._requestController.reset();
     this.status.update({
       set: [StatusFlag.STREAMING],
       clear: [StatusFlag.ERROR_STREAMING],
@@ -209,7 +208,7 @@ export class Agent extends AbstractAgent {
     try {
       const result = streamText({
         allowSystemInMessages: true,
-        abortSignal: requestController.signal,
+        abortSignal: this._requestController.signal,
         model: this.model.id,
         experimental_transform: TRANSFORM_STREAM,
         messages: [
@@ -236,7 +235,7 @@ export class Agent extends AbstractAgent {
         onStepStart: () => {},
         stopWhen: isLoopFinished(),
         onError: ({ error }) => {
-          if (requestController.signal.aborted) return;
+          if (this._requestController.isAborted()) return;
 
           this.emitMessageEvent({
             type: MessageType.ASSISTANT,
@@ -249,7 +248,7 @@ export class Agent extends AbstractAgent {
 
       // Interrupted: finished steps are committed so a resumed turn continues
       // from their tool results; text that was still streaming is discarded.
-      if (requestController.signal.aborted) {
+      if (this._requestController.isAborted()) {
         this.finishInterruptedTurn(finishedStepMessages);
         return;
       }
@@ -263,7 +262,7 @@ export class Agent extends AbstractAgent {
       // `onStepEnd`, which fires for every step including the last one.
       await this.compactContextIfOverloaded(
         finalStep.usage,
-        requestController.signal
+        this._requestController.signal
       );
 
       // deferred; do not await
@@ -274,7 +273,7 @@ export class Agent extends AbstractAgent {
         set: [StatusFlag.ERROR_STREAMING],
       });
 
-      if (requestController.signal.aborted) {
+      if (this._requestController.isAborted()) {
         this.finishInterruptedTurn(finishedStepMessages);
         return;
       }
@@ -286,7 +285,7 @@ export class Agent extends AbstractAgent {
       });
       return;
     } finally {
-      this._requestController = undefined;
+      this._requestController.reset();
       this.status.clear(StatusFlag.STREAMING);
     }
   }
@@ -471,7 +470,7 @@ export class Agent extends AbstractAgent {
     } catch (err) {
       stopReasoning();
       // An interrupted turn is not an error; `processRequest` reports it.
-      if (this._requestController?.signal.aborted) return;
+      if (this._requestController.isAborted()) return;
       this.emitMessageEvent({
         type: MessageType.GENERIC,
         failure: true,

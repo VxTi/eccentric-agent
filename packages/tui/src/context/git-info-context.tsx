@@ -1,4 +1,5 @@
 import {
+  type FilePath,
   getCurrentBranch,
   getGitInfo,
   type GitInfo,
@@ -29,7 +30,7 @@ export function GitInfoProvider({
   cwd,
 }: {
   children: ReactNode;
-  cwd: string;
+  cwd: FilePath;
 }): ReactNode {
   const [state, setState] = useState<GitInfoContextInstance>({
     loading: true,

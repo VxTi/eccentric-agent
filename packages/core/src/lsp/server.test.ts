@@ -10,6 +10,9 @@ import {
   LspFrameDecoder,
   type JsonRpcMessage,
 } from './server';
+import { scheduler } from 'node:timers/promises';
+import { LspServerCapability } from './models';
+import { LspServerStatus } from './types';
 
 const { spawnMock } = vi.hoisted(() => ({ spawnMock: vi.fn() }));
 
@@ -42,7 +45,32 @@ function parseJsonRpcMessage(message: unknown): JsonRpcMessage {
 
 function decodeAll(chunks: Buffer[]): JsonRpcMessage[] {
   const decoder = new LspFrameDecoder();
-  return chunks.flatMap(chunk => decoder.push(chunk)).map(parseJsonRpcMessage);
+  return chunks
+    .flatMap(chunk => decoder.decode(chunk))
+    .map(parseJsonRpcMessage);
+}
+
+function createServer(
+  name = 'typescript',
+  onFailure?: (err: Error) => void,
+  signal = new AbortController().signal
+) {
+  const child = mockChildProcess();
+  const server = new LanguageServer(name, child, signal, onFailure);
+  return { child, server };
+}
+
+function respond(child: MockChildProcess, message: JsonRpcMessage): void {
+  child.stdout.emit('data', frame(JSON.stringify(message)));
+}
+
+function respondRaw(child: MockChildProcess, body: unknown): void {
+  child.stdout.emit('data', frame(JSON.stringify(body)));
+}
+
+function sentMessages(child: MockChildProcess): JsonRpcMessage[] {
+  const frames = child.stdin.write.mock.calls.map(call => call[0]);
+  return decodeAll(frames);
 }
 
 describe('encodeLspMessage', () => {
@@ -100,8 +128,8 @@ describe('LspFrameDecoder', () => {
     const frame = encodeLspMessage(initializeMessage);
     const decoder = new LspFrameDecoder();
 
-    expect(decoder.push(frame.subarray(0, 5))).toEqual([]);
-    expect(decoder.push(frame.subarray(5))).toEqual([initializeMessage]);
+    expect(decoder.decode(frame.subarray(0, 5))).toEqual([]);
+    expect(decoder.decode(frame.subarray(5))).toEqual([initializeMessage]);
   });
 
   it('buffers a partial body until the declared length arrives', () => {
@@ -109,8 +137,8 @@ describe('LspFrameDecoder', () => {
     const headerLength = frame.toString('utf8').indexOf('\r\n\r\n') + 4;
     const decoder = new LspFrameDecoder();
 
-    expect(decoder.push(frame.subarray(0, headerLength))).toEqual([]);
-    expect(decoder.push(frame.subarray(headerLength))).toEqual([
+    expect(decoder.decode(frame.subarray(0, headerLength))).toEqual([]);
+    expect(decoder.decode(frame.subarray(headerLength))).toEqual([
       initializeMessage,
     ]);
   });
@@ -122,9 +150,9 @@ describe('LspFrameDecoder', () => {
     const frame = encodeLspMessage(first);
     const splitAt = frame.length - 4;
 
-    expect(decoder.push(frame.subarray(0, splitAt))).toEqual([]);
+    expect(decoder.decode(frame.subarray(0, splitAt))).toEqual([]);
     expect(
-      decoder.push(
+      decoder.decode(
         Buffer.concat([frame.subarray(splitAt), encodeLspMessage(second)])
       )
     ).toEqual([first, second]);
@@ -133,38 +161,9 @@ describe('LspFrameDecoder', () => {
   it('returns the parsed JSON body of a frame as-is', () => {
     const decoder = new LspFrameDecoder();
 
-    expect(decoder.push(frame('{"nope":true}'))).toEqual([{ nope: true }]);
+    expect(decoder.decode(frame('{"nope":true}'))).toEqual([{ nope: true }]);
   });
 });
-
-function createServer(
-  name = 'typescript',
-  onFailure?: (err: Error) => void,
-  signal = new AbortController().signal
-) {
-  const child = mockChildProcess();
-  const server = new LanguageServer(name, child, signal, onFailure);
-  return { child, server };
-}
-
-function respond(child: MockChildProcess, message: JsonRpcMessage): void {
-  child.stdout.emit('data', frame(JSON.stringify(message)));
-}
-
-function respondRaw(child: MockChildProcess, body: unknown): void {
-  child.stdout.emit('data', frame(JSON.stringify(body)));
-}
-
-function flushAsync(): Promise<void> {
-  return new Promise(resolve => {
-    setImmediate(resolve);
-  });
-}
-
-function sentMessages(child: MockChildProcess): JsonRpcMessage[] {
-  const frames = child.stdin.write.mock.calls.map(call => call[0]);
-  return decodeAll(frames);
-}
 
 describe('LanguageServer', () => {
   it('resolves request with the result field of the response', async () => {
@@ -296,7 +295,7 @@ describe('LanguageServer', () => {
 
     respondRaw(child, { nope: true });
 
-    expect(server.status).toBe('active');
+    expect(server.status).toBe(LspServerStatus.ACTIVE);
   });
 
   it('caches publishDiagnostics notifications per uri', () => {
@@ -413,7 +412,7 @@ describe('LanguageServer server-to-client requests', () => {
     expect(sentMessages(child)).toEqual([
       { jsonrpc: '2.0', id: 7, result: [null, null] },
     ]);
-    expect(server.status).toBe('active');
+    expect(server.status).toBe(LspServerStatus.ACTIVE);
   });
 
   it('answers workspace/configuration with an empty array when items are missing', () => {
@@ -466,7 +465,7 @@ describe('LanguageServer server-to-client requests', () => {
         },
       },
     ]);
-    expect(server.status).toBe('active');
+    expect(server.status).toBe(LspServerStatus.ACTIVE);
   });
 
   it('rejects unknown server requests with METHOD_NOT_FOUND', () => {
@@ -531,7 +530,7 @@ describe('LanguageServer lifecycle', () => {
     child.emit('exit');
 
     await expect(pending).rejects.toThrow(/exited/);
-    expect(server.status).toBe('failed');
+    expect(server.status).toBe(LspServerStatus.FAILED);
     expect(onFailure).toHaveBeenCalledTimes(1);
   });
 
@@ -544,7 +543,7 @@ describe('LanguageServer lifecycle', () => {
     child.emit('error', new Error('spawn gone'));
 
     await expect(pending).rejects.toThrow('spawn gone');
-    expect(server.status).toBe('failed');
+    expect(server.status).toBe(LspServerStatus.FAILED);
     expect(onFailure).toHaveBeenCalledTimes(1);
   });
 
@@ -558,7 +557,7 @@ describe('LanguageServer lifecycle', () => {
     controller.abort();
 
     await expect(pending).rejects.toThrow(/aborted/);
-    expect(server.status).toBe('failed');
+    expect(server.status).toBe(LspServerStatus.FAILED);
     expect(onFailure).toHaveBeenCalledTimes(1);
   });
 
@@ -570,7 +569,7 @@ describe('LanguageServer lifecycle', () => {
     child.stdin.emit('error', new Error('write EPIPE'));
 
     await expect(pending).rejects.toThrow(/EPIPE/);
-    expect(server.status).toBe('failed');
+    expect(server.status).toBe(LspServerStatus.FAILED);
   });
 
   it('fails only once when exit, error, and stdin error all fire', async () => {
@@ -584,7 +583,7 @@ describe('LanguageServer lifecycle', () => {
     child.stdin.emit('error', new Error('write EPIPE'));
 
     await expect(pending).rejects.toThrow(/exited/);
-    expect(server.status).toBe('failed');
+    expect(server.status).toBe(LspServerStatus.FAILED);
     expect(onFailure).toHaveBeenCalledTimes(1);
   });
 
@@ -593,7 +592,7 @@ describe('LanguageServer lifecycle', () => {
 
     const closing = server.close();
     respond(child, { jsonrpc: '2.0', id: 1, result: null });
-    await flushAsync();
+    await scheduler.yield();
     child.emit('exit');
 
     await expect(closing).resolves.toBeUndefined();
@@ -610,7 +609,7 @@ describe('LanguageServer lifecycle', () => {
 
     const closing = server.close();
     respond(child, { jsonrpc: '2.0', id: 1, result: null });
-    await flushAsync();
+    await scheduler.yield();
     child.emit('exit');
 
     await expect(closing).resolves.toBeUndefined();
@@ -714,5 +713,137 @@ describe('LanguageServer.start', () => {
       },
       rootUri: 'file:///project',
     });
+  });
+
+  it('treats an explicitly false capability as unsupported', async () => {
+    const child = mockChildProcess();
+    spawnMock.mockReturnValue(child);
+
+    try {
+      const pending = LanguageServer.start(
+        'typescript',
+        {
+          name: 'typescript',
+          command: 'typescript-language-server',
+          args: ['--stdio'],
+          sourcePath: 'builtin',
+        },
+        '/tmp/cwd',
+        new AbortController().signal
+      );
+      respond(child, {
+        jsonrpc: '2.0',
+        id: 1,
+        result: { capabilities: { hoverProvider: false } },
+      });
+
+      const result = await pending;
+      expect.assert(result.ok);
+      const server = result.data;
+
+      expect(server.hasCapability(LspServerCapability.HOVER_PROVIDER)).toBe(
+        false
+      );
+    } finally {
+      spawnMock.mockReset();
+    }
+  });
+
+  it('captures the server capabilities advertised by the initialize result', async () => {
+    const child = mockChildProcess();
+    spawnMock.mockReturnValue(child);
+
+    try {
+      const pending = LanguageServer.start(
+        'typescript',
+        {
+          name: 'typescript',
+          command: 'typescript-language-server',
+          args: ['--stdio'],
+          sourcePath: 'builtin',
+        },
+        '/tmp/cwd',
+        new AbortController().signal
+      );
+      respond(child, {
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          capabilities: {
+            hoverProvider: true,
+            textDocumentSync: 2,
+            renameProvider: { prepareProvider: true },
+          },
+        },
+      });
+
+      const result = await pending;
+      expect.assert(result.ok);
+      const server = result.data;
+
+      expect(server.hasCapability(LspServerCapability.HOVER_PROVIDER)).toBe(
+        true
+      );
+      expect(server.hasCapability(LspServerCapability.TEXT_DOCUMENT_SYNC)).toBe(
+        true
+      );
+      expect(server.hasCapability(LspServerCapability.RENAME_PROVIDER)).toBe(
+        true
+      );
+      expect(server.hasCapability(LspServerCapability.REFERENCE_PROVIDER)).toBe(
+        false
+      );
+    } finally {
+      spawnMock.mockReset();
+    }
+  });
+
+  it('reports no capabilities when the initialize result advertises none', async () => {
+    const child = mockChildProcess();
+    spawnMock.mockReturnValue(child);
+
+    try {
+      const pending = LanguageServer.start(
+        'typescript',
+        {
+          name: 'typescript',
+          command: 'typescript-language-server',
+          args: ['--stdio'],
+          sourcePath: 'builtin',
+        },
+        '/tmp/cwd',
+        new AbortController().signal
+      );
+      respond(child, {
+        jsonrpc: '2.0',
+        id: 1,
+        result: { capabilities: {} },
+      });
+
+      const result = await pending;
+      expect.assert(result.ok);
+      const server = result.data;
+
+      expect(server.hasCapability(LspServerCapability.HOVER_PROVIDER)).toBe(
+        false
+      );
+      expect(server.hasCapability(LspServerCapability.TEXT_DOCUMENT_SYNC)).toBe(
+        false
+      );
+      expect(server.hasCapability(LspServerCapability.RENAME_PROVIDER)).toBe(
+        false
+      );
+    } finally {
+      spawnMock.mockReset();
+    }
+  });
+
+  it('starts with empty capabilities and reports no capability before initialization', () => {
+    const { server } = createServer();
+
+    expect(server.capabilities).toEqual({});
+    expect(server.hasCapability(LspServerCapability.HOVER_PROVIDER)).toBe(
+      false
+    );
   });
 });

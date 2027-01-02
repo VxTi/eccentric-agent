@@ -24,16 +24,17 @@ export function getPlatform(): Platform {
 
 export function getApplicationDataRoot(): FilePath {
   const platform = getPlatform();
+  const home = os.homedir();
   switch (platform) {
     case Platform.DARWIN:
-      return path.join(os.homedir(), 'Library', 'Application Support');
+      return path.posix.join(home, 'Library', 'Application Support');
     case Platform.WINDOWS:
-      return (
-        process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming')
+      return path.win32.resolve(
+        process.env.APPDATA ?? path.win32.join(home, 'AppData', 'Roaming')
       );
     case Platform.LINUX:
-      return (
-        process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local', 'share')
+      return path.posix.resolve(
+        process.env.XDG_DATA_HOME ?? path.posix.join(home, '.local', 'share')
       );
     case Platform.UNKNOWN:
       throw new Error('Unsupported platform');

@@ -25,20 +25,18 @@ export function optional<T>(value?: T): Optional<T> {
   };
 }
 
-export function wrapOptional<T>(fn: () => T | undefined): Optional<T> {
-  return optional(fn());
+export function wrapOptional<T>(
+  fn: () => T | undefined
+): Optional<UnwrappedOptional<T>> {
+  return optional(unwrapOptional(fn()));
 }
 
 // Does not reject ; merely returns `undefined` if promise rejects
 export async function wrapOptionalAsync<T>(
   fn: () => Promise<T | undefined>
 ): AsyncOptional<UnwrappedOptional<T>> {
-  try {
-    const result: T | undefined = await fn();
-    return optional(unwrapOptional(result));
-  } catch {
-    return optional();
-  }
+  const result: T | undefined = await fn();
+  return optional(unwrapOptional(result));
 }
 
 export function filterOptionalValues<T>(

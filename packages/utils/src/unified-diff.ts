@@ -4,13 +4,14 @@ import {
   type DiffChange,
   type SideBySideDiff,
 } from './diff-utils';
+import type { FilePath } from './fs';
 
 export interface UnifiedDiffRows {
   /**
    * The path after `b/` in the `+++` header, or — for deletions, whose `+++`
    * header is `/dev/null` — the path after `a/` in the `---` header.
    */
-  filePath: string;
+  filePath: FilePath;
   rows: SideBySideDiff[];
   /**
    * Highest 1-based line number each side carries (0 when a side is absent).
@@ -206,7 +207,10 @@ function isChangeMarker(marker: string): boolean {
   return marker === ' ' || marker === '-' || marker === '+';
 }
 
-function resolveFilePath(paths: { oldPath: string; newPath: string }): string {
+function resolveFilePath(paths: {
+  oldPath: string;
+  newPath: string;
+}): FilePath {
   if (paths.newPath !== DEV_NULL) {
     return stripPathPrefix(paths.newPath, NEW_PATH_PREFIX);
   }
@@ -214,6 +218,8 @@ function resolveFilePath(paths: { oldPath: string; newPath: string }): string {
   return stripPathPrefix(paths.oldPath, OLD_PATH_PREFIX);
 }
 
-function stripPathPrefix(path: string, prefix: string): string {
-  return path.startsWith(prefix) ? path.slice(prefix.length) : path;
+function stripPathPrefix(path: string, prefix: string): FilePath {
+  return (
+    path.startsWith(prefix) ? path.slice(prefix.length) : path
+  ) as FilePath;
 }

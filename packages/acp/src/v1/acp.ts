@@ -1,4 +1,4 @@
-import type { AsyncFn } from '@eccentric-agent/utils';
+import type { AsyncFn, FilePath } from '@eccentric-agent/utils';
 import type { IAcpClient } from '../common/acp-client';
 import { v1 } from '../acp';
 import {
@@ -137,7 +137,8 @@ export class AcpV1 implements IAcpClient {
   protected async createSession(
     ctx: v1.AgentRequestContext<v1.NewSessionRequest>
   ): Promise<v1.NewSessionResponse> {
-    const { cwd, mcpServers } = ctx.params;
+    const { mcpServers } = ctx.params;
+    const cwd = ctx.params.cwd as FilePath;
     const instance = this.engine.sessionManager.create({
       cwd,
       mcpServers: toSessionMcpServers(mcpServers),

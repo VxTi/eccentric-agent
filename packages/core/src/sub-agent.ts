@@ -31,6 +31,7 @@ import {
   sleepFor,
   Result,
   unwrapOptional,
+  type FilePath,
 } from '@eccentric-agent/utils';
 import { getModelDefinition, TaskComplexity } from './inference';
 import { emitToolCallMessage, runToolCall } from './tools/core';
@@ -81,7 +82,7 @@ export interface SubAgentProps {
    * the deferred-task record and re-emits it.
    */
   onStatusChange?: (status: string) => void;
-  cwd: string;
+  cwd: FilePath;
 }
 
 export class SubAgent extends AbstractAgent implements IAgent {

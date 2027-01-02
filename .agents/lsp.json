@@ -3,6 +3,10 @@
     "typescript": {
       "command": "typescript-language-server",
       "args": ["--stdio"]
+    },
+    "go": {
+      "command": "gopls",
+      "args": ["serve"]
     }
   }
 }

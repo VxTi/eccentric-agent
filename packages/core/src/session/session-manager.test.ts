@@ -34,10 +34,10 @@ describe('SessionManager.create', () => {
       return stubAgentFactory()(props);
     });
 
-    const { session } = manager.create({ cwd: 'factory-props' });
+    const { session } = manager.create({ cwd: TEST_CWD });
 
     expect(captured).toEqual({
-      cwd: 'factory-props',
+      cwd: TEST_CWD,
       lifetimeController: session.lifetimeController,
     });
   });
@@ -59,7 +59,9 @@ describe('SessionManager.create', () => {
   it('builds a core Agent with the default factory', () => {
     const manager = new SessionManager(createAgentInstance);
 
-    const instance = manager.create({ cwd: '/tmp/default-factory' });
+    const instance = manager.create({
+      cwd: TEST_CWD,
+    });
 
     expect(instance.agent).toBeInstanceOf(Agent);
     expect(instance.session.lifetimeController.signal.aborted).toBe(false);
@@ -99,10 +101,10 @@ describe('SessionManager.get', () => {
 describe('Session.enqueueTurn', () => {
   it('starts the second turn only after the first resolves', async () => {
     const { session } = new SessionManager(stubAgentFactory()).create({
-      cwd: 'serialized',
+      cwd: TEST_CWD,
     });
-    const first = Promise.withResolvers();
-    const second = Promise.withResolvers();
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
     const order: string[] = [];
     const firstRun = session.enqueueTurn(async () => {
       order.push('first-start');
@@ -116,11 +118,11 @@ describe('Session.enqueueTurn', () => {
     });
 
     await vi.waitFor(() => expect(order).toEqual(['first-start']));
-    first.resolve(void 0);
+    first.resolve();
     await vi.waitFor(() =>
       expect(order).toEqual(['first-start', 'first-end', 'second-start'])
     );
-    second.resolve(void 0);
+    second.resolve();
 
     await expect(firstRun).resolves.toBeUndefined();
     await expect(secondRun).resolves.toBeUndefined();
@@ -134,7 +136,7 @@ describe('Session.enqueueTurn', () => {
 
   it('runs a turn enqueued after a failed one', async () => {
     const { session } = new SessionManager(stubAgentFactory()).create({
-      cwd: 'chain-survives',
+      cwd: TEST_CWD,
     });
 
     const failing = session.enqueueTurn(() =>
@@ -152,9 +154,9 @@ describe('Session.enqueueTurn', () => {
 describe('Session.interruptTurns', () => {
   it('interrupts an in-flight and a queued turn without aborting the session controller', async () => {
     const { session } = new SessionManager(stubAgentFactory()).create({
-      cwd: 'interrupted',
+      cwd: TEST_CWD,
     });
-    const inFlight = Promise.withResolvers();
+    const inFlight = Promise.withResolvers<void>();
     let inFlightTurn!: AbortController;
     let queuedTurn!: AbortController;
     const inFlightRun = session.enqueueTurn(async turn => {
@@ -172,7 +174,7 @@ describe('Session.interruptTurns', () => {
     expect(inFlightTurn.signal.aborted).toBe(true);
     expect(session.lifetimeController.signal.aborted).toBe(false);
 
-    inFlight.resolve(void 0);
+    inFlight.resolve();
     await inFlightRun;
     await queuedRun;
 
@@ -193,8 +195,8 @@ describe('Session.interruptTurns', () => {
 describe('SessionManager.list', () => {
   it('lists the sessions the manager currently holds', () => {
     const manager = new SessionManager(stubAgentFactory());
-    const first = manager.create({ cwd: 'first-session' });
-    const second = manager.create({ cwd: 'second-session' });
+    const first = manager.create({ cwd: TEST_CWD });
+    const second = manager.create({ cwd: TEST_CWD });
 
     const listed = manager.list();
 
@@ -203,7 +205,7 @@ describe('SessionManager.list', () => {
 
   it('lists no sessions once they are torn down', async () => {
     const manager = new SessionManager(stubAgentFactory());
-    manager.create({ cwd: 'first-session' });
+    manager.create({ cwd: TEST_CWD });
 
     await manager.terminateAllSessions();
 
@@ -214,8 +216,8 @@ describe('SessionManager.list', () => {
 describe('SessionManager.teardown', () => {
   it('aborts the session lifetime controller and drops only that session', async () => {
     const manager = new SessionManager(stubAgentFactory());
-    const first = manager.create({ cwd: 'first-session' });
-    const second = manager.create({ cwd: 'second-session' });
+    const first = manager.create({ cwd: TEST_CWD });
+    const second = manager.create({ cwd: TEST_CWD });
 
     await manager.terminateSession(first.session.id);
 
@@ -227,7 +229,7 @@ describe('SessionManager.teardown', () => {
 
   it('leaves the registry unchanged for an unknown sessionId', async () => {
     const manager = new SessionManager(stubAgentFactory());
-    const only = manager.create({ cwd: 'only-session' });
+    const only = manager.create({ cwd: TEST_CWD });
 
     await manager.terminateSession('unknown' as SessionId);
 
@@ -289,9 +291,9 @@ describe('SessionManager.teardown failures', () => {
 describe('Session.hasPendingTurns', () => {
   it('reports whether a turn is queued or running', async () => {
     const { session } = new SessionManager(stubAgentFactory()).create({
-      cwd: 'pending-turns',
+      cwd: TEST_CWD,
     });
-    const gate = Promise.withResolvers();
+    const gate = Promise.withResolvers<void>();
 
     expect(session.hasPendingTurns).toBe(false);
 
@@ -300,7 +302,7 @@ describe('Session.hasPendingTurns', () => {
     });
     await vi.waitFor(() => expect(session.hasPendingTurns).toBe(true));
 
-    gate.resolve(void 0);
+    gate.resolve();
     await run;
 
     expect(session.hasPendingTurns).toBe(false);

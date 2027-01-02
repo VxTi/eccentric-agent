@@ -1,6 +1,6 @@
-import os from 'node:os';
+import { TEST_CWD, TEST_HOME_CWD } from '@eccentric-agent/utils';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   mockFs,
   resetMockFs,
@@ -12,11 +12,16 @@ import {
   getMemoryFilePaths,
   getMemorySaveFilePath,
   getSkillsRootDirPaths,
+  MEMORY_FILE_NAME,
 } from './discovery';
 import { ConfigScope } from './types';
 
-const testCwd = '/project';
-const homeDir = os.homedir();
+vi.mock('node:os', async importOriginal => ({
+  ...(await importOriginal<typeof import('node:os')>()),
+  default: {
+    homedir: () => TEST_HOME_CWD,
+  },
+}));
 
 beforeEach(() => {
   resetMockFs();
@@ -25,108 +30,115 @@ beforeEach(() => {
 describe('scoped config discovery', () => {
   it('prefers .agents over .claude within a level', () => {
     ['.agents', '.claude'].forEach(dirname => {
-      mockFs.directories.add(path.join(testCwd, dirname));
-      mockFs.files.set(path.join(testCwd, dirname, 'mcp.json'), '{}');
+      mockFs.directories.add(path.join(TEST_CWD, dirname));
+      mockFs.files.set(path.join(TEST_CWD, dirname, 'mcp.json'), '{}');
     });
 
-    expect(getMcpFilePaths(testCwd).project).toBe(
-      path.join(testCwd, '.agents', 'mcp.json')
+    expect(getMcpFilePaths(TEST_CWD).project).toBe(
+      path.join(TEST_CWD, '.agents', 'mcp.json')
     );
   });
 
   it('falls back to .claude when .agents is missing', () => {
-    mockFs.directories.add(path.join(testCwd, '.claude'));
-    mockFs.files.set(path.join(testCwd, '.claude', 'mcp.json'), '{}');
+    mockFs.directories.add(path.join(TEST_CWD, '.claude'));
+    mockFs.files.set(path.join(TEST_CWD, '.claude', 'mcp.json'), '{}');
 
-    expect(getMcpFilePaths(testCwd).project).toBe(
-      path.join(testCwd, '.claude', 'mcp.json')
+    expect(getMcpFilePaths(TEST_CWD).project).toBe(
+      path.join(TEST_CWD, '.claude', 'mcp.json')
     );
   });
 
   it('resolves user-level and project-level entries independently', () => {
-    mockFs.directories.add(path.join(testCwd, '.agents'));
-    mockFs.files.set(path.join(testCwd, '.agents', 'mcp.json'), '{}');
-    mockFs.directories.add(path.join(homeDir, '.claude'));
-    mockFs.files.set(path.join(homeDir, '.claude', 'mcp.json'), '{}');
+    mockFs.directories.add(path.join(TEST_CWD, '.agents'));
+    mockFs.files.set(path.join(TEST_CWD, '.agents', 'mcp.json'), '{}');
+    mockFs.directories.add(path.join(TEST_HOME_CWD, '.claude'));
+    mockFs.files.set(path.join(TEST_HOME_CWD, '.claude', 'mcp.json'), '{}');
 
-    const paths = getMcpFilePaths(testCwd);
+    const paths = getMcpFilePaths(TEST_CWD);
 
-    expect(paths.user).toBe(path.join(homeDir, '.claude', 'mcp.json'));
-    expect(paths.project).toBe(path.join(testCwd, '.agents', 'mcp.json'));
+    expect(paths.user).toBe(path.join(TEST_HOME_CWD, '.claude', 'mcp.json'));
+    expect(paths.project).toBe(path.join(TEST_CWD, '.agents', 'mcp.json'));
   });
 
   it('leaves a level undefined when its entry is missing', () => {
-    mockFs.directories.add(path.join(testCwd, '.agents'));
-    mockFs.files.set(path.join(testCwd, '.agents', 'MEMORY.md'), '');
+    mockFs.directories.add(path.join(TEST_CWD, '.agents'));
+    mockFs.files.set(path.join(TEST_CWD, '.agents', 'MEMORY.md'), '');
 
-    const paths = getMcpFilePaths(testCwd);
+    const paths = getMcpFilePaths(TEST_CWD);
 
     expect(paths.user).toBeUndefined();
     expect(paths.project).toBeUndefined();
   });
 
   it('requires the skills directory to exist inside a discovered root', () => {
-    mockFs.directories.add(path.join(testCwd, '.agents'));
-    mockFs.directories.add(path.join(homeDir, '.agents'));
-    mockFs.directories.add(path.join(testCwd, '.agents', 'skills'));
+    mockFs.directories.add(path.join(TEST_CWD, '.agents'));
+    mockFs.directories.add(path.join(TEST_HOME_CWD, '.agents'));
+    mockFs.directories.add(path.join(TEST_CWD, '.agents', 'skills'));
 
-    const paths = getSkillsRootDirPaths(testCwd);
+    const paths = getSkillsRootDirPaths(TEST_CWD);
 
-    expect(paths.project).toBe(path.join(testCwd, '.agents', 'skills'));
+    expect(paths.project).toBe(path.join(TEST_CWD, '.agents', 'skills'));
     expect(paths.user).toBeUndefined();
   });
 
   it('resolves lsp.json paths for both levels', () => {
-    mockFs.directories.add(path.join(testCwd, '.agents'));
-    mockFs.files.set(path.join(testCwd, '.agents', 'lsp.json'), '{}');
-    mockFs.directories.add(path.join(homeDir, '.agents'));
-    mockFs.files.set(path.join(homeDir, '.agents', 'lsp.json'), '{}');
+    mockFs.directories.add(path.join(TEST_CWD, '.agents'));
+    mockFs.files.set(path.join(TEST_CWD, '.agents', 'lsp.json'), '{}');
+    mockFs.directories.add(path.join(TEST_HOME_CWD, '.agents'));
+    mockFs.files.set(path.join(TEST_HOME_CWD, '.agents', 'lsp.json'), '{}');
 
-    const paths = getLspFilePaths(testCwd);
+    const paths = getLspFilePaths(TEST_CWD);
 
-    expect(paths.user).toBe(path.join(homeDir, '.agents', 'lsp.json'));
-    expect(paths.project).toBe(path.join(testCwd, '.agents', 'lsp.json'));
+    expect(paths.user).toBe(path.join(TEST_HOME_CWD, '.agents', 'lsp.json'));
+    expect(paths.project).toBe(path.join(TEST_CWD, '.agents', 'lsp.json'));
   });
 
   it('resolves memory file paths for both levels', () => {
-    mockFs.directories.add(path.join(testCwd, '.agents'));
-    mockFs.files.set(path.join(testCwd, '.agents', 'MEMORY.md'), '');
-    mockFs.directories.add(path.join(homeDir, '.agents'));
-    mockFs.files.set(path.join(homeDir, '.agents', 'MEMORY.md'), '');
+    const userDir = path.join(TEST_HOME_CWD, '.agents');
+    const projectDir = path.join(TEST_CWD, '.agents');
 
-    const paths = getMemoryFilePaths(testCwd);
+    const userMemoryFile = path.join(userDir, MEMORY_FILE_NAME);
+    const projectMemoryFile = path.join(projectDir, MEMORY_FILE_NAME);
 
-    expect(paths.user).toBe(path.join(homeDir, '.agents', 'MEMORY.md'));
-    expect(paths.project).toBe(path.join(testCwd, '.agents', 'MEMORY.md'));
+    mockFs.directories.add(projectDir);
+    mockFs.files.set(projectMemoryFile, '');
+
+    mockFs.directories.add(userDir);
+    mockFs.files.set(userMemoryFile, '');
+
+    const paths = getMemoryFilePaths(TEST_CWD);
+
+    expect(paths.user).toBe(userMemoryFile);
+    expect(paths.project).toBe(projectMemoryFile);
   });
 });
 
 describe('getMemorySaveFilePath', () => {
   it('bootstraps the project-level save path under the cwd', () => {
-    expect(getMemorySaveFilePath(testCwd)).toBe(
-      path.join(testCwd, '.agents', 'MEMORY.md')
+    expect(getMemorySaveFilePath(TEST_CWD)).toBe(
+      path.join(TEST_CWD, '.agents', MEMORY_FILE_NAME)
     );
   });
 
   it('uses an existing project config root', () => {
-    mockFs.directories.add(path.join(testCwd, '.claude'));
+    mockFs.directories.add(path.join(TEST_CWD, '.claude'));
 
-    expect(getMemorySaveFilePath(testCwd)).toBe(
-      path.join(testCwd, '.claude', 'MEMORY.md')
+    expect(getMemorySaveFilePath(TEST_CWD)).toBe(
+      path.join(TEST_CWD, '.claude', MEMORY_FILE_NAME)
     );
   });
 
   it('bootstraps the user-level save path under the home directory', () => {
-    expect(getMemorySaveFilePath(testCwd, ConfigScope.USER)).toBe(
-      path.join(homeDir, '.agents', 'MEMORY.md')
+    expect(getMemorySaveFilePath(TEST_CWD, ConfigScope.USER)).toBe(
+      path.join(TEST_HOME_CWD, '.agents', MEMORY_FILE_NAME)
     );
   });
 
   it('uses an existing user config root for user-scoped saves', () => {
-    mockFs.directories.add(path.join(homeDir, '.claude'));
+    mockFs.directories.add(path.join(TEST_HOME_CWD, '.claude'));
 
-    expect(getMemorySaveFilePath(testCwd, ConfigScope.USER)).toBe(
-      path.join(homeDir, '.claude', 'MEMORY.md')
+    expect(getMemorySaveFilePath(TEST_CWD, ConfigScope.USER)).toBe(
+      path.join(TEST_HOME_CWD, '.claude', MEMORY_FILE_NAME)
     );
   });
 });

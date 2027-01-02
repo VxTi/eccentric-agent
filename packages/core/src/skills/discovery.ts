@@ -1,8 +1,11 @@
-import type { FilePath } from '@eccentric-agent/utils';
+import {
+  type FilePath,
+  isExistingFilePath,
+  MessageType,
+} from '@eccentric-agent/utils';
 import type { SessionEventEmitter } from '../session/session-event-emitter';
 import type { AgentSkill, SkillName } from './model';
-import { MessageType } from '@eccentric-agent/utils';
-import { compact, isNil, isNotNil, type Nullable } from '@vxti/typed';
+import { compact, isNil, type Nullable } from '@vxti/typed';
 import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -15,7 +18,7 @@ import { readSkillFile } from './parser';
 const SKILL_FILE_NAME = 'SKILL.md';
 
 export async function discoverSkillFiles(
-  cwd: string,
+  cwd: FilePath,
   eventEmitter: SessionEventEmitter
 ): Promise<AgentSkill[]> {
   const rootDirPaths = getScopedRootDirs(getSkillsRootDirPaths(cwd));
@@ -30,11 +33,8 @@ export async function discoverSkillFiles(
 
 // User-level skills first, project-level last, so a skill name defined in
 // both levels resolves to the project definition.
-function getScopedRootDirs(paths: ScopedConfigPaths): string[] {
-  return [paths.user, paths.project].filter(
-    (directoryPath): directoryPath is string =>
-      isNotNil(directoryPath) && existsSync(directoryPath)
-  );
+function getScopedRootDirs(paths: ScopedConfigPaths): FilePath[] {
+  return [paths.user, paths.project].filter(isExistingFilePath);
 }
 
 function overrideByName(skillGroups: AgentSkill[][]): AgentSkill[] {

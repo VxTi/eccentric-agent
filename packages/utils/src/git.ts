@@ -7,6 +7,7 @@ import {
 import { exec } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { type FilePath } from './fs';
 
 const execute = promisify(exec);
 
@@ -32,7 +33,7 @@ function execOpts(cwd: string, signal?: AbortSignal, timeoutMs = 2000) {
 }
 
 export async function getCurrentBranch(
-  cwd: string,
+  cwd: FilePath,
   signal?: AbortSignal
 ): Promise<Nullable<NonEmptyString>> {
   return await execute('git branch --show-current', execOpts(cwd, signal))
@@ -41,7 +42,7 @@ export async function getCurrentBranch(
 }
 
 export async function getGitInfo(
-  cwd: string,
+  cwd: FilePath,
   signal?: AbortSignal
 ): Promise<GitInfo> {
   const [currentBranch, repoName, gitIgnored] = await Promise.all([
@@ -82,10 +83,10 @@ export async function getGitInfo(
 }
 
 export async function getTrackedFiles(
-  cwd: string,
-  filePaths: string[],
+  cwd: FilePath,
+  filePaths: FilePath[],
   signal?: AbortSignal
-): Promise<Set<string>> {
+): Promise<Set<FilePath>> {
   if (filePaths.length === 0) return new Set();
 
   // `:(top,literal)` pins the pathspecs to the repository root and treats
@@ -104,21 +105,21 @@ export async function getTrackedFiles(
     res.stdout
       .split('\n')
       .map(line => line.trim())
-      .filter(line => isNonEmptyString(line, true))
+      .filter((line): line is FilePath => isNonEmptyString(line, true))
   );
 }
 
 /** The absolute path of the repository `cwd` belongs to. */
 export async function getRepoRoot(
-  cwd: string,
+  cwd: FilePath,
   signal?: AbortSignal
-): Promise<string> {
+): Promise<FilePath> {
   const res = await execute(
     'git rev-parse --show-toplevel',
     execOpts(cwd, signal)
   );
 
-  return res.stdout.trim();
+  return res.stdout.trim() as FilePath;
 }
 
 export async function getWorkingTreeDiff(
@@ -134,9 +135,9 @@ export async function getWorkingTreeDiff(
 }
 
 export async function getChangedFiles(
-  cwd: string,
+  cwd: FilePath,
   signal?: AbortSignal
-): Promise<string[]> {
+): Promise<FilePath[]> {
   const [trackedDiff, untrackedFiles] = await Promise.all([
     execute(
       'git diff HEAD --name-only --no-color',
@@ -148,10 +149,10 @@ export async function getChangedFiles(
     ),
   ]);
 
-  const changedFiles: string[] = [];
+  const changedFiles: FilePath[] = [];
   for (const stdout of [trackedDiff.stdout, untrackedFiles.stdout]) {
     for (const line of stdout.split('\n')) {
-      const file = line.trim();
+      const file = line.trim() as FilePath;
       if (isNonEmptyString(file, true) && !changedFiles.includes(file)) {
         changedFiles.push(file);
       }

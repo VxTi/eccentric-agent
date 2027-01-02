@@ -1,5 +1,7 @@
+import { type FilePath } from '@eccentric-agent/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  mockFilePath,
   mockFs,
   resetMockFs,
 } from '@eccentric-agent/utils/__testutils__/mock-fs';
@@ -36,6 +38,8 @@ const MODIFIED_FILE_DIFF = [
 const SIGNAL = new AbortController().signal;
 const MAX_UNTRACKED_FILE_BYTES = 128 * 1024;
 
+const rootPath = mockFilePath('/repo');
+
 function mockGit(overrides: {
   changed: string[];
   tracked: string[];
@@ -44,10 +48,12 @@ function mockGit(overrides: {
   gitMocks.getChangedFiles.mockResolvedValue(overrides.changed);
   gitMocks.getTrackedFiles.mockResolvedValue(new Set(overrides.tracked));
   gitMocks.getWorkingTreeDiff.mockResolvedValue(overrides.diff);
-  gitMocks.getRepoRoot.mockResolvedValue('/repo');
+  gitMocks.getRepoRoot.mockResolvedValue(rootPath);
 }
 
-async function collect(cwd: string): Promise<GitDiffEntry[]> {
+async function collectDiffEntriesFromPath(
+  cwd: FilePath
+): Promise<GitDiffEntry[]> {
   const result = await buildDiffEntries(cwd, SIGNAL);
   expect.assert(result.hasValue(), 'expected git diff success');
   return result.value();
@@ -66,7 +72,7 @@ describe('buildDiffEntries', () => {
       diff: MODIFIED_FILE_DIFF,
     });
 
-    const entries = await collect('/repo');
+    const entries = await collectDiffEntriesFromPath(rootPath);
 
     expect(entries).toHaveLength(1);
     expect.assert(entries[0]?.linesChanged.hasValue());
@@ -80,7 +86,7 @@ describe('buildDiffEntries', () => {
     mockGit({ changed: ['new.txt'], tracked: [], diff: '' });
     mockFs.files.set('/repo/new.txt', 'a'.repeat(MAX_UNTRACKED_FILE_BYTES));
 
-    const entries = await collect('/repo');
+    const entries = await collectDiffEntriesFromPath(rootPath);
 
     expect(entries.map(entry => entry.filePath)).toEqual(['new.txt']);
     expect(entries[0]?.parts[0]?.rows.length).toBeGreaterThan(0);
@@ -90,7 +96,7 @@ describe('buildDiffEntries', () => {
     mockGit({ changed: ['new.txt'], tracked: [], diff: '' });
     mockFs.files.set('/repo/new.txt', 'a'.repeat(MAX_UNTRACKED_FILE_BYTES + 1));
 
-    const entries = await collect('/repo');
+    const entries = await collectDiffEntriesFromPath(rootPath);
 
     expect(entries).toEqual([]);
   });
@@ -106,7 +112,7 @@ describe('buildDiffEntries', () => {
     );
     gitMocks.getWorkingTreeDiff.mockResolvedValue(MODIFIED_FILE_DIFF);
 
-    const pending = buildDiffEntries('/repo', SIGNAL);
+    const pending = buildDiffEntries(rootPath, SIGNAL);
 
     try {
       await scheduler.yield();
@@ -131,7 +137,7 @@ describe('buildDiffEntries', () => {
     });
     mockFs.readFile.mockImplementationOnce(() => firstRead);
 
-    const pending = buildDiffEntries('/repo', SIGNAL);
+    const pending = buildDiffEntries(rootPath, SIGNAL);
 
     try {
       await scheduler.yield();
@@ -154,7 +160,9 @@ describe('buildDiffEntries', () => {
     mockGit({ changed: ['packages/app/new.txt'], tracked: [], diff: '' });
     mockFs.files.set('/repo/packages/app/new.txt', 'created');
 
-    const entries = await collect('/repo/packages/app');
+    const entries = await collectDiffEntriesFromPath(
+      mockFilePath(`${rootPath}/packages/app`)
+    );
 
     expect(entries.map(entry => entry.filePath)).toEqual([
       'packages/app/new.txt',

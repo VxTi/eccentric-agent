@@ -3,7 +3,7 @@ import type { AgentInstance, AgentInstanceFactory } from '../agent-instance';
 import { GlobalLogger, type ILogger } from '../logger';
 import type { SessionMcpServer } from '../mcp';
 import type { SessionId } from './common';
-import { optional, type Optional } from '@eccentric-agent/utils';
+import { type FilePath, optional, type Optional } from '@eccentric-agent/utils';
 
 /** The registry of live sessions. It stores the `AgentInstance` pair the
  *  agent factory built — the pairing lives where it is created, so consumers
@@ -19,7 +19,7 @@ export class SessionManager {
   }
 
   public create(props: {
-    cwd: string;
+    cwd: FilePath;
     mcpServers?: SessionMcpServer[];
     sessionId?: SessionId;
     lifetimeController?: AbortController;

@@ -5,8 +5,59 @@ export const lspServerConfigSchema = z.object({
   args: z.optional(z.array(z.string())),
   disabled: z.optional(z.boolean()),
 });
-
 export type LspServerConfig = z.infer<typeof lspServerConfigSchema>;
+
+export enum LspServerCapability {
+  HOVER_PROVIDER = 'hoverProvider',
+  DEFINITION_PROVIDER = 'definitionProvider',
+  DECLARATION_PROVIDER = 'declarationProvider',
+  IMPLEMENTATION_PROVIDER = 'implementationProvider',
+  TYPE_DEFINITION_PROVIDER = 'typeDefinitionProvider',
+  REFERENCE_PROVIDER = 'referencesProvider',
+  DOCUMENT_SYMBOL_PROVIDER = 'documentSymbolProvider',
+  WORKSPACE_SYMBOL_PROVIDER = 'workspaceSymbolProvider',
+  COMPLETION_PROVIDER = 'completionProvider',
+  SIGNATURE_HELP_PROVIDER = 'signatureHelpProvider',
+  RENAME_PROVIDER = 'renameProvider',
+  DOCUMENT_FORMATTING_PROVIDER = 'documentFormattingProvider',
+  DOCUMENT_HIGHLIGHT_PROVIDER = 'documentHighlightProvider',
+  CODE_ACTION_PROVDIER = 'codeActionProvider',
+  DIAGNOSTIC_PROVIDER = 'diagnosticProvider',
+  TEXT_DOCUMENT_SYNC = 'textDocumentSync',
+}
+
+// LSP capabilities arrive either as `true` or as an options object; an object
+// configures the capability and therefore also enables it.
+const capabilityProviderSchema = z.union([
+  z.boolean(),
+  z.record(z.string(), z.unknown()),
+]);
+const providerCapabilitySchema = z.optional(capabilityProviderSchema);
+
+const textDocumentSyncSchema = z.optional(
+  z.union([z.number(), z.record(z.string(), z.unknown())])
+);
+
+export const serverCapabilitiesSchema = z.looseObject({
+  [LspServerCapability.HOVER_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.DEFINITION_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.DECLARATION_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.IMPLEMENTATION_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.TYPE_DEFINITION_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.REFERENCE_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.DOCUMENT_SYMBOL_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.WORKSPACE_SYMBOL_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.COMPLETION_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.SIGNATURE_HELP_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.RENAME_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.DOCUMENT_FORMATTING_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.DOCUMENT_HIGHLIGHT_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.CODE_ACTION_PROVDIER]: providerCapabilitySchema,
+  [LspServerCapability.DIAGNOSTIC_PROVIDER]: providerCapabilitySchema,
+  [LspServerCapability.TEXT_DOCUMENT_SYNC]: textDocumentSyncSchema,
+});
+
+export type ServerCapabilities = z.infer<typeof serverCapabilitiesSchema>;
 
 const serverMap = z.record(z.string(), z.unknown());
 

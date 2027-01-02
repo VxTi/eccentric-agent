@@ -1,4 +1,4 @@
-import type { Fn } from './types/common';
+import type { Fn } from '../types/common';
 
 export type CleanupFn = Fn;
 export type DisposableFn = CleanupFn & Disposable;
@@ -7,9 +7,4 @@ export type DisposableFn = CleanupFn & Disposable;
  *  `DisposableStack`, in addition to being called directly. */
 export function toDisposable(teardown: CleanupFn): DisposableFn {
   return Object.assign(teardown, { [Symbol.dispose]: teardown });
-}
-
-export interface Closable {
-  readonly signal: AbortSignal;
-  close(reason?: unknown): unknown;
 }

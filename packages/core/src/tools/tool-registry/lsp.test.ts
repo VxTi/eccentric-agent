@@ -1,11 +1,11 @@
 // Deep import: keeps the __testutils__ barrel (agent/emitters chain) out of
 import { mockAgent, mockSession } from '../../__testutils__';
-// this file's module graph.
 import {
   mockToolContext,
   mockToolHostContext,
 } from '../../__testutils__/tool-fixtures';
-import { optional } from '@eccentric-agent/utils';
+import { getLanguageIdFromPath } from '../../lsp';
+import { mockFilePath, optional, TEST_CWD } from '@eccentric-agent/utils';
 import {
   mockFs,
   resetMockFs,
@@ -19,7 +19,6 @@ import {
   formatLocations,
   formatSignatureHelp,
   formatSymbols,
-  getLanguageIdFromPath,
   lsp,
   toLspPosition,
   type LspInput,
@@ -27,8 +26,10 @@ import {
 } from './lsp';
 import { applyTextEdits, applyWorkspaceEdit } from './lsp-edits';
 
-const FIXTURE_DIR = '/lsp-test';
-const FILE_PATH = `${FIXTURE_DIR}/src/sample.ts`;
+const FIXTURE_DIR = mockFilePath(TEST_CWD, '/lsp-test');
+const FILE_PATH = mockFilePath(FIXTURE_DIR, '/src/sample.ts');
+// Abbreviated form of FILE_PATH relative to the project root FIXTURE_DIR.
+const DISPLAY_FILE_PATH = '<project>/src/sample.ts';
 const SOURCE = 'const alpha = 1;\nconst beta = alpha;\n';
 const URI = `file://${FILE_PATH}`;
 
@@ -48,6 +49,7 @@ const server: MockServer = {
 
 const activeServer = vi.fn();
 const activateLspServer = vi.fn();
+const resolveLspServer = vi.fn();
 
 const session = mockSession();
 const toolContext = mockToolContext({
@@ -55,6 +57,7 @@ const toolContext = mockToolContext({
   host: mockToolHostContext(session, {
     getActiveLspServer: activeServer,
     activateLspServer,
+    resolveLspServer,
   }),
   signal,
 });
@@ -83,12 +86,14 @@ beforeEach(() => {
   resetMockFs();
   activeServer.mockReset();
   activateLspServer.mockReset();
+  resolveLspServer.mockReset();
   server.syncDocument.mockReset();
   server.request.mockReset();
   server.waitForDiagnostics.mockReset();
 
   mockFs.files.set(FILE_PATH, SOURCE);
   activeServer.mockReturnValue(optional(server));
+  resolveLspServer.mockResolvedValue(optional('typescript'));
 });
 
 describe('pure helpers', () => {
@@ -116,7 +121,6 @@ describe('pure helpers', () => {
     });
 
     it('falls back to plaintext for unknown extensions', () => {
-      expect(getLanguageIdFromPath('a.md')).toBe('plaintext');
       expect(getLanguageIdFromPath('a')).toBe('plaintext');
     });
   });
@@ -132,9 +136,9 @@ describe('pure helpers', () => {
   });
 
   describe('formatLocations', () => {
-    it('renders a single Location as path:line:col with 1-based numbers', () => {
+    it('renders a single Location as an abbreviated path:line:col with 1-based numbers', () => {
       expect(formatLocations(locationOf(1, 2), FIXTURE_DIR)).toBe(
-        `${FILE_PATH}:2:3`
+        `${DISPLAY_FILE_PATH}:2:3`
       );
     });
 
@@ -150,14 +154,14 @@ describe('pure helpers', () => {
         },
       ];
       expect(formatLocations(result, FIXTURE_DIR)).toBe(
-        `${FILE_PATH}:1:1\n/other.ts:5:10`
+        `${DISPLAY_FILE_PATH}:1:1\n/other.ts:5:10`
       );
     });
 
     it('deduplicates repeated locations', () => {
       expect(
         formatLocations([locationOf(1, 2), locationOf(1, 2)], FIXTURE_DIR)
-      ).toBe(`${FILE_PATH}:2:3`);
+      ).toBe(`${DISPLAY_FILE_PATH}:2:3`);
     });
 
     it('accepts LocationLink[] via their target fields', () => {
@@ -174,7 +178,7 @@ describe('pure helpers', () => {
           ],
           FIXTURE_DIR
         )
-      ).toBe(`${FILE_PATH}:4:1`);
+      ).toBe(`${DISPLAY_FILE_PATH}:4:1`);
     });
 
     it('reports no results for null', () => {
@@ -449,7 +453,7 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.data?.data.output).toBe(`${FILE_PATH}:2:13`);
+    expect(result.data?.data.output).toBe(`${DISPLAY_FILE_PATH}:2:13`);
 
     expect(server.request).toHaveBeenCalledWith(
       'textDocument/references',
@@ -473,7 +477,7 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.data?.data.output).toBe(`${FILE_PATH}:1:7`);
+    expect(result.data?.data.output).toBe(`${DISPLAY_FILE_PATH}:1:7`);
 
     expect(server.request).toHaveBeenCalledWith(
       'textDocument/definition',
@@ -524,7 +528,51 @@ describe('lsp handle', () => {
       character: 1,
     });
 
+    expect(resolveLspServer).toHaveBeenCalledWith(FILE_PATH);
     expect(activateLspServer).toHaveBeenCalledWith('typescript');
+    expect(result.ok).toBe(true);
+  });
+
+  it('errors without activating when no server resolves for the file', async () => {
+    resolveLspServer.mockResolvedValue(optional());
+
+    const result = await run({
+      action: LspAction.HOVER,
+      filePath: FILE_PATH,
+      line: 1,
+      character: 1,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe(
+      'No language server available for typescript files'
+    );
+    expect(activateLspServer).not.toHaveBeenCalled();
+  });
+
+  it('activates the server resolved for a Python file and syncs it as python', async () => {
+    const pythonPath = `${FIXTURE_DIR}/src/sample.py`;
+    mockFs.files.set(pythonPath, 'alpha = 1\n');
+    resolveLspServer.mockResolvedValue(optional('pyright'));
+    activeServer
+      .mockReturnValueOnce(optional())
+      .mockReturnValue(optional(server));
+    activateLspServer.mockResolvedValue(undefined);
+    server.request.mockResolvedValue({ contents: 'hovered' });
+
+    const result = await run({
+      action: LspAction.HOVER,
+      filePath: pythonPath,
+      line: 1,
+      character: 1,
+    });
+
+    expect(activateLspServer).toHaveBeenCalledWith('pyright');
+    expect(server.syncDocument).toHaveBeenCalledWith(
+      `file://${pythonPath}`,
+      'python',
+      'alpha = 1\n'
+    );
     expect(result.ok).toBe(true);
   });
 
@@ -593,7 +641,7 @@ describe('lsp handle', () => {
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe(
-      `[Error] ${FILE_PATH}:1:1  Type error  [ts]`
+      `[Error] ${DISPLAY_FILE_PATH}:1:1  Type error  [ts]`
     );
     expect(server.waitForDiagnostics).not.toHaveBeenCalled();
   });
@@ -613,7 +661,9 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.data?.data.output).toBe(`${FILE_PATH}:2:3  Another error`);
+    expect(result.data?.data.output).toBe(
+      `${DISPLAY_FILE_PATH}:2:3  Another error`
+    );
 
     expect(server.waitForDiagnostics).toHaveBeenCalledWith(URI);
   });
@@ -640,7 +690,9 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.data?.data.output).toBe(`${FILE_PATH}:1:5  Push error`);
+    expect(result.data?.data.output).toBe(
+      `${DISPLAY_FILE_PATH}:1:5  Push error`
+    );
     expect(server.waitForDiagnostics).toHaveBeenCalledWith(URI);
   });
 
@@ -689,7 +741,7 @@ describe('lsp handle', () => {
       });
 
       expect(result.ok).toBe(true);
-      expect(result.data?.data.output).toBe(`${FILE_PATH}:1:7`);
+      expect(result.data?.data.output).toBe(`${DISPLAY_FILE_PATH}:1:7`);
 
       expect(server.request).toHaveBeenNthCalledWith(
         index + 1,
@@ -763,7 +815,7 @@ describe('lsp handle', () => {
 
     expect(result.ok).toBe(true);
     expect(result.data?.data.output).toBe(
-      `${FILE_PATH}: 1 edit\n/other.ts: 1 edit`
+      `${DISPLAY_FILE_PATH}: 1 edit\n/other.ts: 1 edit`
     );
 
     expect(mockFs.files.get(FILE_PATH)).toBe(
@@ -822,7 +874,9 @@ describe('lsp handle', () => {
     const result = await run({ action: LspAction.FORMAT, filePath: FILE_PATH });
 
     expect(result.ok).toBe(true);
-    expect(result.data?.data.output).toBe(`Formatted 1 edit in ${FILE_PATH}`);
+    expect(result.data?.data.output).toBe(
+      `Formatted 1 edit in ${DISPLAY_FILE_PATH}`
+    );
     expect(mockFs.files.get(FILE_PATH)).toBe(
       'let alpha = 1;\nconst beta = alpha;\n'
     );
@@ -910,7 +964,7 @@ describe('lsp handle', () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(result.data?.data.output).toBe(`${FILE_PATH}: 1 edit`);
+    expect(result.data?.data.output).toBe(`${DISPLAY_FILE_PATH}: 1 edit`);
     expect(mockFs.files.get(FILE_PATH)).toBe(
       'const gamma = 1;\nconst beta = alpha;\n'
     );

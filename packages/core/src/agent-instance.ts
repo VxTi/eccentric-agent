@@ -5,7 +5,7 @@ import { Agent, type AgentProps } from './agent';
 import { ConfigKey, HookType } from './agent-base';
 import { requestUserInput } from './events';
 import { type ILogger, SessionLogger } from './logger';
-import { LspRegistry } from './lsp';
+import { getLanguageFromPath, LspRegistry } from './lsp';
 import { McpRegistry, type SessionMcpServer } from './mcp';
 import { constructSystemPrompt } from './system-prompt';
 import {
@@ -186,6 +186,11 @@ function makeToolHostContext(
     },
     getActiveLspServer: name => instance.lspRegistry.activeServer(name),
     activateLspServer: name => instance.activateLspServer(name),
+    resolveLspServer: filePath =>
+      instance.lspRegistry.resolveServerForLanguage(
+        getLanguageFromPath(filePath),
+        instance.agent.cwd
+      ),
     requestInput: (request, options) =>
       requestUserInput({
         ...request,

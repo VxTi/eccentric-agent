@@ -1,4 +1,4 @@
-import type { AsyncFn, Closable, Fn } from '@eccentric-agent/utils';
+import type { AsyncFn, Fn } from '@eccentric-agent/utils';
 import type { IAcpClient } from './acp-client';
 import type { ElicitationCapability } from './types';
 import { ChildSessionRegistry } from './sub-agents';
@@ -13,7 +13,10 @@ import {
 import { isNotNil, type Nullable } from '@vxti/typed';
 import { SessionPromptRegistry } from './prompt-registry';
 
-export interface EngineConnection extends Closable {}
+export interface EngineConnection {
+  readonly signal: AbortSignal;
+  close(reason?: unknown): unknown;
+}
 
 interface AcpConnection {
   connection: EngineConnection;

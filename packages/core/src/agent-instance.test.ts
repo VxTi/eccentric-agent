@@ -1,4 +1,4 @@
-import { MessageType } from '@eccentric-agent/utils';
+import { MessageType, mockFilePath } from '@eccentric-agent/utils';
 import { describe, expect, it, vi } from 'vitest';
 import { mockAgent, mockAgentInstance } from './__testutils__/agent-fixtures';
 
@@ -48,12 +48,12 @@ describe('AgentInstance.loadMcpServers', () => {
         {
           name: 'figma',
           reason: 'ECA_FIGMA_TOKEN is not set',
-          sourcePath: '/home/dev/.agents/mcp.json',
+          sourcePath: mockFilePath('/home/dev/.agents/mcp.json'),
         },
         {
           name: 'docs',
           reason: 'command not found: docs-mcp',
-          sourcePath: 'session',
+          sourcePath: mockFilePath('session'),
         },
       ],
     });
