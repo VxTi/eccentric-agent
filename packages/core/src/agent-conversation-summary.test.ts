@@ -47,13 +47,10 @@ describe('Agent conversation summary', () => {
       'Please fix the flaky login test in the auth suite before the release'
     );
 
-    await vi.waitFor(() => {
-      expect(titles).toEqual(['Fix the flaky login test']);
-      expect.assert(agent.conversationSummary.hasValue());
-      expect(agent.conversationSummary.value()).toBe(
-        'Fix the flaky login test'
-      );
-    });
+    await scheduler.yield();
+    expect(titles).toEqual(['Fix the flaky login test']);
+    expect.assert(agent.conversationSummary.hasValue());
+    expect(agent.conversationSummary.value()).toBe('Fix the flaky login test');
   });
 
   it('generates the title only once — later turns do not regenerate it', async () => {
@@ -63,10 +60,10 @@ describe('Agent conversation summary', () => {
     await agent.submitMessage(
       'Please investigate the parser regression and document the fix in the changelog'
     );
-    await vi.waitFor(() => {
-      expect.assert(agent.conversationSummary.hasValue());
-      expect(agent.conversationSummary.value()).toBe('Refactor the parser');
-    });
+    await scheduler.yield();
+
+    expect.assert(agent.conversationSummary.hasValue());
+    expect(agent.conversationSummary.value()).toBe('Refactor the parser');
 
     await agent.submitMessage(
       'Now continue cleaning up the remaining failing parser edge cases'
@@ -89,7 +86,9 @@ describe('Agent conversation summary', () => {
     );
 
     await agent.submitMessage(prompt);
-    await vi.waitFor(() => expect(generateTextMock).toHaveBeenCalled());
+    await scheduler.yield();
+
+    expect(generateTextMock).toHaveBeenCalled();
 
     expect.assert(agent.conversationSummary.hasValue());
     expect(agent.conversationSummary.value()).toBe(prompt);
@@ -104,26 +103,24 @@ describe('Agent conversation summary', () => {
       'Please help me review the pull request and summarize the changes today'
     );
 
-    await vi.waitFor(() => {
-      expect.assert(
-        agent.conversationSummary.hasValue(),
-        'Expecting conversation summary to be present after first successful turn'
-      );
-      expect(agent.conversationSummary.value()).toBe('Initial title');
-    });
+    await scheduler.yield();
+    expect.assert(
+      agent.conversationSummary.hasValue(),
+      'Expecting conversation summary to be present after first successful turn'
+    );
+    expect(agent.conversationSummary.value()).toBe('Initial title');
     agent.clear();
 
     generateTextMock.mockResolvedValue({ title: 'Fresh title' });
     await agent.submitMessage(
       'Now please take another careful look at the failing integration test suite'
     );
-    await vi.waitFor(() => {
-      expect.assert(
-        agent.conversationSummary.hasValue(),
-        'Expecting conversation summary to be present after second successful turn'
-      );
-      expect(agent.conversationSummary.value()).toBe('Fresh title');
-    });
+    await scheduler.yield();
+    expect.assert(
+      agent.conversationSummary.hasValue(),
+      'Expecting conversation summary to be present after second successful turn'
+    );
+    expect(agent.conversationSummary.value()).toBe('Fresh title');
 
     expect(generateTextMock).toHaveBeenCalledTimes(2);
   });
@@ -138,7 +135,9 @@ describe('Agent conversation summary', () => {
     await agent.submitMessage(
       'Please investigate the parser regression and document the fix in the changelog'
     );
-    await vi.waitFor(() => expect(generateTextMock).toHaveBeenCalled());
+
+    await scheduler.yield();
+    expect(generateTextMock).toHaveBeenCalled();
 
     agent.clear();
     title.resolve('Stale title');
@@ -161,7 +160,8 @@ describe('Agent conversation summary', () => {
     await agent.submitMessage(
       'Please investigate the parser regression and document the fix in the changelog'
     );
-    await vi.waitFor(() => expect(generateTextMock).toHaveBeenCalled());
+    await scheduler.yield();
+    expect(generateTextMock).toHaveBeenCalled();
 
     agent.clear();
     title.reject(new Error('title model down'));
